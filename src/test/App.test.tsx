@@ -1,0 +1,191 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../shared/api/httpClient";
+
+const authMocks = vi.hoisted(() => ({
+  login: vi.fn(),
+  me: vi.fn(),
+  logout: vi.fn(),
+}));
+
+vi.mock("../features/auth/authAdapter", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../features/auth/authAdapter")>();
+  return {
+    ...actual,
+    createAuthAdapter: () => authMocks,
+  };
+});
+
+import App from "../App";
+
+const authenticated = {
+  token: "session-token",
+  user: { id: "1", name: "Example User", email: "user@example.com" },
+  companies: [
+    {
+      id: "C-1001",
+      legal_name: "Prime Ledger Private Limited",
+      trade_name: "Prime Ledger",
+      gstin: "27AAAAA0000A1Z5",
+    },
+    {
+      id: "C-101",
+      legal_name: "North Gate Traders",
+      trade_name: "North Gate",
+      gstin: "27BBBBB0000A1Z5",
+    },
+  ],
+};
+
+function setPath(path: string) {
+  window.history.replaceState({}, "", path);
+}
+
+describe("application flows", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    setPath("/");
+    authMocks.login.mockReset();
+    authMocks.me.mockReset();
+    authMocks.logout.mockReset();
+    authMocks.logout.mockResolvedValue(undefined);
+    authMocks.me.mockResolvedValue({
+      user: authenticated.user,
+      companies: authenticated.companies,
+    });
+  });
+
+  it("reports login errors and toggles password visibility", async () => {
+    authMocks.login.mockRejectedValue(new Error("invalid credentials"));
+    render(<App />);
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(password).toHaveAttribute("type", "text");
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByText("Email or password is incorrect."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+  });
+
+  it("rejects an authenticated response without a token", async () => {
+    authMocks.login.mockResolvedValue({
+      companies: authenticated.companies,
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByText("Email or password is incorrect."),
+    ).toBeVisible();
+    expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
+  });
+
+  it("logs in, switches company, opens prototypes and signs out", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Finance workspace")).toBeVisible();
+    expect(sessionStorage.getItem("finance-crm:token")).toBe("session-token");
+
+    fireEvent.change(screen.getByLabelText("Company"), {
+      target: { value: "C-101" },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("combobox")).toHaveValue("C-101"),
+    );
+
+    fireEvent.click(screen.getByRole("link", { name: "Invoices" }));
+    expect(await screen.findByText("Invoice prototype")).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: "Receipts" }));
+    expect(await screen.findByText("Receipt allocation")).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: "Executive view" }));
+    expect(await screen.findByText("Executive dashboard")).toBeVisible();
+
+    window.history.pushState({}, "", "/members");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(await screen.findByText("Company members")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
+    expect(authMocks.logout).toHaveBeenCalledOnce();
+  });
+
+  it("shows last_login_at returned by the profile endpoint", async () => {
+    const lastLoginAt = "2026-11-17T10:00:00Z";
+    const expiresAt = "2099-11-18T10:00:00Z";
+    authMocks.login.mockResolvedValue({ ...authenticated, expiresAt });
+    authMocks.me.mockResolvedValue({
+      user: { ...authenticated.user, last_login_at: lastLoginAt },
+      companies: authenticated.companies,
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByText(`Last login: ${lastLoginAt}`)).toBeVisible();
+    expect(sessionStorage.getItem("finance-crm:expires-at")).toBe(expiresAt);
+  });
+
+  it("ends the session when the profile endpoint returns unauthorized", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    authMocks.me.mockRejectedValue(
+      new ApiError({ status: 401, message: "Unauthorized", kind: "http" }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+      expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
+    });
+    expect(screen.queryByText("Finance workspace")).not.toBeInTheDocument();
+  });
+
+  it("clears the local session when backend logout fails", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    authMocks.logout.mockRejectedValue(new Error("network unavailable"));
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Finance workspace");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
+    expect(
+      screen.getByText(
+        "Signed out locally; the server logout could not be confirmed.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("renders a denied direct route when company permissions do not grant it", async () => {
+    authMocks.login.mockResolvedValue({
+      ...authenticated,
+      companies: [authenticated.companies[0]],
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Finance workspace");
+    window.history.pushState({}, "", "/members");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(
+      await screen.findByText("You do not have access to this feature."),
+    ).toBeVisible();
+  });
+
+  it("supports authenticated login and route fallback", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Finance workspace")).toBeVisible();
+
+    window.history.pushState({}, "", "/not-a-route");
+    fireEvent(window, new PopStateEvent("popstate"));
+    await waitFor(() => expect(window.location.pathname).toBe("/dashboard"));
+  });
+});
