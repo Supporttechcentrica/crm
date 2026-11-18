@@ -1,0 +1,16 @@
+# Changelog
+
+## Unreleased
+
+- Added Zod-validated `/auth/me`, unauthorized session expiry, and best-effort
+  backend logout with unconditional local cleanup.
+- Enabled same-origin production API paths and added Nginx deployment guidance.
+- Wired sanitized return paths through login and session end.
+- Added lazy prototype/design routes, finance-focused invoice and receipt
+  validation, dashboard status states, and a finance sign-off walkthrough.
+- Added a credential-gated live backend smoke command and documented current
+  backend-dependent limits.
+- Deferred MFA by owner decision and removed its mock screens, adapter methods,
+  session states, configuration, and MFA-specific tests; see ADR 0007.
+- Honor a validated server `expires_at` as the absolute client session deadline
+  and display `last_login_at` when returned by `/auth/me`.
