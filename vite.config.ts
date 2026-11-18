@@ -1,7 +1,68 @@
-import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import react from "@vitejs/plugin-react";
+import { loadEnv } from "vite";
+import { defineConfig } from "vitest/config";
 
-// https://vite.dev/config/
-export default defineConfig({
-  plugins: [react()],
-})
+export default defineConfig(({ mode }) => {
+  const { API_PROXY_TARGET } = loadEnv(mode, process.cwd(), "");
+
+  return {
+    plugins: [react()],
+    server: {
+      proxy: API_PROXY_TARGET
+        ? {
+            "/api": {
+              target: API_PROXY_TARGET,
+              changeOrigin: true,
+            },
+          }
+        : undefined,
+    },
+    test: {
+      include: ["src/**/*.{test,spec}.{ts,tsx}"],
+      exclude: ["node_modules", "dist", "tests/**"],
+      environment: "jsdom",
+      setupFiles: ["./src/test/setup.ts"],
+      coverage: {
+        provider: "v8",
+        reporter: ["text", "html", "lcov"],
+        include: ["src/**/*.{ts,tsx}"],
+        exclude: [
+          "src/test/**",
+          "src/**/__mocks__/**",
+          "src/main.tsx",
+          "src/**/*.test.{ts,tsx}",
+          "src/**/*.spec.{ts,tsx}",
+        ],
+        thresholds: {
+          statements: 80,
+          branches: 80,
+          functions: 80,
+          lines: 80,
+          "src/shared/api/**": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/auth/**": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/session/**": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/shared/permissions.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/shared/lib/money.ts": {
+            lines: 90,
+            branches: 90,
+          },
+        },
+      },
+    },
+    build: {
+      chunkSizeWarningLimit: 1000,
+    },
+  };
+});

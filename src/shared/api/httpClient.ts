@@ -1,0 +1,391 @@
+export type ApiScope = "public" | "user" | "company";
+
+export type ApiErrorKind =
+  "network" | "timeout" | "aborted" | "http" | "parse" | "contract";
+
+export interface ApiErrorShape {
+  status?: number;
+  message?: string;
+  errors?: Record<string, string[]>;
+  requestId?: string;
+  code?: string;
+  retryAfterSeconds?: number;
+  kind?: ApiErrorKind;
+  isRetryable?: boolean;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly errors: Record<string, string[]>;
+  readonly requestId?: string;
+  readonly code?: string;
+  readonly retryAfterSeconds?: number;
+  readonly kind: ApiErrorKind;
+  readonly isRetryable: boolean;
+
+  constructor(data: ApiErrorShape = {}) {
+    super(data.message ?? "Request failed.");
+    this.name = "ApiError";
+    this.status = data.status ?? 500;
+    this.errors = data.errors ?? {};
+    this.requestId = data.requestId;
+    this.code = data.code;
+    this.retryAfterSeconds = data.retryAfterSeconds;
+    this.kind = data.kind ?? "http";
+    this.isRetryable = data.isRetryable ?? false;
+  }
+}
+
+export type RequestOptions = RequestInit & {
+  scope?: ApiScope;
+  companyId?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  parseJson?: boolean;
+};
+
+const inFlightRequests = new Set<AbortController>();
+
+export function abortInFlightRequests(): void {
+  for (const controller of inFlightRequests) {
+    controller.abort();
+  }
+  inFlightRequests.clear();
+}
+
+export function scrub(value: string): string {
+  return value
+    .replace(/token/gi, "[REDACTED]")
+    .replace(/password/gi, "[REDACTED]")
+    .replace(/secret/gi, "[REDACTED]");
+}
+
+export function newIdempotencyKey(): string {
+  return globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 32);
+}
+
+function addAuthHeader(headers: Headers, scope: ApiScope): void {
+  if (scope === "public") {
+    return;
+  }
+  const token = sessionStorage.getItem("finance-crm:token");
+  if (!token) {
+    throw new ApiError({
+      status: 0,
+      kind: "contract",
+      message: "An authenticated request requires a session token.",
+    });
+  }
+  headers.set("Authorization", `Bearer ${token}`);
+}
+
+export function parseRetryAfter(
+  value: string | null,
+  now = Date.now(),
+): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+  }
+
+  const retryAt = Date.parse(trimmed);
+  return Number.isNaN(retryAt)
+    ? undefined
+    : Math.max(0, (retryAt - now) / 1000);
+}
+
+function normalizeErrors(value: unknown): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+
+  const visit = (item: unknown, path: string) => {
+    if (typeof item === "string") {
+      if (path) result[path] = [item];
+      return;
+    }
+
+    if (Array.isArray(item)) {
+      const messages = item.filter(
+        (entry): entry is string => typeof entry === "string",
+      );
+      if (messages.length > 0 && path) {
+        result[path] = messages;
+      } else {
+        item.forEach((entry, index) =>
+          visit(entry, path ? `${path}.${index}` : String(index)),
+        );
+      }
+      return;
+    }
+
+    if (item && typeof item === "object") {
+      for (const [key, nested] of Object.entries(item)) {
+        visit(nested, path ? `${path}.${key}` : key);
+      }
+    }
+  };
+
+  visit(value, "");
+  return result;
+}
+
+export async function apiRequest<T>(
+  input: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const {
+    scope = "user",
+    companyId,
+    timeoutMs = 30000,
+    signal,
+    parseJson = true,
+    ...rest
+  } = options;
+
+  if (scope === "company" && !companyId) {
+    throw new Error("A company-scoped request requires a companyId.");
+  }
+
+  const controller = new AbortController();
+  inFlightRequests.add(controller);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) {
+    controller.abort(signal.reason);
+  } else {
+    signal?.addEventListener("abort", onAbort, { once: true });
+  }
+
+  let timedOut = false;
+  const timeout = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const headers = new Headers(rest.headers ?? {});
+    headers.set("Accept", "application/json");
+
+    addAuthHeader(headers, scope);
+
+    if (scope === "company" && companyId) {
+      headers.set("X-Company-ID", companyId);
+    }
+
+    const response = await fetch(input, {
+      ...rest,
+      headers,
+      signal: controller.signal,
+    });
+
+    if (response.status === 204 || response.status === 304) {
+      return undefined as T;
+    }
+
+    const contentType = response.headers.get("content-type") ?? "";
+    const bodyText = await response.text();
+
+    if (!bodyText) {
+      if (!response.ok) {
+        throw new ApiError({
+          status: response.status,
+          kind: "http",
+          message: "Request failed.",
+          isRetryable: response.status === 429 || response.status >= 500,
+          requestId: response.headers.get("x-request-id") ?? undefined,
+          retryAfterSeconds: parseRetryAfter(
+            response.headers.get("retry-after"),
+          ),
+        });
+      }
+      return undefined as T;
+    }
+
+    if (
+      !contentType.includes("application/json") &&
+      !contentType.includes("+json")
+    ) {
+      if (!response.ok) {
+        throw new ApiError({
+          status: response.status,
+          message: "The server returned a non-JSON response.",
+          kind: "parse",
+          requestId: response.headers.get("x-request-id") ?? undefined,
+          isRetryable: response.status >= 500,
+        });
+      }
+      return bodyText as T;
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(bodyText);
+    } catch {
+      throw new ApiError({
+        status: response.status,
+        message: "Malformed JSON response.",
+        kind: "parse",
+        requestId: response.headers.get("x-request-id") ?? undefined,
+      });
+    }
+
+    if (!response.ok) {
+      const errorObject = payload as {
+        message?: string;
+        errors?: Record<string, string[]>;
+        request_id?: string;
+        code?: string;
+      };
+      throw new ApiError({
+        status: response.status,
+        message: errorObject.message ?? "Something went wrong.",
+        errors: normalizeErrors(errorObject.errors),
+        requestId:
+          response.headers.get("x-request-id") ?? errorObject.request_id,
+        code: errorObject.code,
+        kind: "http",
+        retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
+        isRetryable: response.status === 429 || response.status >= 500,
+      });
+    }
+
+    if (parseJson) {
+      return payload as T;
+    }
+
+    return bodyText as T;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ApiError({
+        status: 0,
+        kind: timedOut ? "timeout" : "aborted",
+        message: timedOut
+          ? "The request timed out."
+          : "The request was cancelled.",
+      });
+    }
+
+    if (error instanceof TypeError) {
+      throw new ApiError({
+        status: 0,
+        kind: "network",
+        message: "A network error prevented the request from completing.",
+      });
+    }
+
+    if (error instanceof ApiError) {
+      throw error;
+    }
+
+    throw new ApiError({
+      status: 500,
+      kind: "contract",
+      message: "Unexpected request error.",
+    });
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener("abort", onAbort);
+    inFlightRequests.delete(controller);
+  }
+}
+
+export async function apiDownload(
+  input: string,
+  options: RequestOptions = {},
+): Promise<Blob> {
+  const {
+    scope = "user",
+    companyId,
+    signal,
+    timeoutMs = 30000,
+    ...rest
+  } = options;
+  const controller = new AbortController();
+  inFlightRequests.add(controller);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) {
+    controller.abort(signal.reason);
+  } else {
+    signal?.addEventListener("abort", onAbort, { once: true });
+  }
+  let timedOut = false;
+  const timeout = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const headers = new Headers(rest.headers ?? {});
+    headers.set("Accept", "*/*");
+    addAuthHeader(headers, scope);
+    if (scope === "company" && companyId) {
+      headers.set("X-Company-ID", companyId);
+    }
+
+    const response = await fetch(input, {
+      ...rest,
+      headers,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const raw = await response.text();
+      let payload: Record<string, unknown> | undefined;
+      try {
+        payload = raw ? JSON.parse(raw) : undefined;
+      } catch {
+        payload = undefined;
+      }
+
+      throw new ApiError({
+        status: response.status,
+        message:
+          typeof payload?.message === "string"
+            ? payload.message
+            : "Download failed.",
+        errors:
+          payload && typeof payload.errors === "object" && payload.errors
+            ? (payload.errors as Record<string, string[]>)
+            : {},
+        requestId: response.headers.get("x-request-id") ?? undefined,
+        retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
+        kind: "http",
+        isRetryable: response.status === 429 || response.status >= 500,
+      });
+    }
+
+    return await response.blob();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ApiError({
+        status: 0,
+        kind: timedOut ? "timeout" : "aborted",
+        message: timedOut
+          ? "The request timed out."
+          : "The request was cancelled.",
+      });
+    }
+    if (error instanceof TypeError) {
+      throw new ApiError({
+        status: 0,
+        kind: "network",
+        message: "A network error prevented the request from completing.",
+      });
+    }
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    throw new ApiError({
+      status: 500,
+      kind: "contract",
+      message: "Unexpected request error.",
+    });
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener("abort", onAbort);
+    inFlightRequests.delete(controller);
+  }
+}
