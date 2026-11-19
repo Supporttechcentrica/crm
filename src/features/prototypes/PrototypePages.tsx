@@ -28,7 +28,7 @@ export function InvoicePrototypePage() {
 
   return (
     <section className="panel">
-      <h2>Invoice prototype</h2>
+      <h2>Sample invoice records</h2>
       <form className="prototype-form" onSubmit={addLine}>
         <label htmlFor="invoice-line-amount">Line amount (₹)</label>
         <input
@@ -58,21 +58,27 @@ export function InvoicePrototypePage() {
         <tbody>
           <tr>
             <td>INV-2048</td>
-            <td>Saarvika Traders</td>
+            <td>Sample Customer Pvt Ltd</td>
             <td>₹ 1,12,500</td>
-            <td>Awaiting approval</td>
+            <td>
+              <span className="status-chip">Draft</span>
+            </td>
           </tr>
           <tr>
             <td>INV-2052</td>
-            <td>North Gate Retail</td>
+            <td>Example Retail Co</td>
             <td>₹ 96,600</td>
-            <td>Approved</td>
+            <td>
+              <span className="status-chip info">● Issued</span>
+            </td>
           </tr>
           <tr>
             <td>INV-2059</td>
-            <td>Mosaic Labs</td>
+            <td>Demo Labs Pvt Ltd</td>
             <td>₹ 42,800</td>
-            <td>Draft</td>
+            <td>
+              <span className="status-chip">Cancelled</span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -91,7 +97,7 @@ export function ReceiptPrototypePage() {
 
   return (
     <section className="panel">
-      <h2>Receipt allocation</h2>
+      <h2>Sample receipt allocation</h2>
       <p>Receipt amount: {formatIndianRupees(receiptAmount)}</p>
       <div className="receipt-layout">
         {allocations.map((amount, index) => (
@@ -123,7 +129,7 @@ export function ReceiptPrototypePage() {
 export function ExecutiveDashboardPage() {
   return (
     <section className="panel">
-      <h2>Executive dashboard</h2>
+      <h2>Executive summary preview</h2>
       <div className="executive-grid">
         <div className="mini-card">
           <span>Gross revenue</span>

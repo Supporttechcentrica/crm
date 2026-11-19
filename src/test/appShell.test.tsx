@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { DesignPage } from "../features/design/DesignPage";
@@ -12,42 +12,40 @@ describe("ui foundations", () => {
       <MemoryRouter>
         <AppShell
           userName="Finance Admin"
-          companyName="Prime Ledger"
           onLogout={vi.fn()}
-          companySwitcher={<div>Prime Ledger</div>}
+          companySwitcher={<div>Sample Company</div>}
         >
           <div>Workspace content</div>
         </AppShell>
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Finance workspace")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Finance workspace" }),
+    ).toBeVisible();
     expect(screen.getByText("Dashboard")).toBeVisible();
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
 
-  it("renders the server-provided last login timestamp", () => {
-    render(
+  it("formats the server-provided last login timestamp", () => {
+    const { container } = render(
       <MemoryRouter>
         <AppShell
           userName="Finance Admin"
-          companyName="Prime Ledger"
           lastLoginAt="2026-11-16T10:00:00Z"
           onLogout={vi.fn()}
         />
       </MemoryRouter>,
     );
-    expect(screen.getByText("Last login: 2026-11-16T10:00:00Z")).toBeVisible();
+    fireEvent.click(container.querySelector("summary")!);
+    expect(screen.getByText(/Last login:/)).toBeVisible();
+    expect(screen.getByText("16 Nov 2026, 3:30 pm IST")).toBeVisible();
   });
 
   it("renders no last-login element when the server omits it", () => {
     render(
       <MemoryRouter>
-        <AppShell
-          userName="Finance Admin"
-          companyName="Prime Ledger"
-          onLogout={vi.fn()}
-        />
+        <AppShell userName="Finance Admin" onLogout={vi.fn()} />
       </MemoryRouter>,
     );
     expect(screen.queryByText(/Last login:/)).not.toBeInTheDocument();
@@ -55,7 +53,7 @@ describe("ui foundations", () => {
 
   it("renders dashboard loading, empty and error states", () => {
     const { rerender } = render(<DashboardPage state="loading" />);
-    expect(screen.getByText("Loading dashboard…")).toBeVisible();
+    expect(screen.getByText("Loading dashboard sample data.")).toBeVisible();
     expect(screen.getByLabelText("Dashboard content")).toHaveAttribute(
       "aria-busy",
       "true",
@@ -67,16 +65,37 @@ describe("ui foundations", () => {
     ).toBeVisible();
 
     rerender(<DashboardPage state="error" />);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Dashboard data could not be loaded.",
+    expect(
+      screen.getByText("Dashboard sample data could not be loaded."),
+    ).toBeVisible();
+  });
+
+  it("renders sample dashboard KPIs, exact amount labels and widget alternatives", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
     );
+    expect(container.querySelectorAll(".stat-card")).toHaveLength(8);
+    expect(
+      screen.getByRole("link", {
+        name: /Receivables.*₹ 18\.20L.*Exact amount: ₹ 18,20,450\.75/,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Receivables ageing" }),
+    ).toBeVisible();
+    expect(screen.getByText("View cash flow as table")).toBeVisible();
+    expect(screen.getAllByText("Demo Finance User")).toHaveLength(2);
   });
 
   it("renders the design system sample page", () => {
     render(<DesignPage />);
-    expect(screen.getByText("Design tokens and core components")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Primary button" }),
+      screen.getByRole("heading", { name: "Design system" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Primary action" }),
     ).toBeVisible();
   });
 

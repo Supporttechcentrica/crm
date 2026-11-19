@@ -1,10 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("login and every application route are accessible", async ({ page }) => {
-  await page.goto("/");
-  let results = await new AxeBuilder({ page }).analyze();
-  expect(results.violations, "login").toEqual([]);
+async function checkAccessibility(page: Page, route: string, theme: string) {
+  await expect(page.locator("main h1")).toBeVisible();
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations, `${route} in ${theme} theme`).toEqual([]);
+}
+
+test("login and every application route are accessible in light and dark themes", async ({
+  page,
+}) => {
   await page.route("**/api/v1/auth/login", async (route) => {
     await route.fulfill({
       status: 200,
@@ -19,8 +24,8 @@ test("login and every application route are accessible", async ({ page }) => {
         companies: [
           {
             id: "C-1001",
-            legal_name: "Prime Ledger Private Limited",
-            trade_name: "Prime Ledger",
+            legal_name: "Sample Company Pvt Ltd",
+            trade_name: "Sample Company",
             gstin: "27AAAAA0000A1Z5",
           },
         ],
@@ -41,20 +46,19 @@ test("login and every application route are accessible", async ({ page }) => {
         companies: [
           {
             id: "C-1001",
-            legal_name: "Prime Ledger Private Limited",
-            trade_name: "Prime Ledger",
+            legal_name: "Sample Company Pvt Ltd",
+            trade_name: "Sample Company",
             gstin: "27AAAAA0000A1Z5",
           },
         ],
       }),
     });
   });
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Finance workspace" }),
-  ).toBeVisible();
+  await page.route("**/api/v1/auth/logout", async (route) => {
+    await route.fulfill({ status: 204 });
+  });
 
-  for (const route of [
+  const routes = [
     "/dashboard",
     "/prototypes/invoices",
     "/prototypes/receipts",
@@ -62,10 +66,24 @@ test("login and every application route are accessible", async ({ page }) => {
     "/_design",
     "/audit",
     "/members",
-  ]) {
-    await page.goto(route);
-    await expect(page.locator("main")).toBeVisible();
-    results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations, route).toEqual([]);
+  ];
+
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto("/");
+    await checkAccessibility(page, "/login", theme);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
+
+    for (const route of routes) {
+      await page.goto(route);
+      await expect(page.locator("main")).toBeVisible();
+      await checkAccessibility(page, route, theme);
+    }
+
+    await page.locator(".user-menu summary").click();
+    await page.getByRole("button", { name: "Sign out" }).click();
   }
 });

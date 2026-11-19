@@ -85,6 +85,10 @@ function LoginScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    document.title = "Sign in | Finance CRM";
+  }, []);
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -110,10 +114,7 @@ function LoginScreen({
           </div>
         </div>
         <h1 id="signin-title">Sign in</h1>
-        <p className="muted">
-          Your secure GST workspace for invoice, receipt, and compliance
-          workflows.
-        </p>
+        <p className="muted">Sign in to your finance workspace.</p>
         {notice ? (
           <div role="status" className="error-box">
             {notice}
@@ -121,7 +122,11 @@ function LoginScreen({
         ) : null}
 
         <form onSubmit={handleSubmit} className="login-form">
-          {error ? <div className="error-box">{error}</div> : null}
+          {error ? (
+            <div className="error-box" role="alert" aria-live="polite">
+              {error}
+            </div>
+          ) : null}
 
           <label>
             <span>Email</span>
@@ -155,13 +160,20 @@ function LoginScreen({
           </label>
 
           <button type="submit" className="primary-button" disabled={busy}>
-            {busy ? "Signing in…" : "Continue"}
+            {busy ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                Signing in…
+              </>
+            ) : (
+              "Continue"
+            )}
           </button>
         </form>
 
         <div className="login-footer">
-          <span>Use your company-issued account.</span>
-          <span>Contact your organization owner to reset your password.</span>
+          <span>Authorised users only. Activity is logged.</span>
+          <span>Contact your administrator to reset your password.</span>
         </div>
       </section>
     </main>
@@ -171,7 +183,7 @@ function LoginScreen({
 function AuditPage() {
   return (
     <section className="panel">
-      <h2>Audit trail</h2>
+      <h2>Recent audit activity</h2>
       <ul className="pill-list">
         <li>Invoice approval review · 09:42</li>
         <li>Receipt allocation created · 10:12</li>
@@ -184,7 +196,7 @@ function AuditPage() {
 function MembersPage() {
   return (
     <section className="panel">
-      <h2>Company members</h2>
+      <h2>Membership overview</h2>
       <p>Membership details are available to authorized company users.</p>
     </section>
   );
@@ -192,7 +204,9 @@ function MembersPage() {
 
 function ProtectedShell({
   userName,
+  userEmail,
   lastLoginAt,
+  expiresAt,
   companyId,
   onLogout,
   companyOptions,
@@ -201,22 +215,26 @@ function ProtectedShell({
   notice,
 }: {
   userName: string;
+  userEmail?: string;
   lastLoginAt?: string | null;
+  expiresAt?: string | null;
   companyId: string;
   onLogout: () => void;
-  companyOptions: { id: string; label: string }[];
+  companyOptions: {
+    id: string;
+    label: string;
+    gstin?: string | null;
+  }[];
   onCompanyChange: (companyId: string) => void;
   permissions: Permission[];
   notice?: string;
 }) {
-  const companyName =
-    companyOptions.find((item) => item.id === companyId)?.label ?? companyId;
-
   return (
     <AppShell
       userName={userName}
+      userEmail={userEmail}
       lastLoginAt={lastLoginAt}
-      companyName={companyName}
+      expiresAt={expiresAt}
       onLogout={onLogout}
       companySwitcher={
         <CompanySwitcher
@@ -246,6 +264,7 @@ function AppContent() {
       companies.map((company) => ({
         id: company.id,
         label: company.trade_name ?? company.legal_name,
+        gstin: company.gstin,
       })),
     [companies],
   );
@@ -457,7 +476,9 @@ function AppContent() {
           element={
             <ProtectedShell
               userName={user?.name ?? "Account"}
+              userEmail={user?.email}
               lastLoginAt={user?.last_login_at}
+              expiresAt={storage.getExpiresAt()}
               companyId={companyId}
               onLogout={handleLogout}
               companyOptions={companyOptions}

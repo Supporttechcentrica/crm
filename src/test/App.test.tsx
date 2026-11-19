@@ -25,14 +25,14 @@ const authenticated = {
   companies: [
     {
       id: "C-1001",
-      legal_name: "Prime Ledger Private Limited",
-      trade_name: "Prime Ledger",
+      legal_name: "Sample Company Pvt Ltd",
+      trade_name: "Sample Company",
       gstin: "27AAAAA0000A1Z5",
     },
     {
       id: "C-101",
-      legal_name: "North Gate Traders",
-      trade_name: "North Gate",
+      legal_name: "Example Company Two",
+      trade_name: "Example Company Two",
       gstin: "27BBBBB0000A1Z5",
     },
   ],
@@ -87,10 +87,12 @@ describe("application flows", () => {
     authMocks.login.mockResolvedValue(authenticated);
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Finance workspace")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
     expect(sessionStorage.getItem("finance-crm:token")).toBe("session-token");
 
-    fireEvent.change(screen.getByLabelText("Company"), {
+    fireEvent.change(screen.getByRole("combobox"), {
       target: { value: "C-101" },
     });
     await waitFor(() =>
@@ -98,16 +100,30 @@ describe("application flows", () => {
     );
 
     fireEvent.click(screen.getByRole("link", { name: "Invoices" }));
-    expect(await screen.findByText("Invoice prototype")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Invoices" }),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: "Receipts" }));
-    expect(await screen.findByText("Receipt allocation")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Receipts" }),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: "Executive view" }));
-    expect(await screen.findByText("Executive dashboard")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Executive view" }),
+    ).toBeVisible();
 
     window.history.pushState({}, "", "/members");
     fireEvent(window, new PopStateEvent("popstate"));
-    expect(await screen.findByText("Company members")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Company members",
+      }),
+    ).toBeVisible();
 
+    fireEvent.click(
+      screen.getByText("Example User", { selector: ".user-menu-name" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
@@ -127,7 +143,12 @@ describe("application flows", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByText(`Last login: ${lastLoginAt}`)).toBeVisible();
+    await screen.findByRole("heading", { name: "Dashboard" });
+    fireEvent.click(
+      screen.getByText("Example User", { selector: ".user-menu-name" }),
+    );
+    expect(await screen.findByText(/Last login:/)).toBeVisible();
+    expect(await screen.findByText("17 Nov 2026, 3:30 pm IST")).toBeVisible();
     expect(sessionStorage.getItem("finance-crm:expires-at")).toBe(expiresAt);
   });
 
@@ -142,7 +163,9 @@ describe("application flows", () => {
       expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
       expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
     });
-    expect(screen.queryByText("Finance workspace")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Dashboard" }),
+    ).not.toBeInTheDocument();
   });
 
   it("clears the local session when backend logout fails", async () => {
@@ -150,7 +173,10 @@ describe("application flows", () => {
     authMocks.logout.mockRejectedValue(new Error("network unavailable"));
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Finance workspace");
+    await screen.findByRole("heading", { name: "Dashboard" });
+    fireEvent.click(
+      screen.getByText("Example User", { selector: ".user-menu-name" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
@@ -170,7 +196,7 @@ describe("application flows", () => {
     });
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Finance workspace");
+    await screen.findByRole("heading", { name: "Dashboard" });
     window.history.pushState({}, "", "/members");
     fireEvent(window, new PopStateEvent("popstate"));
     expect(
@@ -182,7 +208,9 @@ describe("application flows", () => {
     authMocks.login.mockResolvedValue(authenticated);
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Finance workspace")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
 
     window.history.pushState({}, "", "/not-a-route");
     fireEvent(window, new PopStateEvent("popstate"));
