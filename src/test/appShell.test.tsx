@@ -27,6 +27,16 @@ describe("ui foundations", () => {
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
 
+  it("uses a stable avatar fallback for an empty display name", () => {
+    render(
+      <MemoryRouter>
+        <AppShell userName=" " onLogout={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText("Primary navigation")).toBeVisible();
+    expect(document.querySelector(".avatar")).toHaveTextContent("U");
+  });
+
   it("formats the server-provided last login timestamp", () => {
     const { container } = render(
       <MemoryRouter>
@@ -49,6 +59,90 @@ describe("ui foundations", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByText(/Last login:/)).not.toBeInTheDocument();
+  });
+
+  it("shows a countdown only for a valid session expiry within fifteen minutes", () => {
+    const renderShell = (expiresAt?: string) => (
+      <MemoryRouter>
+        <AppShell
+          userName="Finance Admin"
+          expiresAt={expiresAt}
+          onLogout={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const { container, rerender } = render(
+      renderShell(new Date(Date.now() + 5 * 60_000).toISOString()),
+    );
+    fireEvent.click(container.querySelector("summary")!);
+    expect(screen.getByText("Session expires in about 5 min")).toBeVisible();
+
+    rerender(renderShell("invalid-date"));
+    expect(screen.queryByText(/Session expires in about/)).toBeNull();
+    rerender(renderShell(new Date(Date.now() + 16 * 60_000).toISOString()));
+    expect(screen.queryByText(/Session expires in about/)).toBeNull();
+    rerender(renderShell(new Date(Date.now() - 60_000).toISOString()));
+    expect(screen.queryByText(/Session expires in about/)).toBeNull();
+  });
+
+  it("drives dashboard preview states and shell navigation controls", () => {
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <DashboardPage />
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    const stateControl = screen.getByRole("group", {
+      name: "Preview dashboard state",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Loading" }));
+    expect(screen.getByText("Loading dashboard sample data.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Empty" }));
+    expect(
+      screen.getByText("No finance activity is available for this period."),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Error" }));
+    expect(
+      screen.getByText("Dashboard sample data could not be loaded."),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Normal" }));
+    expect(
+      screen.getByRole("heading", { name: "Receivables ageing" }),
+    ).toBeVisible();
+
+    const dashboardLink = screen.getByRole("link", { name: /^Dashboard$/ });
+    const executiveLink = screen.getByRole("link", {
+      name: /^Executive view$/,
+    });
+    const invoiceLink = screen.getByRole("link", { name: /^Invoices$/ });
+    const receiptsLink = screen.getByRole("link", { name: /^Receipts$/ });
+    fireEvent.keyDown(dashboardLink, { key: "ArrowRight" });
+    expect(invoiceLink).toHaveFocus();
+    fireEvent.keyDown(invoiceLink, { key: "ArrowDown" });
+    expect(receiptsLink).toHaveFocus();
+    fireEvent.keyDown(dashboardLink, { key: "ArrowLeft" });
+    expect(executiveLink).toHaveFocus();
+    fireEvent.keyDown(dashboardLink, { key: "End" });
+    expect(executiveLink).toHaveFocus();
+    fireEvent.keyDown(executiveLink, { key: "Home" });
+    expect(dashboardLink).toHaveFocus();
+    fireEvent.keyDown(dashboardLink, { key: "Tab" });
+    expect(dashboardLink).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse menu" }));
+    expect(document.querySelector(".app-shell")).toHaveClass("is-collapsed");
+    const expandButton = screen.getByRole("button", {
+      name: "Expand sidebar",
+    });
+    expect(expandButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    fireEvent.click(expandButton);
+    expect(document.querySelector(".app-shell")).not.toHaveClass(
+      "is-collapsed",
+    );
+    expect(stateControl).toBeVisible();
   });
 
   it("renders dashboard loading, empty and error states", () => {
@@ -82,6 +176,10 @@ describe("ui foundations", () => {
         name: /Receivables.*₹ 18\.20L.*Exact amount: ₹ 18,20,450\.75/,
       }),
     ).toBeVisible();
+    expect(screen.getByText("₹ 18.20L")).toHaveAttribute(
+      "title",
+      "Exact amount: ₹ 18,20,450.75",
+    );
     expect(
       screen.getByRole("heading", { name: "Receivables ageing" }),
     ).toBeVisible();

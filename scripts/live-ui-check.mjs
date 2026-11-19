@@ -91,10 +91,15 @@ async function main() {
 
     const lastLoginAt = profile?.user?.last_login_at;
     if (typeof lastLoginAt === "string" && lastLoginAt.length > 0) {
-      await page
-        .getByText(`Last login: ${lastLoginAt}`, { exact: true })
-        .waitFor();
-      console.log("PASS last-login value from /auth/me is displayed");
+      await page.locator(".user-menu summary").click();
+      const displayedLastLogin = page.locator(".user-menu .last-login time");
+      await displayedLastLogin.waitFor();
+      const formattedLastLogin = await displayedLastLogin.textContent();
+      assert(
+        formattedLastLogin?.trim() && formattedLastLogin.trim() !== lastLoginAt,
+        "last_login_at was not displayed in the formatted shell presentation.",
+      );
+      console.log("PASS last-login value from /auth/me is displayed formatted");
     } else {
       assert(
         (lastLoginAt === null || lastLoginAt === undefined) &&
@@ -129,6 +134,7 @@ async function main() {
     const logoutResponsePromise = page.waitForResponse((response) =>
       isApiResponse(response, "auth/logout", "POST"),
     );
+    await page.locator(".user-menu summary").click();
     await page.getByRole("button", { name: "Sign out" }).click();
     const logoutResponse = await waitForStatus(
       logoutResponsePromise,
