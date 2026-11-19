@@ -9,7 +9,7 @@
     "lint": "eslint . --max-warnings=0",
     "format:check": "prettier --check .",
     "test": "vitest run --coverage",
-    "build": "tsc -b && node scripts/check-production-env.mjs && vite build",
+    "build": "tsc -b && node scripts/check-contrast.mjs && node scripts/check-production-env.mjs && vite build",
     "bundle:check": "node scripts/bundle-check.mjs",
     "audit": "npm audit --audit-level=high --omit=dev",
     "e2e": "playwright test",
@@ -20,6 +20,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.5",
