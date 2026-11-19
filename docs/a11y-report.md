@@ -20,7 +20,10 @@ assets are configured.
 
 On 2026-11-19, `npm run verify` passed after the shell/dashboard changes:
 
-- 116 unit tests passed across 12 files.
+- 119 unit tests passed across 12 files.
+- Coverage: 96.11% statements, 93.23% branches, 94.08% functions, and 96.62%
+  lines. The configured critical-module line and branch thresholds remained
+  enabled and passed.
 - 9 Playwright E2E tests passed.
 - The axe suite passed on login and all configured application routes in both
   light and dark themes.
@@ -33,6 +36,12 @@ Playwright screenshots of login and dashboard were captured at 1920x1080,
 1440x900, 1280x720, and 1024x768 in both themes under `docs/screenshots/`.
 The dashboard had no document-level horizontal overflow at those viewport
 widths.
+
+Dashboard state review captures (1440x900) are also checked in:
+
+- `dashboard-light-loading.png`, `dashboard-dark-loading.png`
+- `dashboard-light-empty.png`, `dashboard-dark-empty.png`
+- `dashboard-light-error.png`, `dashboard-dark-error.png`
 
 ## axe-core / Playwright
 
