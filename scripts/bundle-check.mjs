@@ -31,9 +31,9 @@ const totalGzipBytes = await assets.reduce(async (total, file) => {
 }, Promise.resolve(0));
 const assetNames = assets.map((file) => relative(distDir, file));
 
-if (totalGzipBytes > 500 * 1024) {
+if (totalGzipBytes > 250 * 1024) {
   throw new Error(
-    `Gzipped JS/CSS bundle exceeded threshold: ${totalGzipBytes} bytes > 512000 bytes`,
+    `Gzipped JS/CSS bundle exceeded threshold: ${totalGzipBytes} bytes > 256000 bytes`,
   );
 }
 
