@@ -1,139 +1,378 @@
-import type { ReactNode } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { formatFinanceDateTime } from "../../shared/lib/dateTime";
+import { DashboardStateControl } from "./DashboardPage";
+import {
+  DashboardPreviewContext,
+  type DashboardState,
+} from "./DashboardPreviewContext";
+
+export { DashboardPage } from "./DashboardPage";
 
 type AppShellProps = {
   userName: string;
-  companyName: string;
+  userEmail?: string;
   lastLoginAt?: string | null;
+  expiresAt?: string | null;
   onLogout: () => void;
   companySwitcher?: ReactNode;
+  prototypeStateControl?: ReactNode;
   children?: ReactNode;
 };
 
-const navItems = [
-  { label: "Dashboard", to: "/dashboard" },
-  { label: "Invoices", to: "/prototypes/invoices" },
-  { label: "Receipts", to: "/prototypes/receipts" },
-  { label: "Executive view", to: "/prototypes/executive" },
+type NavItem = {
+  label: string;
+  to: string;
+  icon: string;
+  prototype?: boolean;
+};
+
+const navGroups: Array<{ label: string; items: NavItem[] }> = [
+  {
+    label: "Overview",
+    items: [{ label: "Dashboard", to: "/dashboard", icon: "▦" }],
+  },
+  {
+    label: "Sales",
+    items: [
+      {
+        label: "Invoices",
+        to: "/prototypes/invoices",
+        icon: "▤",
+        prototype: true,
+      },
+    ],
+  },
+  {
+    label: "Money",
+    items: [
+      {
+        label: "Receipts",
+        to: "/prototypes/receipts",
+        icon: "↔",
+        prototype: true,
+      },
+    ],
+  },
+  {
+    label: "Reports",
+    items: [
+      {
+        label: "Executive view",
+        to: "/prototypes/executive",
+        icon: "▥",
+        prototype: true,
+      },
+    ],
+  },
 ];
 
-export function AppShell({
-  userName,
-  companyName,
-  lastLoginAt,
-  onLogout,
-  companySwitcher,
-  children,
-}: AppShellProps) {
+const pageDetails: Record<
+  string,
+  { title: string; description: string; group: string }
+> = {
+  "/dashboard": {
+    title: "Dashboard",
+    description:
+      "A sample overview of finance activity and items needing attention.",
+    group: "Overview",
+  },
+  "/prototypes/invoices": {
+    title: "Invoices",
+    description: "Explore a sample trading-document list and invoice totals.",
+    group: "Sales",
+  },
+  "/invoices": {
+    title: "Invoices",
+    description: "Explore a sample trading-document list and invoice totals.",
+    group: "Sales",
+  },
+  "/prototypes/receipts": {
+    title: "Receipts",
+    description: "Review sample receipts and their invoice allocations.",
+    group: "Money",
+  },
+  "/prototypes/executive": {
+    title: "Executive view",
+    description: "A sample summary of revenue, collections, and compliance.",
+    group: "Reports",
+  },
+  "/members": {
+    title: "Company members",
+    description: "Membership details for the selected company.",
+    group: "Company",
+  },
+  "/audit": {
+    title: "Audit trail",
+    description: "A sample view of recent finance activity.",
+    group: "Company",
+  },
+  "/_design": {
+    title: "Design system",
+    description: "Visual foundations and accessible interface patterns.",
+    group: "Workspace",
+  },
+};
+
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-wrap">
-          <div className="brand-mark">F</div>
-          <div>
-            <strong>Finance CRM</strong>
-            <small>GST operations</small>
-          </div>
-        </div>
-
-        <nav aria-label="Primary navigation" className="nav">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                isActive ? "nav-link active" : "nav-link"
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          <div>
-            <strong>{userName}</strong>
-            <small>{companyName}</small>
-          </div>
-          <button type="button" className="ghost-button" onClick={onLogout}>
-            Sign out
-          </button>
-        </div>
-      </aside>
-
-      <main className="main-content">
-        <header className="topbar">
-          <div>
-            <p className="eyebrow">Operating dashboard</p>
-            <h1>Finance workspace</h1>
-          </div>
-          <div className="topbar-actions">
-            {companySwitcher}
-            {lastLoginAt ? (
-              <div className="topbar-pill">Last login: {lastLoginAt}</div>
-            ) : null}
-          </div>
-        </header>
-
-        {children ?? <Outlet />}
-      </main>
-    </div>
+    words
+      .slice(0, 2)
+      .map((word) => word[0].toLocaleUpperCase())
+      .join("") || "U"
   );
 }
 
-export function DashboardPage({
-  state = "ready",
-}: {
-  state?: "loading" | "empty" | "error" | "ready";
-}) {
-  if (state === "loading") {
-    return (
-      <section
-        className="panel"
-        aria-label="Dashboard content"
-        aria-busy="true"
-      >
-        <p role="status">Loading dashboard…</p>
-      </section>
-    );
+function SessionTimeRemaining({ expiresAt }: { expiresAt?: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (!expiresAt) return null;
+  const remainingMs = new Date(expiresAt).getTime() - now;
+  if (
+    !Number.isFinite(remainingMs) ||
+    remainingMs <= 0 ||
+    remainingMs > 15 * 60_000
+  ) {
+    return null;
   }
-  if (state === "empty") {
-    return (
-      <section className="panel">
-        <p role="status">No finance activity is available for this period.</p>
-      </section>
-    );
-  }
-  if (state === "error") {
-    return (
-      <section className="panel">
-        <p role="alert">Dashboard data could not be loaded.</p>
-      </section>
-    );
-  }
+  const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+  return (
+    <small className="session-time">
+      Session expires in about {minutes} min
+    </small>
+  );
+}
+
+export function AppShell({
+  userName,
+  userEmail,
+  lastLoginAt,
+  expiresAt,
+  onLogout,
+  companySwitcher,
+  prototypeStateControl,
+  children,
+}: AppShellProps) {
+  const location = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+  const [dashboardState, setDashboardState] = useState<DashboardState>("ready");
+  const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
+  const page = pageDetails[location.pathname] ?? {
+    title: "Finance workspace",
+    description: "Internal finance operations workspace.",
+    group: "Workspace",
+  };
+  const prototypePage =
+    location.pathname === "/dashboard" ||
+    location.pathname === "/invoices" ||
+    location.pathname.startsWith("/prototypes/");
+
+  useEffect(() => {
+    document.title = `${page.title} | Finance CRM`;
+    const heading = document.querySelector<HTMLElement>("#main-content h1");
+    heading?.focus({ preventScroll: true });
+  }, [location.pathname, page.title]);
+
+  const onNavKeyDown = (
+    event: KeyboardEvent<HTMLAnchorElement>,
+    index: number,
+  ) => {
+    let nextIndex: number | undefined;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (index + 1) % navLinkRefs.current.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex =
+        (index - 1 + navLinkRefs.current.length) % navLinkRefs.current.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = navLinkRefs.current.length - 1;
+    }
+
+    if (nextIndex !== undefined) {
+      event.preventDefault();
+      navLinkRefs.current[nextIndex]?.focus();
+    }
+  };
+
+  const formattedLastLogin = lastLoginAt
+    ? formatFinanceDateTime(lastLoginAt)
+    : null;
+  let navIndex = 0;
 
   return (
-    <section className="workspace-grid">
-      <article className="stat-card primary">
-        <span>Total receivables</span>
-        <strong>₹ 18.2L</strong>
-        <small>+8.4% vs last month</small>
-      </article>
-      <article className="stat-card">
-        <span>Pending GST returns</span>
-        <strong>3</strong>
-        <small>2 due this week</small>
-      </article>
-      <article className="stat-card">
-        <span>Invoice approvals</span>
-        <strong>27</strong>
-        <small>6 awaiting review</small>
-      </article>
-      <article className="stat-card">
-        <span>Cash position</span>
-        <strong>₹ 9.7L</strong>
-        <small>Healthy runway</small>
-      </article>
-    </section>
+    <div className={`app-shell${collapsed ? " is-collapsed" : ""}`}>
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
+      <aside className="sidebar">
+        <div className="brand-wrap">
+          <div className="brand-mark" aria-hidden="true">
+            F
+          </div>
+          {!collapsed ? (
+            <div className="brand-copy">
+              <strong>Finance CRM</strong>
+              <small>GST operations</small>
+            </div>
+          ) : null}
+        </div>
+
+        <button
+          type="button"
+          className="ghost-button sidebar-toggle"
+          aria-label={collapsed ? "Expand sidebar" : undefined}
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((value) => !value)}
+        >
+          <span aria-hidden="true">{collapsed ? "→" : "←"}</span>
+          {!collapsed ? <span>Collapse menu</span> : null}
+        </button>
+
+        <nav aria-label="Primary navigation" className="nav">
+          {navGroups.map((group) => (
+            <div className="nav-group" key={group.label}>
+              {!collapsed ? (
+                <span className="nav-group-label">{group.label}</span>
+              ) : null}
+              {group.items.map((item) => {
+                const index = navIndex++;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    aria-label={collapsed ? item.label : undefined}
+                    title={collapsed ? item.label : undefined}
+                    className={({ isActive }) =>
+                      isActive ? "nav-link active" : "nav-link"
+                    }
+                    ref={(element) => {
+                      navLinkRefs.current[index] = element;
+                    }}
+                    onKeyDown={(event) => onNavKeyDown(event, index)}
+                  >
+                    <span className="nav-icon" aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    {!collapsed ? (
+                      <span className="nav-link-label">{item.label}</span>
+                    ) : null}
+                    {!collapsed && item.prototype ? (
+                      <span className="prototype-badge" aria-hidden="true">
+                        Prototype
+                      </span>
+                    ) : null}
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        {!collapsed ? (
+          <footer className="sidebar-footer">
+            <strong>Finance CRM</strong>
+            <span className="version-label">Internal finance platform</span>
+          </footer>
+        ) : null}
+      </aside>
+
+      <main className="main-content" id="main-content">
+        <header className="topbar">
+          <nav className="breadcrumbs" aria-label="Breadcrumbs">
+            <span>{page.group}</span>
+            <span aria-hidden="true">/</span>
+            <strong aria-current="page">{page.title}</strong>
+          </nav>
+          <div className="topbar-actions">
+            {companySwitcher}
+            <details className="user-menu">
+              <summary>
+                <span className="avatar" aria-hidden="true">
+                  {initials(userName)}
+                </span>
+                <span className="user-menu-name">{userName}</span>
+              </summary>
+              <div className="user-menu-popover">
+                <strong>{userName}</strong>
+                {userEmail ? <small>{userEmail}</small> : null}
+                {formattedLastLogin ? (
+                  <small className="last-login">
+                    Last login:{" "}
+                    <time dateTime={lastLoginAt ?? undefined}>
+                      {formattedLastLogin}
+                    </time>
+                  </small>
+                ) : null}
+                <SessionTimeRemaining expiresAt={expiresAt} />
+                <small className="about-label">
+                  Finance CRM · Internal workspace
+                </small>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  onClick={onLogout}
+                >
+                  Sign out
+                </button>
+              </div>
+            </details>
+          </div>
+        </header>
+
+        {prototypePage ? (
+          <div className="prototype-banner" role="note">
+            <div className="prototype-banner-copy">
+              <span aria-hidden="true">ⓘ</span>
+              <span>
+                Prototype: sample data only. Nothing here is saved, posted or
+                sent.
+              </span>
+            </div>
+            {location.pathname === "/dashboard"
+              ? (prototypeStateControl ?? (
+                  <DashboardStateControl
+                    state={dashboardState}
+                    onChange={setDashboardState}
+                  />
+                ))
+              : null}
+          </div>
+        ) : null}
+
+        {location.pathname !== "/_design" ? (
+          <header className="page-header">
+            <div>
+              <h1 tabIndex={-1}>{page.title}</h1>
+              <p>{page.description}</p>
+            </div>
+            {location.pathname === "/dashboard" ? (
+              <div className="page-header-actions">
+                <NavLink className="secondary-button" to="/prototypes/invoices">
+                  View invoice prototype
+                </NavLink>
+              </div>
+            ) : null}
+          </header>
+        ) : null}
+
+        <DashboardPreviewContext.Provider
+          value={{ state: dashboardState, setState: setDashboardState }}
+        >
+          {children ?? <Outlet />}
+        </DashboardPreviewContext.Provider>
+      </main>
+    </div>
   );
 }

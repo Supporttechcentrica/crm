@@ -1,6 +1,7 @@
 export interface CompanySwitchOption {
   id: string;
   label: string;
+  gstin?: string | null;
 }
 
 interface CompanySwitcherProps {
@@ -14,6 +15,8 @@ export function CompanySwitcher({
   value,
   onChange,
 }: CompanySwitcherProps) {
+  const selectedCompany = options.find((option) => option.id === value);
+
   return (
     <label className="company-switcher">
       <span>Company</span>
@@ -24,6 +27,9 @@ export function CompanySwitcher({
           </option>
         ))}
       </select>
+      {selectedCompany?.gstin ? (
+        <small className="company-gstin">{selectedCompany.gstin}</small>
+      ) : null}
     </label>
   );
 }

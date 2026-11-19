@@ -14,3 +14,8 @@
   session states, configuration, and MFA-specific tests; see ADR 0007.
 - Honor a validated server `expires_at` as the absolute client session deadline
   and display `last_login_at` when returned by `/auth/me`.
+- Added self-hosted Inter variable font, light/dark design tokens, a WCAG AA
+  contrast build gate, a compact navigation shell, formatted last-login
+  metadata, and sample-only dashboard and prototype presentation.
+- Added the design-system guide and finance review questions for the implemented
+  foundation, shell, and dashboard slices.
