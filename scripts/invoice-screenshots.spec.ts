@@ -83,11 +83,31 @@ test("capture invoice states at the required viewports and themes", async ({
       const page = await context.newPage();
       await mockAuthentication(page);
       await page.goto("/");
+      const resolution = `${viewport.width}x${viewport.height}`;
+      const capture = async (name: string) => {
+        await page.screenshot({
+          path: join(screenshotDirectory, `${name}-${theme}-${resolution}.png`),
+          animations: "disabled",
+        });
+      };
+      await expect(
+        page.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+      await capture("login");
       await page.getByRole("button", { name: "Continue" }).click();
       await expect(
         page.getByRole("heading", { name: "Dashboard" }),
       ).toBeVisible();
-      const resolution = `${viewport.width}x${viewport.height}`;
+      await capture("dashboard-normal");
+
+      const dashboardState = page.getByRole("group", {
+        name: "Preview dashboard state",
+      });
+      for (const state of ["Loading", "Empty", "Error"] as const) {
+        await dashboardState.getByRole("button", { name: state }).click();
+        await capture(`dashboard-${state.toLocaleLowerCase()}`);
+      }
+      await dashboardState.getByRole("button", { name: "Normal" }).click();
 
       await page.goto("/prototypes/invoices");
       await expect(
@@ -171,6 +191,43 @@ test("capture invoice states at the required viewports and themes", async ({
         animations: "disabled",
       });
       await page.getByRole("button", { name: "Confirm issue" }).click();
+
+      await page.goto("/prototypes/executive");
+      await expect(
+        page.getByRole("heading", { name: "Executive view" }),
+      ).toBeVisible();
+      const executiveState = page.getByRole("group", {
+        name: "Preview executive state",
+      });
+      await capture("executive-normal");
+      for (const state of ["Loading", "Empty", "Error"] as const) {
+        await executiveState.getByRole("button", { name: state }).click();
+        await capture(`executive-${state.toLocaleLowerCase()}`);
+      }
+
+      await page.goto("/prototypes/system-states");
+      await expect(
+        page.getByRole("heading", { name: "System states" }),
+      ).toBeVisible();
+      const systemScreens = [
+        ["session-ended", "system-401"],
+        ["forbidden", "system-403"],
+        ["not-found", "system-404"],
+        ["permissions-unavailable", "system-permissions-unavailable"],
+        ["rate-limited", "system-429"],
+        ["api-unreachable", "system-api-unreachable"],
+        ["idle-warning", "system-idle-dialog"],
+      ] as const;
+      for (const [value, name] of systemScreens) {
+        await page.getByLabel("System screen preview").selectOption(value);
+        await capture(name);
+      }
+
+      await page.goto("/_design");
+      await expect(
+        page.getByRole("heading", { name: "Design system" }),
+      ).toBeVisible();
+      await capture("design-system");
 
       await page.goto("/prototypes/receipts");
       await expect(page.locator(".receipt-page")).toBeVisible();

@@ -3,10 +3,8 @@ import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { DashboardPreviewContext } from "../features/shell/DashboardPreviewContext";
-import {
-  ExecutiveDashboardPage,
-  ReceiptPrototypePage,
-} from "../features/prototypes/PrototypePages";
+import { ExecutiveDashboardPage } from "../features/prototypes/ExecutivePage";
+import { ReceiptPrototypePage } from "../features/prototypes/PrototypePages";
 import type { DashboardState } from "../features/shell/DashboardPreviewContext";
 
 function ReceiptHarness({
@@ -338,12 +336,24 @@ describe("receipt allocation prototype", () => {
   });
 
   it("renders the executive summary preview", () => {
-    render(<ExecutiveDashboardPage />);
+    render(
+      <MemoryRouter>
+        <ExecutiveDashboardPage />
+      </MemoryRouter>,
+    );
     expect(
-      screen.getByRole("heading", { name: "Executive summary preview" }),
+      screen.getByRole("heading", {
+        name: "Revenue vs collections trend",
+      }),
     ).toBeVisible();
-    expect(screen.getByText("Gross revenue")).toBeVisible();
-    expect(screen.getByText("Collections")).toBeVisible();
-    expect(screen.getByText("GST compliance")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Billed sales .*View/ }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Collections .*View/ }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "GST compliance checklist" }),
+    ).toBeVisible();
   });
 });

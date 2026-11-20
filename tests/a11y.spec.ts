@@ -10,7 +10,7 @@ async function checkAccessibility(page: Page, route: string, theme: string) {
 test("login and every application route are accessible in light and dark themes", async ({
   page,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   await page.route("**/api/v1/auth/login", async (route) => {
     await route.fulfill({
       status: 200,
@@ -65,6 +65,7 @@ test("login and every application route are accessible in light and dark themes"
     "/prototypes/invoices/new",
     "/prototypes/receipts",
     "/prototypes/executive",
+    "/prototypes/system-states",
     "/_design",
     "/audit",
     "/members",
@@ -83,6 +84,21 @@ test("login and every application route are accessible in light and dark themes"
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
       await checkAccessibility(page, route, theme);
+      if (route === "/prototypes/system-states") {
+        const screens = [
+          "session-ended",
+          "forbidden",
+          "not-found",
+          "permissions-unavailable",
+          "rate-limited",
+          "api-unreachable",
+          "idle-warning",
+        ];
+        for (const screen of screens) {
+          await page.getByLabel("System screen preview").selectOption(screen);
+          await checkAccessibility(page, `${route} ${screen}`, theme);
+        }
+      }
       if (route === "/prototypes/receipts") {
         const receiptStates = page.getByRole("group", {
           name: "Preview receipts state",

@@ -9,7 +9,7 @@ import { MockPermissionSource } from "../shared/permissions";
 describe("ui foundations", () => {
   it("renders the app shell with navigation and a company switcher", () => {
     const { container } = render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/dashboard"]}>
         <AppShell
           userName="Finance Admin"
           onLogout={vi.fn()}
@@ -20,13 +20,11 @@ describe("ui foundations", () => {
       </MemoryRouter>,
     );
 
-    expect(
-      screen.getByRole("heading", { name: "Finance workspace" }),
-    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Dashboard" })).toBeVisible();
     expect(container.querySelector(".user-menu summary")).toHaveAccessibleName(
       "Finance Admin",
     );
-    expect(screen.getByText("Dashboard")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeVisible();
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
 
@@ -123,6 +121,9 @@ describe("ui foundations", () => {
     const executiveLink = screen.getByRole("link", {
       name: /^Executive view$/,
     });
+    const systemStatesLink = screen.getByRole("link", {
+      name: /^System states$/,
+    });
     const invoiceLink = screen.getByRole("link", { name: /^Invoices$/ });
     const receiptsLink = screen.getByRole("link", { name: /^Receipts$/ });
     fireEvent.keyDown(dashboardLink, { key: "ArrowRight" });
@@ -130,11 +131,14 @@ describe("ui foundations", () => {
     fireEvent.keyDown(invoiceLink, { key: "ArrowDown" });
     expect(receiptsLink).toHaveFocus();
     fireEvent.keyDown(dashboardLink, { key: "ArrowLeft" });
-    expect(executiveLink).toHaveFocus();
+    expect(systemStatesLink).toHaveFocus();
     fireEvent.keyDown(dashboardLink, { key: "End" });
-    expect(executiveLink).toHaveFocus();
-    fireEvent.keyDown(executiveLink, { key: "Home" });
+    expect(systemStatesLink).toHaveFocus();
+    fireEvent.keyDown(systemStatesLink, { key: "Home" });
     expect(dashboardLink).toHaveFocus();
+    fireEvent.keyDown(executiveLink, { key: "ArrowRight" });
+    expect(systemStatesLink).toHaveFocus();
+    dashboardLink.focus();
     fireEvent.keyDown(dashboardLink, { key: "Tab" });
     expect(dashboardLink).toHaveFocus();
 
@@ -199,13 +203,19 @@ describe("ui foundations", () => {
   });
 
   it("renders the design system sample page", () => {
-    render(<DesignPage />);
+    render(
+      <MemoryRouter initialEntries={["/_design"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <DesignPage />
+        </AppShell>
+      </MemoryRouter>,
+    );
     expect(
       screen.getByRole("heading", { name: "Design system" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Primary action" }),
-    ).toBeVisible();
+      screen.getAllByRole("button", { name: "Primary action" }),
+    ).toHaveLength(3);
   });
 
   it("shows a permission denial when access is missing", () => {
