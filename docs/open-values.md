@@ -6,7 +6,7 @@ This frontend intentionally keeps a short list of values that are still unresolv
 - `VITE_ENABLE_PROTOTYPES` — default `true` in dev/staging, and it should stay off in production unless explicitly approved.
 - `DEFAULT_SESSION_TIMEOUT_MINUTES` — placeholder default `30` minutes.
 - `DEFAULT_ABSOLUTE_SESSION_LIMIT_HOURS` — placeholder default `12` hours.
-- Invoice and receipt rounding rule — [TBC: CA]. The current prototype uses decimal-string arithmetic and rounds half-up to paise; Finance's Chartered Accountant must approve line and invoice total rounding before production accounting workflows are enabled.
+- Invoice and receipt rounding rule — [TBC: CA to confirm]. The invoice prototype uses decimal-string arithmetic, rounds line tax half-up to paise, and rounds the final invoice total half-up to the nearest rupee. Finance's Chartered Accountant must approve line and invoice-total rounding before production accounting workflows are enabled.
 - `last_login_at` is optional and is rendered only when the server returns it.
 - MFA is deferred by owner decision. [TBC: phase/date to reinstate MFA]
 

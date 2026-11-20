@@ -19,3 +19,6 @@
   metadata, and sample-only dashboard and prototype presentation.
 - Added the design-system guide and finance review questions for the implemented
   foundation, shell, and dashboard slices.
+- Added a sample-only invoice list and builder with decimal-safe GST summaries,
+  validation, accessible issue confirmation, and responsive list controls.
+  Tax and rupee rounding remain subject to Finance/CA sign-off.

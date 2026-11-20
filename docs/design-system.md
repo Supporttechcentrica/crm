@@ -2,8 +2,9 @@
 
 The UI foundation is implemented in `src/index.css` and previewed at the
 development-only `/_design` route. The current design work covers the shared
-tokens, application shell, login presentation, and sample dashboard. Invoice,
-receipt, and executive-page redesigns remain future slices.
+tokens, application shell, login presentation, sample dashboard, and a
+sample-only invoice list and builder. Receipt and executive-page redesigns
+remain future slices.
 
 ## Visual foundations
 
@@ -51,23 +52,49 @@ regression.
 - **Dashboard:** linked KPI cards, compact trend labels, exact amount
   disclosure, receivables ageing, cash-flow SVG with a table alternative,
   attention items, activity table, and loading/empty/error preview states.
+- **Invoices:** searchable and filterable sample list with sortable columns,
+  status counts, density and pagination controls, and preview loading, empty,
+  and error states. The builder presents sample customer and GST details,
+  decimal-safe line calculations, accessible validation, and an issue
+  confirmation; nothing is sent to a finance API.
 - **Forms and actions:** semantic labels, visible focus, disabled/primary/
   secondary/ghost/destructive button treatments, and live login feedback.
 - **Finance values:** keep money as decimal strings and use shared formatting
   helpers; never calculate monetary values with binary floating-point
-  arithmetic.
+  arithmetic. The invoice prototype rounds line tax half-up to paise and the
+  final invoice total half-up to the nearest rupee; both rules remain pending
+  Chartered Accountant approval.
 - **Document lifecycle:** prototype document states are Draft, Issued, and
   Cancelled only.
 
 ## Accessibility and responsive verification
 
-`npm run a11y` runs axe against the login and application routes in light and
-dark themes. `npm run e2e` covers keyboard navigation, collapsed navigation,
-session flows, prototype notices, and dashboard state previews. Tables scroll
-within their containers at narrow widths; the overall page is intended to
-remain usable down to 360px. These checks do not represent a completed
-manual assistive-technology audit.
+`npm run a11y` runs axe against the login and application routes, including
+the invoice list and builder, in light and dark themes. `npm run e2e` covers
+keyboard navigation, collapsed navigation, session flows, prototype notices,
+dashboard state previews, and a sample invoice build and issue flow. To
+regenerate the invoice screenshots in `docs/screenshots/`, set
+`CAPTURE_INVOICE_SCREENSHOTS=1` and run the `@invoice-screenshots` Playwright
+test. Tables scroll within their containers at narrow widths; the overall
+page is intended to remain usable down to 360px. These checks do not represent
+a completed manual assistive-technology audit.
 
 The current contrast gate checks its declared semantic text/background pairs;
 it is not a substitute for checking every possible component state or
 user-supplied content color.
+
+## Invoice builder performance baseline
+
+Lighthouse 12.8.2 was run against the production build at
+`/prototypes/invoices/new`. The local harness supplied a mocked `/auth/me`
+response and did not add compression or cache headers; these scores describe
+that harness, not a deployed server:
+
+- Desktop: Performance 99, Accessibility 100, Best Practices 100, SEO 82.
+  FCP 0.7 s, LCP 0.9 s, Speed Index 0.7 s, TBT 0 ms, CLS 0.
+- Mobile: Performance 57. FCP 3.7 s, LCP 4.8 s, Speed Index 4.5 s, TBT 620
+  ms, CLS 0.004.
+
+Lighthouse flagged missing text compression and cache lifetimes in the local
+static harness. The mobile score is retained as a baseline for review rather
+than presented as a production-server result.
