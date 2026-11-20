@@ -30,11 +30,30 @@ function InvoiceListHarness({
         <button type="button" onClick={() => setState("error")}>
           Set error state
         </button>
+        <button type="button">Unrelated navigation source</button>
+        <a href="#invoice-lines-title">Jump to invoice lines</a>
+        <a
+          href="https://example.test"
+          onClick={(event) => event.preventDefault()}
+        >
+          External link
+        </a>
+        <a
+          href="/prototypes/invoices/new"
+          onClick={(event) => event.preventDefault()}
+        >
+          Current route
+        </a>
         <Routes>
           <Route path="/prototypes/invoices" element={<InvoiceListPage />} />
           <Route
             path="/prototypes/invoices/new"
-            element={<h1>Invoice builder route</h1>}
+            element={
+              <>
+                <h1>Invoice builder route</h1>
+                <InvoiceBuilderPage />
+              </>
+            }
           />
         </Routes>
       </DashboardPreviewContext.Provider>
@@ -45,6 +64,19 @@ function InvoiceListHarness({
 function InvoiceBuilderHarness() {
   return (
     <MemoryRouter initialEntries={["/prototypes/invoices/new"]}>
+      <a href="#invoice-lines-title">Jump to invoice lines</a>
+      <a
+        href="https://example.test"
+        onClick={(event) => event.preventDefault()}
+      >
+        External link
+      </a>
+      <a
+        href={window.location.pathname}
+        onClick={(event) => event.preventDefault()}
+      >
+        Current route
+      </a>
       <Routes>
         <Route
           path="/prototypes/invoices/new"
@@ -178,6 +210,75 @@ describe("invoice list prototype", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.getByText("Showing 1-25 of 48")).toBeVisible();
   });
+
+  it("searches customer names and GSTINs and shows a no-match state", () => {
+    render(<InvoiceListHarness />);
+    const search = screen.getByRole("searchbox", {
+      name: "Search invoices",
+    });
+
+    fireEvent.change(search, { target: { value: "Demo Trading House" } });
+    expect(screen.getByText("12 sample invoices")).toBeVisible();
+    expect(screen.getAllByText("Demo Trading House").length).toBeGreaterThan(0);
+
+    fireEvent.change(search, { target: { value: "29SAMPLE0000A1Z5" } });
+    expect(screen.getByText("12 sample invoices")).toBeVisible();
+
+    fireEvent.change(search, { target: { value: "not a sample record" } });
+    expect(
+      screen.getByRole("heading", { name: "No matching invoices" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Try changing the search or filters to find sample invoices.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("sorts text and numeric columns in both directions and announces row actions", () => {
+    render(<InvoiceListHarness />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Customer" }));
+    expect(
+      screen.getByRole("columnheader", { name: /Customer/ }),
+    ).toHaveAttribute("aria-sort", "ascending");
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Customer" }));
+    expect(
+      screen.getByRole("columnheader", { name: /Customer/ }),
+    ).toHaveAttribute("aria-sort", "descending");
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Balance" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Balance" }));
+    const firstRow = within(
+      screen.getByRole("table").querySelector("tbody")!,
+    ).getAllByRole("row")[0];
+    const invoiceNumber = within(firstRow).getAllByRole("link")[0].textContent;
+    fireEvent.click(within(firstRow).getByText("More", { exact: true }));
+    fireEvent.click(
+      within(firstRow).getByRole("button", { name: "View details" }),
+    );
+    const message = screen.getByRole("status");
+    expect(message).toHaveTextContent(
+      `${invoiceNumber} is sample-only and cannot be changed.`,
+    );
+  });
+
+  it("opens a sample invoice in the builder with its customer and amount", () => {
+    render(<InvoiceListHarness />);
+    fireEvent.click(
+      screen.getByRole("link", {
+        name: "Open SAMPLE-2048 sample in the invoice builder",
+      }),
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Invoice builder route" }),
+    ).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Customer" })).toHaveValue(
+      "sample-customer-01",
+    );
+    expect(screen.getByLabelText("Rate 1")).toHaveValue("12500.00");
+  });
 });
 
 describe("invoice builder prototype", () => {
@@ -193,6 +294,8 @@ describe("invoice builder prototype", () => {
     const item = screen.getByLabelText("Item 1");
     item.focus();
     fireEvent.keyDown(item, { key: "Enter" });
+    expect(screen.getByLabelText("HSN/SAC 1")).toHaveFocus();
+    fireEvent.keyDown(item, { key: "ArrowDown" });
     expect(screen.getByLabelText("HSN/SAC 1")).toHaveFocus();
   });
 
@@ -237,6 +340,8 @@ describe("invoice builder prototype", () => {
     expect(keepEditing).toHaveFocus();
     fireEvent.keyDown(keepEditing, { key: "Tab", shiftKey: true });
     expect(confirmIssue).toHaveFocus();
+    fireEvent.keyDown(confirmIssue, { key: "Tab" });
+    expect(keepEditing).toHaveFocus();
     fireEvent.keyDown(confirmIssue, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Issue" })).toHaveFocus();
@@ -256,9 +361,51 @@ describe("invoice builder prototype", () => {
     expect(
       screen.getByRole("dialog", { name: "Discard invoice changes?" }),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Stay on this page" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Discard invoice changes?" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+    expect(
+      screen.getByRole("dialog", { name: "Discard invoice changes?" }),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(
       screen.getByRole("heading", { name: "Dashboard destination" }),
     ).toBeVisible();
+  });
+
+  it("does not guard non-navigation, hash-only, external, or same-route clicks", () => {
+    render(<InvoiceBuilderHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+
+    document.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    fireEvent.click(
+      screen.getByRole("link", { name: "Jump to invoice lines" }),
+    );
+    fireEvent.click(screen.getByRole("link", { name: "External link" }));
+    fireEvent.click(screen.getByRole("link", { name: "Current route" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("warns before unload while dirty and saves a valid draft locally", () => {
+    render(<InvoiceBuilderHarness />);
+    fillValidLine();
+
+    const beforeUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(beforeUnload);
+    expect(beforeUnload.defaultPrevented).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Draft saved in this prototype session.",
+    );
+    const cleanBeforeUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanBeforeUnload);
+    expect(cleanBeforeUnload.defaultPrevented).toBe(false);
   });
 });
