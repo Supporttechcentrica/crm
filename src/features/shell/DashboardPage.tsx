@@ -400,7 +400,12 @@ function ReceivablesAgeing() {
           </span>
         ))}
       </div>
-      <div className="data-table-wrap">
+      <div
+        className="data-table-wrap"
+        role="region"
+        aria-label="Receivables ageing table"
+        tabIndex={0}
+      >
         <table className="dashboard-table">
           <caption className="sr-only">
             Sample receivables ageing by due period
@@ -506,7 +511,12 @@ function CashFlow() {
       </svg>
       <details className="chart-table-details">
         <summary>View cash flow as table</summary>
-        <div className="data-table-wrap">
+        <div
+          className="data-table-wrap"
+          role="region"
+          aria-label="Cash flow table"
+          tabIndex={0}
+        >
           <table className="dashboard-table">
             <caption className="sr-only">
               Sample monthly cash flow in lakh rupees
@@ -556,7 +566,12 @@ function NeedsAttention() {
 
 function RecentActivity() {
   return (
-    <div className="data-table-wrap">
+    <div
+      className="data-table-wrap"
+      role="region"
+      aria-label="Recent activity table"
+      tabIndex={0}
+    >
       <table className="activity-table">
         <caption className="sr-only">Recent sample finance activity</caption>
         <thead>
