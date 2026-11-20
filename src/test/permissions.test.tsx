@@ -95,4 +95,63 @@ describe("permission access", () => {
       new ServerPermissionSource().getEffectivePermissions("C-1001"),
     ).resolves.toEqual({ status: "unavailable", permissions: [] });
   });
+
+  it("uses validated permissions only from the selected company membership", async () => {
+    const source = new ServerPermissionSource();
+    const companies = [
+      {
+        id: "C-1001",
+        legal_name: "Company One",
+        trade_name: null,
+        gstin: null,
+        role: "admin",
+        permissions: ["members.view", "sales.view"],
+      },
+      {
+        id: "C-1002",
+        legal_name: "Company Two",
+        trade_name: null,
+        gstin: null,
+        role: "viewer",
+        permissions: ["audit.view"],
+      },
+    ];
+
+    await expect(
+      source.getEffectivePermissions("C-1001", companies),
+    ).resolves.toEqual({
+      status: "ready",
+      permissions: ["members.view", "sales.view"],
+    });
+    await expect(
+      source.getEffectivePermissions("C-1002", companies),
+    ).resolves.toEqual({ status: "ready", permissions: ["audit.view"] });
+    await expect(
+      source.getEffectivePermissions("C-UNKNOWN", companies),
+    ).resolves.toEqual({ status: "unavailable", permissions: [] });
+  });
+
+  it("fails closed for missing or unrecognized company permission data", async () => {
+    const source = new ServerPermissionSource();
+    const baseCompany = {
+      id: "C-1001",
+      legal_name: "Company One",
+      trade_name: null,
+      gstin: null,
+    };
+
+    await expect(
+      source.getEffectivePermissions("C-1001", [baseCompany]),
+    ).resolves.toEqual({ status: "unavailable", permissions: [] });
+    await expect(
+      source.getEffectivePermissions("C-1001", [
+        { ...baseCompany, role: "admin" },
+      ]),
+    ).resolves.toEqual({ status: "unavailable", permissions: [] });
+    await expect(
+      source.getEffectivePermissions("C-1001", [
+        { ...baseCompany, permissions: ["unknown.permission"] },
+      ]),
+    ).resolves.toEqual({ status: "unavailable", permissions: [] });
+  });
 });

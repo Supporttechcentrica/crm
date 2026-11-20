@@ -33,6 +33,8 @@ describe("real auth adapter", () => {
                 legal_name: "Example Company",
                 trade_name: null,
                 gstin: null,
+                role: "admin",
+                permissions: ["members.view", "sales.view"],
               },
             ],
           }),
@@ -53,6 +55,8 @@ describe("real auth adapter", () => {
           legal_name: "Example Company",
           trade_name: null,
           gstin: null,
+          role: "admin",
+          permissions: ["members.view", "sales.view"],
         },
       ],
     });
