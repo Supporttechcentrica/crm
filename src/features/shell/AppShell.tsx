@@ -85,12 +85,20 @@ const pageDetails: Record<
   },
   "/prototypes/invoices": {
     title: "Invoices",
-    description: "Explore a sample trading-document list and invoice totals.",
+    description:
+      "Search, review, and filter sample invoices before creating a new draft.",
     group: "Sales",
   },
   "/invoices": {
     title: "Invoices",
-    description: "Explore a sample trading-document list and invoice totals.",
+    description:
+      "Search, review, and filter sample invoices before creating a new draft.",
+    group: "Sales",
+  },
+  "/prototypes/invoices/new": {
+    title: "New invoice",
+    description:
+      "Build a sample invoice and review its illustrative tax calculation.",
     group: "Sales",
   },
   "/prototypes/receipts": {
@@ -177,6 +185,9 @@ export function AppShell({
     location.pathname === "/dashboard" ||
     location.pathname === "/invoices" ||
     location.pathname.startsWith("/prototypes/");
+  const invoiceListPage =
+    location.pathname === "/prototypes/invoices" ||
+    location.pathname === "/invoices";
 
   useEffect(() => {
     document.title = `${page.title} | Finance CRM`;
@@ -347,7 +358,15 @@ export function AppShell({
                     onChange={setDashboardState}
                   />
                 ))
-              : null}
+              : invoiceListPage
+                ? (prototypeStateControl ?? (
+                    <DashboardStateControl
+                      state={dashboardState}
+                      onChange={setDashboardState}
+                      label="Preview invoices list state"
+                    />
+                  ))
+                : null}
           </div>
         ) : null}
 
@@ -361,6 +380,21 @@ export function AppShell({
               <div className="page-header-actions">
                 <NavLink className="secondary-button" to="/prototypes/invoices">
                   View invoice prototype
+                </NavLink>
+              </div>
+            ) : invoiceListPage ? (
+              <div className="page-header-actions">
+                <NavLink
+                  className="primary-button"
+                  to="/prototypes/invoices/new"
+                >
+                  New invoice
+                </NavLink>
+              </div>
+            ) : location.pathname === "/prototypes/invoices/new" ? (
+              <div className="page-header-actions">
+                <NavLink className="secondary-button" to="/prototypes/invoices">
+                  Back to invoices
                 </NavLink>
               </div>
             ) : null}

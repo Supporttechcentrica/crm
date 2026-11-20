@@ -13,16 +13,14 @@ import {
 export function DashboardStateControl({
   state,
   onChange,
+  label = "Preview dashboard state",
 }: {
   state: DashboardState;
   onChange: (state: DashboardState) => void;
+  label?: string;
 }) {
   return (
-    <div
-      className="state-preview"
-      role="group"
-      aria-label="Preview dashboard state"
-    >
+    <div className="state-preview" role="group" aria-label={label}>
       <span>State:</span>
       {(
         [

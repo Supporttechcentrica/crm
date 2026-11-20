@@ -159,6 +159,17 @@ h1 {
   letter-spacing: -0.025em;
 }
 
+.page-header h1 {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.page-header h1:focus {
+  outline: 0;
+  box-shadow: var(--focus-ring);
+  border-radius: 2px;
+}
+
 h2 {
   margin-bottom: 8px;
   font-size: 16px;

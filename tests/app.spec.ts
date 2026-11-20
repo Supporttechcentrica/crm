@@ -85,14 +85,18 @@ test("login, company switch, prototypes, idle timeout, and session end", async (
 }) => {
   await page.clock.install({ time: new Date("2026-11-13T10:00:00Z") });
   await signIn(page);
-  await expect(page.getByRole("note")).toContainText("sample data only");
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "sample data only",
+  );
 
   await page.locator(".company-switcher select").selectOption("C-101");
   await expect(page.locator(".company-switcher select")).toHaveValue("C-101");
 
   await page.getByRole("link", { name: "Invoices", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
-  await expect(page.getByRole("note")).toContainText("sample data only");
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "sample data only",
+  );
   await page.getByRole("link", { name: "Receipts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Receipts" })).toBeVisible();
   await expect(page.getByRole("note")).toContainText("sample data only");
@@ -109,6 +113,55 @@ test("login, company switch, prototypes, idle timeout, and session end", async (
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(
     page.getByRole("heading", { name: "Executive view" }),
+  ).toBeVisible();
+});
+
+test("invoice prototype filters, builds a sample invoice, and confirms issue", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Invoices", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "sample data only",
+  );
+
+  await page.getByRole("button", { name: "Issued 16" }).click();
+  await expect(page.getByText("Showing 1-16 of 16")).toBeVisible();
+  await page.getByRole("button", { name: "All 48" }).click();
+  await page.getByRole("link", { name: "New invoice" }).click();
+  await expect(
+    page.getByRole("heading", { name: "New invoice" }),
+  ).toBeVisible();
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "sample data only",
+  );
+
+  await page
+    .getByRole("combobox", { name: "Customer" })
+    .selectOption("sample-customer-01");
+  await page.getByRole("button", { name: "Add line" }).click();
+  await page.getByLabel("Item 1").fill("Sample consulting service");
+  await page.getByLabel("Rate 1", { exact: true }).fill("100.00");
+  const summary = page.getByRole("complementary", {
+    name: "Invoice summary",
+  });
+  await expect(summary.getByText("CGST", { exact: true })).toBeVisible();
+  await expect(summary.getByText("SGST", { exact: true })).toBeVisible();
+  await expect(summary.getByText("₹ 118.00", { exact: true })).toBeVisible();
+
+  await page
+    .getByRole("combobox", { name: "Customer" })
+    .selectOption("sample-customer-02");
+  await expect(summary.getByText("IGST", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Issue", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Corrections use credit notes.",
+  );
+  await page.getByRole("button", { name: "Confirm issue" }).click();
+  await expect(page.getByText("Status: Issued")).toBeVisible();
+  await expect(
+    page.getByText("Invoice number: assigned by server"),
   ).toBeVisible();
 });
 

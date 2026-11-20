@@ -37,9 +37,14 @@ import {
 import { ApiError } from "./shared/api/httpClient";
 import { resolveReturnTo } from "./shared/lib/returnTo";
 
-const InvoicePrototypePage = lazy(() =>
-  import("./features/prototypes/PrototypePages").then((module) => ({
-    default: module.InvoicePrototypePage,
+const InvoiceListPage = lazy(() =>
+  import("./features/prototypes/InvoicePages").then((module) => ({
+    default: module.InvoiceListPage,
+  })),
+);
+const InvoiceBuilderPage = lazy(() =>
+  import("./features/prototypes/InvoicePages").then((module) => ({
+    default: module.InvoiceBuilderPage,
   })),
 );
 const ReceiptPrototypePage = lazy(() =>
@@ -494,7 +499,15 @@ function AppContent() {
             path="prototypes/invoices"
             element={
               <Suspense fallback={<RouteLoading />}>
-                <InvoicePrototypePage />
+                <InvoiceListPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="prototypes/invoices/new"
+            element={
+              <Suspense fallback={<RouteLoading />}>
+                <InvoiceBuilderPage />
               </Suspense>
             }
           />
@@ -502,7 +515,7 @@ function AppContent() {
             path="invoices"
             element={
               <Suspense fallback={<RouteLoading />}>
-                <InvoicePrototypePage />
+                <InvoiceListPage />
               </Suspense>
             }
           />

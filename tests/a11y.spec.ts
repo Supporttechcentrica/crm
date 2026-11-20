@@ -61,6 +61,7 @@ test("login and every application route are accessible in light and dark themes"
   const routes = [
     "/dashboard",
     "/prototypes/invoices",
+    "/prototypes/invoices/new",
     "/prototypes/receipts",
     "/prototypes/executive",
     "/_design",
@@ -82,6 +83,19 @@ test("login and every application route are accessible in light and dark themes"
       await expect(page.locator("main")).toBeVisible();
       await checkAccessibility(page, route, theme);
     }
+
+    await page.goto("/prototypes/invoices/new");
+    await page
+      .getByRole("combobox", { name: "Customer" })
+      .selectOption("sample-customer-01");
+    await page.getByRole("button", { name: "Add line" }).click();
+    await page.getByLabel("Item 1").fill("Sample consulting service");
+    await page.getByLabel("Rate 1", { exact: true }).fill("100.00");
+    await checkAccessibility(page, "invoice builder intra-state", theme);
+    await page
+      .getByRole("combobox", { name: "Customer" })
+      .selectOption("sample-customer-02");
+    await checkAccessibility(page, "invoice builder inter-state", theme);
 
     await page.locator(".user-menu summary").click();
     await page.getByRole("button", { name: "Sign out" }).click();
