@@ -1424,7 +1424,11 @@ button:disabled {
     padding-inline: 8px;
   }
 
-  .nav-link-label,
+  .nav-link-label {
+    position: absolute;
+    left: -10000px;
+  }
+
   .prototype-badge {
     display: none;
   }
@@ -1455,9 +1459,13 @@ button:disabled {
     max-width: 180px;
   }
 
-  .company-gstin,
-  .user-menu-name {
+  .company-gstin {
     display: none;
+  }
+
+  .user-menu-name {
+    position: absolute;
+    left: -10000px;
   }
 
   .page-header {

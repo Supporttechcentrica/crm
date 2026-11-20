@@ -44,7 +44,7 @@ async function main() {
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.goto(appUrl);
+    await page.goto(appUrl.href);
 
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
@@ -77,7 +77,8 @@ async function main() {
       "/auth/me",
     );
     const profile = await profileResponse.json();
-    await page.getByText("Finance workspace").waitFor();
+    console.log(`PASS /auth/me: HTTP ${profileResponse.status()}`);
+    await page.getByRole("heading", { name: "Dashboard" }).waitFor();
     const storageState = await page.evaluate(() => ({
       token: sessionStorage.getItem("finance-crm:token"),
       localStorageLength: localStorage.length,
@@ -116,7 +117,7 @@ async function main() {
     );
     await page.reload();
     const reloadProfile = await waitForStatus(reloadProfilePromise, "/auth/me");
-    await page.getByText("Finance workspace").waitFor();
+    await page.getByRole("heading", { name: "Dashboard" }).waitFor();
     assert(
       (await page.evaluate(() =>
         sessionStorage.getItem("finance-crm:token"),
@@ -163,7 +164,7 @@ async function main() {
     );
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
     assert(
-      (await page.getByText("Finance workspace").count()) === 0,
+      (await page.getByRole("heading", { name: "Dashboard" }).count()) === 0,
       "Authenticated workspace was rendered for a garbage token.",
     );
     console.log("PASS garbage token is rejected and ends on /login: HTTP 401");

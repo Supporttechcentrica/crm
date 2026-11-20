@@ -8,7 +8,7 @@ import { MockPermissionSource } from "../shared/permissions";
 
 describe("ui foundations", () => {
   it("renders the app shell with navigation and a company switcher", () => {
-    render(
+    const { container } = render(
       <MemoryRouter>
         <AppShell
           userName="Finance Admin"
@@ -23,6 +23,9 @@ describe("ui foundations", () => {
     expect(
       screen.getByRole("heading", { name: "Finance workspace" }),
     ).toBeVisible();
+    expect(container.querySelector(".user-menu summary")).toHaveAccessibleName(
+      "Finance Admin",
+    );
     expect(screen.getByText("Dashboard")).toBeVisible();
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
@@ -111,8 +114,12 @@ describe("ui foundations", () => {
     expect(
       screen.getByRole("heading", { name: "Receivables ageing" }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Recent activity table" }),
+    ).toHaveAttribute("tabindex", "0");
 
     const dashboardLink = screen.getByRole("link", { name: /^Dashboard$/ });
+    expect(dashboardLink).not.toHaveAttribute("aria-label");
     const executiveLink = screen.getByRole("link", {
       name: /^Executive view$/,
     });
@@ -138,6 +145,10 @@ describe("ui foundations", () => {
     });
     expect(expandButton).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
+      "aria-label",
+      "Dashboard",
+    );
     fireEvent.click(expandButton);
     expect(document.querySelector(".app-shell")).not.toHaveClass(
       "is-collapsed",
