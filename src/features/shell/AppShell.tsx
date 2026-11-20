@@ -188,6 +188,7 @@ export function AppShell({
   const invoiceListPage =
     location.pathname === "/prototypes/invoices" ||
     location.pathname === "/invoices";
+  const receiptPage = location.pathname === "/prototypes/receipts";
 
   useEffect(() => {
     document.title = `${page.title} | Finance CRM`;
@@ -366,7 +367,15 @@ export function AppShell({
                       label="Preview invoices list state"
                     />
                   ))
-                : null}
+                : receiptPage
+                  ? (prototypeStateControl ?? (
+                      <DashboardStateControl
+                        state={dashboardState}
+                        onChange={setDashboardState}
+                        label="Preview receipts state"
+                      />
+                    ))
+                  : null}
           </div>
         ) : null}
 

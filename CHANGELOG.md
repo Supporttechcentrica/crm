@@ -22,3 +22,6 @@
 - Added a sample-only invoice list and builder with decimal-safe GST summaries,
   validation, accessible issue confirmation, and responsive list controls.
   Tax and rupee rounding remain subject to Finance/CA sign-off.
+- Added a sample-only receipt allocation prototype with deterministic
+  oldest-first allocation, advances, per-invoice balance validation,
+  keyboard-accessible confirmation, and local-only receipt fixtures.
