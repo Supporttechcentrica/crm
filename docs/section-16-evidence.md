@@ -1,6 +1,6 @@
 # Section 16 evidence report
 
-Evidence updated after the latest full verification and live API smoke.
+Evidence updated after the latest unit/build/browser checks and live API smoke.
 “LOCAL VERIFIED” means covered by repository tests/build checks, not by a
 successful live authenticated browser flow.
 
@@ -8,7 +8,7 @@ successful live authenticated browser flow.
 
 |  AC | Criterion summary                                                                                | Status         | Current evidence and limitation                                                                                                                                                                    |
 | --: | ------------------------------------------------------------------------------------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-|   1 | Typecheck and production build.                                                                  | LOCAL VERIFIED | The latest `npm run verify` passed with `VITE_API_BASE_URL=/api/v1`; the production environment guard and build passed.                                                                            |
+|   1 | Typecheck and production build.                                                                  | LOCAL VERIFIED | Typecheck, production environment guard, and build passed individually with `VITE_API_BASE_URL=/api/v1`; the full `verify` chain stops at formatting.                                              |
 |   2 | Login, company switch, prototypes, and sign-out application flow.                                | PARTIAL        | Live API login, profile, company-scoped `/branches`, logout, and old-token rejection passed. Live browser company switching is not verified; the persisted UI check covers other session behavior. |
 |   3 | HTTP status/error handling, malformed responses, timeout/abort, retries, and token requirements. | LOCAL VERIFIED | Unit tests cover API errors, malformed payloads, aborts, and token requirements.                                                                                                                   |
 |   4 | Design-system sample page.                                                                       | LOCAL VERIFIED | The design route is lazy-loaded and covered by repository tests.                                                                                                                                   |
@@ -22,7 +22,7 @@ successful live authenticated browser flow.
 |  12 | Backend gaps, API contract notes, and open values documented.                                    | LOCAL VERIFIED | Current limitations, MFA deferral, observed session fields, and membership field shapes are documented.                                                                                            |
 |  13 | Prevent mock auth adapter selection in production.                                               | LOCAL VERIFIED | `createAuthAdapter()` returns `RealAuthAdapter`; tests cover default and production-mode selection. No mock auth adapter remains.                                                                  |
 |  14 | `verify` chains the project quality gates.                                                       | LOCAL VERIFIED | The npm script chains typecheck, lint, formatting, unit tests, build, bundle check, production audit, E2E, and a11y.                                                                               |
-|  15 | Latest complete verification run passes.                                                         | LOCAL VERIFIED | The latest working-tree `npm run verify` passed. This is not a fresh-clone verification.                                                                                                           |
+|  15 | Latest complete verification run passes.                                                         | PARTIAL        | All gates passed individually except `format:check`, which flags the backend-authored `FRONTEND_API_GUIDE.md`. The guide was committed unchanged as requested.                                     |
 |  16 | Maintain this evidence report.                                                                   | LOCAL VERIFIED | This report records current-run evidence and distinguishes local tests from live backend checks.                                                                                                   |
 
 ## Current live backend output
@@ -60,13 +60,13 @@ membership request and cross-company rejection remain NOT RUN.
 
 ## Unit tests and coverage
 
-The latest unit run passed 148 tests across 13 files. Coverage thresholds in
+The latest unit run passed 150 tests across 13 files. Coverage thresholds in
 `vite.config.ts` remain at 80% overall and 90% lines and branches for
 `src/shared/api/**`, `src/features/auth/**`, `src/features/session/**`,
 `src/shared/permissions.ts`, and `src/shared/lib/money.ts`.
 
 ```text
-TOTAL                                      lines 98.10% (621/633) branches 96.25% (463/481)
+TOTAL                                      lines 98.12% (627/639) branches 96.28% (467/485)
 src/App.tsx                                lines 93.96% (140/149) branches 91.38% (53/58)
 src/vite-env.d.ts                          lines 100.00% (0/0) branches 100.00% (0/0)
 src/config/env.ts                          lines 100.00% (19/19) branches 100.00% (21/21)
@@ -80,7 +80,7 @@ src/features/session/sessionStore.ts       lines 100.00% (81/81) branches 100.00
 src/features/shell/AppShell.tsx            lines 100.00% (47/47) branches 97.30% (72/74)
 src/features/shell/DashboardPage.tsx       lines 100.00% (46/46) branches 100.00% (39/39)
 src/features/shell/DashboardPreviewContext.ts lines 100.00% (1/1) branches 100.00% (0/0)
-src/shared/permissions.ts                  lines 100.00% (12/12) branches 100.00% (7/7)
+src/shared/permissions.ts                  lines 100.00% (18/18) branches 100.00% (11/11)
 src/shared/api/companyCache.ts             lines 100.00% (19/19) branches 85.71% (6/7)
 src/shared/api/httpClient.ts               lines 97.74% (130/133) branches 93.75% (135/144)
 src/shared/lib/dateTime.ts                 lines 100.00% (7/7) branches 75.00% (3/4)
@@ -94,27 +94,30 @@ Critical-module aggregates meet their 90% line and branch gates:
 src/shared/api/**             lines 98.06%, branches 93.37%
 src/features/auth/**          lines 100.00%, branches 100.00%
 src/features/session/**       lines 100.00%, branches 100.00%
-src/shared/permissions.ts     lines 100.00%, branches 100.00%
+src/shared/permissions.ts     lines 100.00% (18/18), branches 100.00% (11/11)
 src/shared/lib/money.ts       lines 100.00%, branches 100.00%
 ```
 
 The threshold gate was tested without weakening it: the global line threshold
 was temporarily raised from 80% to 100%, `npm test` failed with
 `Coverage for lines (96%) does not meet global threshold (100%)`, and the
-threshold was restored to 80%. The normal 80%/90% gate then passed.
+threshold was restored to 80%. The normal 80%/90% coverage gate passes in the current unit run.
 
 ## Complete verification and dependency audit
 
-`npm run verify` with `VITE_API_BASE_URL=/api/v1` passed in the working tree:
+`npm run verify` with `VITE_API_BASE_URL=/api/v1` stops at `format:check`
+because Prettier flags `FRONTEND_API_GUIDE.md`. Per the request, that
+backend-authored file was committed unchanged rather than reformatted. The
+other gates were run independently and passed:
 
 ```text
 Typecheck       passed
 Lint            passed
-Formatting      passed
-Unit tests      13 files, 148 tests passed
-Coverage        97.56% statements, 96.25% branches, 94.11% functions, 98.10% lines
+Formatting      blocked by unchanged FRONTEND_API_GUIDE.md
+Unit tests      13 files, 150 tests passed
+Coverage        97.58% statements, 96.28% branches, 94.17% functions, 98.12% lines
 Production build passed; Vite 8.3.8
-Bundle check    124387 gzip bytes across 4 assets
+Bundle check    124412 gzip bytes across 4 assets
 Production audit 0 vulnerabilities
 Playwright      9 passed
 A11y            1 passed
@@ -197,8 +200,9 @@ owner decision; see [ADR 0007](./adr/0007-mfa-deferred.md).
   The real adapter does not provide fixture profile data. Login fields are now
   blank by default rather than forwarding demo credentials.
 - `ServerPermissionSource` reads the selected company's validated membership
-  and fails closed if permission data is missing or contains an unrecognized
-  grant. Unit tests cover company isolation and invalid data.
+  and fails closed if permission data is missing or is not an array of
+  strings. Unknown permission names are ignored and logged only in development;
+  unit tests cover company isolation, unknown names, and malformed data.
 - `README.md`, `CHANGELOG.md`, and `docs/adr/` exist. `.env.example` contains
   placeholders only; `.env.local` is ignored.
 

@@ -4,17 +4,17 @@ This document records the current feature gaps and the adapter strategy used by 
 
 ## Confirmed gaps
 
-- MFA is deferred by owner decision; no MFA challenge, enrollment, recovery-code, or step-up flow is implemented. See [ADR 0007](./adr/0007-mfa-deferred.md).
+- The backend-authored [API guide](../FRONTEND_API_GUIDE.md) describes MFA challenge and enrollment behavior. This guide text has not been verified against the live backend; MFA remains deferred on the frontend by owner decision, and no MFA challenge, enrollment, recovery-code, or step-up flow is implemented. See [ADR 0007](./adr/0007-mfa-deferred.md).
 - The live smoke observed login `expires_at: string`, login `last_login_at: string`, and `/auth/me` `user.last_login_at: string`. Null and absent values remain allowed by the frontend schemas.
 - `/auth/me` returned `user.mfa_enabled: boolean`. This field is not evidence of MFA enforcement; MFA remains deferred by owner decision.
-- Login and `/auth/me` company memberships include `role: string` and `permissions: array<string>`. `ServerPermissionSource` now validates grants against the frontend permission enum and fails closed for missing or unrecognized grants. The positive `/branches` request with the supplied member company ID returned HTTP 200. Cross-company rejection and live company switching remain unverified because no valid non-member company ID was supplied.
+- Login and `/auth/me` company memberships include `role: string` and `permissions: array<string>`. `ServerPermissionSource` requires an array of strings, ignores unknown permission names (logged only in development), and retains known grants. The positive `/branches` request with the supplied member company ID returned HTTP 200. Cross-company rejection and live company switching remain unverified because no valid non-member company ID was supplied.
 - The live smoke returned HTTP 200 for `/gst/states`, login, `/auth/me`, `/branches`, and logout, then HTTP 401 for `/auth/me` using the old token. See [section-16-evidence.md](./section-16-evidence.md).
 - The frontend does not implement token refresh or password-reset flows. Session expiry uses the validated `expires_at` when present and retains the configured client-side fallback otherwise.
 
 ## Adapter strategy
 
 - `RealAuthAdapter` validates login and profile payloads with Zod, calls `/auth/me` and `/auth/logout`, and does not fall back to demo profile data.
-- Permission sources default to `unavailable` if the selected company has no permissions array or any grant is outside the validated frontend permission enum.
+- Permission sources default to `unavailable` if the selected company has no permissions array or its shape is not an array of strings. Unknown permission strings are ignored and logged only in development; known grants remain available.
 
 ## Product guardrails
 

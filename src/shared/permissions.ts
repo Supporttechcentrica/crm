@@ -42,7 +42,8 @@ const permissionValues = [
   "data_exchange.manage",
 ] as const;
 
-const permissionArraySchema = z.array(z.enum(permissionValues));
+const permissionArraySchema = z.array(z.string());
+const knownPermissions = new Set<string>(permissionValues);
 
 export type Permission = (typeof permissionValues)[number];
 
@@ -101,7 +102,20 @@ export class ServerPermissionSource implements PermissionSource {
       return { status: "unavailable", permissions: [] };
     }
 
-    return { status: "ready", permissions: parsedPermissions.data };
+    const unknownPermissions = parsedPermissions.data.filter(
+      (permission) => !knownPermissions.has(permission),
+    );
+    if (import.meta.env.DEV && unknownPermissions.length > 0) {
+      console.warn("Ignoring unknown server permissions.", unknownPermissions);
+    }
+
+    return {
+      status: "ready",
+      permissions: parsedPermissions.data.filter(
+        (permission): permission is Permission =>
+          knownPermissions.has(permission),
+      ),
+    };
   }
 }
 

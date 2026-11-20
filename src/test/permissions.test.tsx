@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PermissionGate } from "../features/permissions/PermissionGate";
 import {
   can,
@@ -8,6 +8,11 @@ import {
 } from "../shared/permissions";
 
 describe("permission access", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
   it("allows a required permission", () => {
     render(
       <PermissionGate permissions={["audit.view"]} required="audit.view">
@@ -131,7 +136,47 @@ describe("permission access", () => {
     ).resolves.toEqual({ status: "unavailable", permissions: [] });
   });
 
-  it("fails closed for missing or unrecognized company permission data", async () => {
+  it("keeps known grants and logs unknown permission strings in development", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const source = new ServerPermissionSource();
+    const company = {
+      id: "C-1001",
+      legal_name: "Company One",
+      trade_name: null,
+      gstin: null,
+      permissions: ["members.view", "future.permission"],
+    };
+
+    await expect(
+      source.getEffectivePermissions("C-1001", [company]),
+    ).resolves.toEqual({
+      status: "ready",
+      permissions: ["members.view"],
+    });
+    expect(warning).toHaveBeenCalledWith(
+      "Ignoring unknown server permissions.",
+      ["future.permission"],
+    );
+  });
+
+  it("does not log unknown permission strings outside development", async () => {
+    vi.stubEnv("DEV", false);
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await new ServerPermissionSource().getEffectivePermissions("C-1001", [
+      {
+        id: "C-1001",
+        legal_name: "Company One",
+        trade_name: null,
+        gstin: null,
+        permissions: ["future.permission"],
+      },
+    ]);
+
+    expect(warning).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for missing or malformed company permission data", async () => {
     const source = new ServerPermissionSource();
     const baseCompany = {
       id: "C-1001",
@@ -150,7 +195,18 @@ describe("permission access", () => {
     ).resolves.toEqual({ status: "unavailable", permissions: [] });
     await expect(
       source.getEffectivePermissions("C-1001", [
-        { ...baseCompany, permissions: ["unknown.permission"] },
+        {
+          ...baseCompany,
+          permissions: ["members.view", 42],
+        } as unknown as typeof baseCompany,
+      ]),
+    ).resolves.toEqual({ status: "unavailable", permissions: [] });
+    await expect(
+      source.getEffectivePermissions("C-1001", [
+        {
+          ...baseCompany,
+          permissions: "members.view",
+        } as unknown as typeof baseCompany,
       ]),
     ).resolves.toEqual({ status: "unavailable", permissions: [] });
   });
