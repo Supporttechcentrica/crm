@@ -25,3 +25,6 @@
 - Added a sample-only receipt allocation prototype with deterministic
   oldest-first allocation, advances, per-invoice balance validation,
   keyboard-accessible confirmation, and local-only receipt fixtures.
+- Added a sample-only executive finance overview, a reviewable system-state
+  gallery, accessible exact-value KPI links, route focus/title checks, and
+  light/dark responsive screenshot and axe coverage.
