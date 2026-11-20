@@ -1081,6 +1081,9 @@ export function InvoiceBuilderPage() {
               ) : null}
               <div
                 className="invoice-line-table-scroll"
+                role="region"
+                aria-label="Invoice line items"
+                tabIndex={0}
                 ref={lineItemsRef}
                 onKeyDown={handleLineKeyDown}
               >

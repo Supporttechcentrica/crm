@@ -4,6 +4,7 @@ import {
   type FormEvent,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -29,6 +30,7 @@ import {
 } from "./features/session/sessionStore";
 import { CompanyScopedCache } from "./shared/api/companyCache";
 import { AppShell, DashboardPage } from "./features/shell/AppShell";
+import { ApiErrorBanner } from "./features/system/SystemScreens";
 import {
   MockPermissionSource,
   ServerPermissionSource,
@@ -53,15 +55,22 @@ const ReceiptPrototypePage = lazy(() =>
   })),
 );
 const ExecutiveDashboardPage = lazy(() =>
-  import("./features/prototypes/PrototypePages").then((module) => ({
+  import("./features/prototypes/ExecutivePage").then((module) => ({
     default: module.ExecutiveDashboardPage,
   })),
 );
-const DesignPage = lazy(() =>
-  import("./features/design/DesignPage").then((module) => ({
-    default: module.DesignPage,
+const SystemStatesPage = lazy(() =>
+  import("./features/prototypes/SystemStatesPage").then((module) => ({
+    default: module.SystemStatesPage,
   })),
 );
+const DesignPage = import.meta.env.DEV
+  ? lazy(() =>
+      import("./features/design/DesignPage").then((module) => ({
+        default: module.DesignPage,
+      })),
+    )
+  : null;
 
 function RouteLoading() {
   return (
@@ -84,25 +93,40 @@ function LoginScreen({
   onLogin: (email: string, password: string) => Promise<void>;
   notice?: string;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [apiError, setApiError] = useState<ApiError | null>(null);
 
   useEffect(() => {
     document.title = "Sign in | Finance CRM";
+    headingRef.current?.focus();
   }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setApiError(null);
 
     try {
       await onLogin(email, password);
-    } catch {
-      setError("Email or password is incorrect.");
+    } catch (caught: unknown) {
+      if (
+        caught instanceof ApiError &&
+        (caught.status === 429 ||
+          caught.kind === "network" ||
+          caught.kind === "timeout" ||
+          caught.status >= 500)
+      ) {
+        setApiError(caught);
+      } else {
+        setError("Email or password is incorrect.");
+      }
     } finally {
       setBusy(false);
     }
@@ -118,7 +142,9 @@ function LoginScreen({
             <h2>Finance CRM</h2>
           </div>
         </div>
-        <h1 id="signin-title">Sign in</h1>
+        <h1 id="signin-title" ref={headingRef} tabIndex={-1}>
+          Sign in
+        </h1>
         <p className="muted">Sign in to your finance workspace.</p>
         {notice ? (
           <div role="status" className="error-box">
@@ -126,11 +152,17 @@ function LoginScreen({
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="login-form">
+        <form ref={formRef} onSubmit={handleSubmit} className="login-form">
           {error ? (
             <div className="error-box" role="alert" aria-live="polite">
               {error}
             </div>
+          ) : null}
+          {apiError ? (
+            <ApiErrorBanner
+              error={apiError}
+              onRetry={() => formRef.current?.requestSubmit()}
+            />
           ) : null}
 
           <label>
@@ -189,11 +221,7 @@ function AuditPage() {
   return (
     <section className="panel">
       <h2>Recent audit activity</h2>
-      <ul className="pill-list">
-        <li>Invoice approval review · 09:42</li>
-        <li>Receipt allocation created · 10:12</li>
-        <li>GST filing snapshot · 11:05</li>
-      </ul>
+      <p>Audit events are not connected in this workspace.</p>
     </section>
   );
 }
@@ -218,6 +246,11 @@ function ProtectedShell({
   onCompanyChange,
   permissions,
   notice,
+  profileError,
+  onRetryProfile,
+  permissionsUnavailable,
+  onRetryPermissions,
+  showPermissionRetry,
 }: {
   userName: string;
   userEmail?: string;
@@ -233,6 +266,11 @@ function ProtectedShell({
   onCompanyChange: (companyId: string) => void;
   permissions: Permission[];
   notice?: string;
+  profileError: ApiError | null;
+  onRetryProfile: () => void;
+  permissionsUnavailable: boolean;
+  onRetryPermissions: () => void;
+  showPermissionRetry: boolean;
 }) {
   return (
     <AppShell
@@ -249,9 +287,27 @@ function ProtectedShell({
         />
       }
     >
+      {profileError ? (
+        <ApiErrorBanner error={profileError} onRetry={onRetryProfile} />
+      ) : null}
       {notice ? (
         <div role="alert" className="error-box">
           {notice}
+        </div>
+      ) : null}
+      {showPermissionRetry && permissionsUnavailable ? (
+        <div className="permission-retry">
+          <p>
+            Controls remain hidden until permissions are available from the
+            server.
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={onRetryPermissions}
+          >
+            Retry permissions
+          </button>
         </div>
       ) : null}
       <Outlet context={{ permissions }} />
@@ -274,6 +330,8 @@ function AppContent() {
     [companies],
   );
   const [authNotice, setAuthNotice] = useState("");
+  const [profileError, setProfileError] = useState<ApiError | null>(null);
+  const [profileRetryCount, setProfileRetryCount] = useState(0);
   const [authState, setAuthState] = useState<"anonymous" | "authenticated">(
     () => (storage.getToken() ? "authenticated" : "anonymous"),
   );
@@ -283,6 +341,20 @@ function AppContent() {
   );
   const [companyCache] = useState(() => new CompanyScopedCache(companyId));
   const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [permissionRetryCount, setPermissionRetryCount] = useState(0);
+  const [permissionResolution, setPermissionResolution] = useState<{
+    companyId: string;
+    companies: CompanyMembership[];
+    retryCount: number;
+    status: "ready" | "unavailable";
+  } | null>(null);
+  const permissionState =
+    permissionResolution?.companyId === companyId &&
+    permissionResolution.companies === companies &&
+    permissionResolution.retryCount === permissionRetryCount
+      ? permissionResolution.status
+      : "loading";
+  const effectivePermissions = permissionState === "ready" ? permissions : [];
   const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot>({
     state: "anonymous",
   });
@@ -294,6 +366,13 @@ function AppContent() {
         (snapshot) => {
           setSessionSnapshot(snapshot);
           if (snapshot.state === "ended") {
+            if (
+              snapshot.reason === "unauthorized" ||
+              snapshot.reason === "idle" ||
+              snapshot.reason === "absolute_limit"
+            ) {
+              setAuthNotice("Your session has ended. Sign in again.");
+            }
             const destination = resolveReturnTo(
               null,
               `${window.location.pathname}${window.location.search}${window.location.hash}`,
@@ -302,7 +381,11 @@ function AppContent() {
             navigate(`/login?returnTo=${encodeURIComponent(destination)}`, {
               replace: true,
             });
+            setUser(null);
+            setCompanies([]);
+            setCompanyId("");
             setPermissions([]);
+            setProfileError(null);
             setProfileReady(true);
             setAuthState("anonymous");
           }
@@ -345,6 +428,7 @@ function AppContent() {
         setUser(profile.user);
         setCompanies(profile.companies);
         setAuthNotice("");
+        setProfileError(null);
         setProfileReady(true);
       })
       .catch((error: unknown) => {
@@ -355,16 +439,27 @@ function AppContent() {
           sessionStore.logout("unauthorized");
           return;
         }
-        setAuthNotice(
-          "Unable to refresh your account details from the server.",
-        );
+        if (
+          error instanceof ApiError &&
+          (error.status === 429 ||
+            error.status >= 500 ||
+            error.kind === "network" ||
+            error.kind === "timeout")
+        ) {
+          setAuthNotice("");
+          setProfileError(error);
+        } else {
+          setAuthNotice(
+            "Unable to refresh your account details from the server.",
+          );
+        }
         setProfileReady(true);
       });
 
     return () => {
       active = false;
     };
-  }, [authState, sessionStore]);
+  }, [authState, profileRetryCount, sessionStore]);
 
   useEffect(() => {
     if (authState !== "authenticated") {
@@ -386,12 +481,42 @@ function AppContent() {
         ) {
           setPermissions(nextPermissions);
         }
+        setPermissionResolution({
+          companyId: requestedCompanyId,
+          companies,
+          retryCount: permissionRetryCount,
+          status: result.status,
+        });
+      })
+      .catch(() => {
+        if (!active) {
+          return;
+        }
+        setPermissions([]);
+        setPermissionResolution({
+          companyId: requestedCompanyId,
+          companies,
+          retryCount: permissionRetryCount,
+          status: "unavailable",
+        });
       });
 
     return () => {
       active = false;
     };
-  }, [authState, companyId, companyCache, companies]);
+  }, [authState, companyId, companyCache, companies, permissionRetryCount]);
+
+  const handleProfileRetry = () => {
+    setAuthNotice("");
+    setProfileError(null);
+    setProfileReady(false);
+    setProfileRetryCount((count) => count + 1);
+  };
+
+  const handlePermissionRetry = () => {
+    setPermissions([]);
+    setPermissionRetryCount((count) => count + 1);
+  };
 
   const handleCompanyChange = (nextCompanyId: string) => {
     storage.setSelectedCompany(nextCompanyId);
@@ -426,11 +551,12 @@ function AppContent() {
     storage.setSelectedCompany(nextCompanyId);
     storage.setExpiresAt(result.expiresAt ?? null);
     setAuthNotice("");
+    setProfileError(null);
     setProfileReady(false);
-    navigate(destination, { replace: true });
     setPermissions([]);
     setCompanyId(nextCompanyId);
     setAuthState("authenticated");
+    navigate(destination, { replace: true });
   };
 
   const handleLogout = async () => {
@@ -488,8 +614,16 @@ function AppContent() {
               onLogout={handleLogout}
               companyOptions={companyOptions}
               onCompanyChange={handleCompanyChange}
-              permissions={permissions}
+              permissions={effectivePermissions}
               notice={authNotice}
+              profileError={profileError}
+              onRetryProfile={handleProfileRetry}
+              permissionsUnavailable={permissionState === "unavailable"}
+              onRetryPermissions={handlePermissionRetry}
+              showPermissionRetry={
+                location.pathname === "/members" ||
+                location.pathname === "/audit"
+              }
             />
           }
         >
@@ -536,17 +670,30 @@ function AppContent() {
             }
           />
           <Route
-            path="_design"
+            path="prototypes/system-states"
             element={
               <Suspense fallback={<RouteLoading />}>
-                <DesignPage />
+                <SystemStatesPage />
               </Suspense>
             }
           />
+          {DesignPage ? (
+            <Route
+              path="_design"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <DesignPage />
+                </Suspense>
+              }
+            />
+          ) : null}
           <Route
             path="members"
             element={
-              <PermissionGate permissions={permissions} required="members.view">
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="members.view"
+              >
                 <MembersPage />
               </PermissionGate>
             }
@@ -554,7 +701,10 @@ function AppContent() {
           <Route
             path="audit"
             element={
-              <PermissionGate permissions={permissions} required="audit.view">
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="audit.view"
+              >
                 <AuditPage />
               </PermissionGate>
             }

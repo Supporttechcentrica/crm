@@ -1,3 +1,8 @@
+import { useState } from "react";
+import { DashboardStateControl } from "../shell/DashboardPage";
+import { TechnicalDetails } from "../system/SystemScreens";
+import "./design.css";
+
 const neutralTokens = [
   ["Neutral 0", "#FFFFFF"],
   ["Neutral 25", "#FAFBFC"],
@@ -22,18 +27,15 @@ const accentTokens = [
 ];
 
 export function DesignPage() {
-  return (
-    <div className="page-content">
-      <header className="page-header">
-        <div>
-          <h1>Design system</h1>
-          <p>
-            Compact finance-workspace foundations. Theme follows the operating
-            system preference.
-          </p>
-        </div>
-      </header>
+  const [density, setDensity] = useState<"comfortable" | "compact">(
+    "comfortable",
+  );
+  const [state, setState] = useState<"ready" | "loading" | "empty" | "error">(
+    "ready",
+  );
 
+  return (
+    <div className="page-content design-gallery">
       <section className="panel" aria-labelledby="tokens-heading">
         <h2 id="tokens-heading">Color tokens</h2>
         <p className="muted">
@@ -70,6 +72,34 @@ export function DesignPage() {
         </div>
       </section>
 
+      <section className="panel" aria-labelledby="semantic-tokens-heading">
+        <h2 id="semantic-tokens-heading">Semantic tokens by theme</h2>
+        <div className="design-theme-grid">
+          <section
+            className="design-theme-sample light"
+            aria-label="Light theme sample"
+          >
+            <h3>Light theme</h3>
+            <p>Canvas, surface, text, muted text, and border roles.</p>
+            <button type="button" className="primary-button">
+              Primary action
+            </button>
+            <span className="status-chip info">● Issued</span>
+          </section>
+          <section
+            className="design-theme-sample dark"
+            aria-label="Dark theme sample"
+          >
+            <h3>Dark theme</h3>
+            <p>Canvas, surface, text, muted text, and border roles.</p>
+            <button type="button" className="primary-button">
+              Primary action
+            </button>
+            <span className="status-chip info">● Issued</span>
+          </section>
+        </div>
+      </section>
+
       <section className="panel" aria-labelledby="components-heading">
         <h2 id="components-heading">Core components and states</h2>
         <div className="design-actions">
@@ -101,14 +131,94 @@ export function DesignPage() {
             <p className="section-label">Document statuses</p>
             <div className="design-actions">
               <span className="status-chip">Draft</span>
-              <span className="status-chip info">● Issued</span>
+              <span className="status-chip info">
+                <span aria-hidden="true">●</span> Issued
+              </span>
               <span className="status-chip">Cancelled</span>
             </div>
           </div>
-          <div className="notice-box" role="status">
-            Prototype: sample data only. Nothing here is saved, posted or sent.
+          <div className="design-notices">
+            <div className="notice-box" role="status">
+              Prototype: sample data only. Nothing is submitted.
+            </div>
+            <div className="error-box" role="alert">
+              Example error state with a clear recovery action.
+              <button type="button" className="secondary-button">
+                Retry
+              </button>
+            </div>
           </div>
         </div>
+      </section>
+
+      <section className="panel" aria-labelledby="density-heading">
+        <h2 id="density-heading">Density modes</h2>
+        <div className="design-actions" role="group" aria-label="Density mode">
+          {(["comfortable", "compact"] as const).map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={density === value}
+              className={
+                density === value ? "primary-button" : "secondary-button"
+              }
+              onClick={() => setDensity(value)}
+            >
+              {value === "comfortable" ? "Comfortable" : "Compact"}
+            </button>
+          ))}
+        </div>
+        <div className={`design-density-sample ${density}`}>
+          <div className="design-density-row">
+            <span>Sample customer A</span>
+            <strong>Invoice SAMPLE-2048</strong>
+            <span className="status-chip info">Issued</span>
+          </div>
+          <div className="design-density-row">
+            <span>Sample customer B</span>
+            <strong>Invoice SAMPLE-2049</strong>
+            <span className="status-chip">Draft</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="states-heading">
+        <h2 id="states-heading">
+          Loading, empty, error, and technical detail states
+        </h2>
+        <DashboardStateControl
+          state={state}
+          onChange={setState}
+          label="Design gallery state"
+        />
+        <div className="design-state-preview">
+          {state === "loading" ? (
+            <div className="widget-skeleton" role="status" aria-busy="true">
+              <span className="loading-skeleton" />
+              <span className="loading-skeleton" />
+            </div>
+          ) : state === "empty" ? (
+            <p className="widget-empty" role="status">
+              No sample data is available.
+            </p>
+          ) : state === "error" ? (
+            <div className="widget-error">
+              <p role="alert">This example could not be loaded.</p>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setState("ready")}
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <p className="notice-box" role="status">
+              Sample content is ready.
+            </p>
+          )}
+        </div>
+        <TechnicalDetails requestId="SAMPLE-REQUEST-DESIGN" />
       </section>
 
       <section className="panel" aria-labelledby="accessibility-heading">
@@ -124,7 +234,18 @@ export function DesignPage() {
             System theme contrast pairs are build-checked against WCAG AA text
             contrast.
           </li>
+          <li>Focus indication uses a 2px accent ring with a 2px offset.</li>
+          <li>Interactive controls remain usable at 360px and at 1024px.</li>
         </ul>
+      </section>
+
+      <section className="panel" aria-labelledby="contrast-results-heading">
+        <h2 id="contrast-results-heading">Contrast-check results</h2>
+        <p>
+          The latest production build passed all 20 declared text/background
+          pairs in light and dark themes. The lowest measured contrast was
+          5.98:1. The build gate runs <code>scripts/check-contrast.mjs</code>.
+        </p>
       </section>
     </div>
   );

@@ -69,6 +69,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "▥",
         prototype: true,
       },
+      {
+        label: "System states",
+        to: "/prototypes/system-states",
+        icon: "◇",
+        prototype: true,
+      },
     ],
   },
 ];
@@ -108,7 +114,14 @@ const pageDetails: Record<
   },
   "/prototypes/executive": {
     title: "Executive view",
-    description: "A sample summary of revenue, collections, and compliance.",
+    description:
+      "A sample company-level view of sales, collections, and compliance.",
+    group: "Reports",
+  },
+  "/prototypes/system-states": {
+    title: "System states",
+    description:
+      "Review sample sign-in, access, service, and session messages.",
     group: "Reports",
   },
   "/members": {
@@ -177,8 +190,8 @@ export function AppShell({
   const [dashboardState, setDashboardState] = useState<DashboardState>("ready");
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
   const page = pageDetails[location.pathname] ?? {
-    title: "Finance workspace",
-    description: "Internal finance operations workspace.",
+    title: "Page not found",
+    description: "We could not find this page in the finance workspace.",
     group: "Workspace",
   };
   const prototypePage =
@@ -189,6 +202,9 @@ export function AppShell({
     location.pathname === "/prototypes/invoices" ||
     location.pathname === "/invoices";
   const receiptPage = location.pathname === "/prototypes/receipts";
+  const statePreviewPage =
+    location.pathname === "/prototypes/executive" ||
+    location.pathname === "/prototypes/system-states";
 
   useEffect(() => {
     document.title = `${page.title} | Finance CRM`;
@@ -375,40 +391,47 @@ export function AppShell({
                         label="Preview receipts state"
                       />
                     ))
-                  : null}
+                  : statePreviewPage
+                    ? (prototypeStateControl ?? (
+                        <DashboardStateControl
+                          state={dashboardState}
+                          onChange={setDashboardState}
+                          label={
+                            location.pathname === "/prototypes/executive"
+                              ? "Preview executive state"
+                              : "Preview system-state screen"
+                          }
+                        />
+                      ))
+                    : null}
           </div>
         ) : null}
 
-        {location.pathname !== "/_design" ? (
-          <header className="page-header">
-            <div>
-              <h1 tabIndex={-1}>{page.title}</h1>
-              <p>{page.description}</p>
+        <header className="page-header">
+          <div>
+            <h1 tabIndex={-1}>{page.title}</h1>
+            <p>{page.description}</p>
+          </div>
+          {location.pathname === "/dashboard" ? (
+            <div className="page-header-actions">
+              <NavLink className="secondary-button" to="/prototypes/invoices">
+                View invoice prototype
+              </NavLink>
             </div>
-            {location.pathname === "/dashboard" ? (
-              <div className="page-header-actions">
-                <NavLink className="secondary-button" to="/prototypes/invoices">
-                  View invoice prototype
-                </NavLink>
-              </div>
-            ) : invoiceListPage ? (
-              <div className="page-header-actions">
-                <NavLink
-                  className="primary-button"
-                  to="/prototypes/invoices/new"
-                >
-                  New invoice
-                </NavLink>
-              </div>
-            ) : location.pathname === "/prototypes/invoices/new" ? (
-              <div className="page-header-actions">
-                <NavLink className="secondary-button" to="/prototypes/invoices">
-                  Back to invoices
-                </NavLink>
-              </div>
-            ) : null}
-          </header>
-        ) : null}
+          ) : invoiceListPage ? (
+            <div className="page-header-actions">
+              <NavLink className="primary-button" to="/prototypes/invoices/new">
+                New invoice
+              </NavLink>
+            </div>
+          ) : location.pathname === "/prototypes/invoices/new" ? (
+            <div className="page-header-actions">
+              <NavLink className="secondary-button" to="/prototypes/invoices">
+                Back to invoices
+              </NavLink>
+            </div>
+          ) : null}
+        </header>
 
         <DashboardPreviewContext.Provider
           value={{ state: dashboardState, setState: setDashboardState }}

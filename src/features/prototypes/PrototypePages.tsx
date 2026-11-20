@@ -893,25 +893,3 @@ export function ReceiptPrototypePage() {
     </section>
   );
 }
-
-export function ExecutiveDashboardPage() {
-  return (
-    <section className="panel">
-      <h2>Executive summary preview</h2>
-      <div className="executive-grid">
-        <div className="mini-card">
-          <span>Gross revenue</span>
-          <strong>₹ 48.8L</strong>
-        </div>
-        <div className="mini-card">
-          <span>Collections</span>
-          <strong>92.4%</strong>
-        </div>
-        <div className="mini-card">
-          <span>GST compliance</span>
-          <strong>98.2%</strong>
-        </div>
-      </div>
-    </section>
-  );
-}
