@@ -6,6 +6,7 @@ const authMocks = vi.hoisted(() => ({
   login: vi.fn(),
   me: vi.fn(),
   logout: vi.fn(),
+  permissionsUnavailable: false,
 }));
 
 vi.mock("../features/auth/authAdapter", async (importOriginal) => {
@@ -14,6 +15,26 @@ vi.mock("../features/auth/authAdapter", async (importOriginal) => {
   return {
     ...actual,
     createAuthAdapter: () => authMocks,
+  };
+});
+
+vi.mock("../shared/permissions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../shared/permissions")>();
+  return {
+    ...actual,
+    MockPermissionSource: class {
+      async getEffectivePermissions(companyId: string): Promise<{
+        status: "ready" | "unavailable";
+        permissions: import("../shared/permissions").Permission[];
+      }> {
+        if (authMocks.permissionsUnavailable) {
+          return { status: "unavailable" as const, permissions: [] };
+        }
+        return new actual.MockPermissionSource().getEffectivePermissions(
+          companyId,
+        );
+      }
+    },
   };
 });
 
@@ -49,6 +70,7 @@ describe("application flows", () => {
     authMocks.login.mockReset();
     authMocks.me.mockReset();
     authMocks.logout.mockReset();
+    authMocks.permissionsUnavailable = false;
     authMocks.logout.mockResolvedValue(undefined);
     authMocks.me.mockResolvedValue({
       user: authenticated.user,
@@ -166,6 +188,67 @@ describe("application flows", () => {
     expect(
       screen.queryByRole("heading", { name: "Dashboard" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a profile error and fails closed when profile and permissions are unavailable", async () => {
+    authMocks.permissionsUnavailable = true;
+    authMocks.login.mockResolvedValue(authenticated);
+    authMocks.me.mockRejectedValue(
+      new ApiError({ status: 403, message: "Forbidden", kind: "http" }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(
+      await screen.findByText(
+        "Unable to refresh your account details from the server.",
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
+
+    window.history.pushState({}, "", "/members");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(
+      await screen.findByText(
+        "Permissions are not available from the server yet. Please contact your organization owner.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("bootstraps an existing token and uses account defaults for an empty profile", async () => {
+    sessionStorage.setItem("finance-crm:token", "existing-token");
+    sessionStorage.setItem("finance-crm:company", "C-EXISTING");
+    authMocks.me.mockResolvedValue({
+      user: { id: "2", email: "existing@example.test" },
+      companies: [],
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Account", { selector: ".user-menu-name" }),
+    ).toBeVisible();
+    expect(sessionStorage.getItem("finance-crm:token")).toBe("existing-token");
+    expect(authMocks.me).toHaveBeenCalledOnce();
+  });
+
+  it("uses the legal company name when the profile omits a trade name", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    authMocks.me.mockResolvedValue({
+      user: authenticated.user,
+      companies: [{ id: "C-LEGAL", legal_name: "Legal Name Only" }],
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(
+      await screen.findByRole("option", { name: "Legal Name Only" }),
+    ).toBeInTheDocument();
   });
 
   it("clears the local session when backend logout fails", async () => {
