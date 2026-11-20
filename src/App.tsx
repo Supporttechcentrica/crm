@@ -369,7 +369,7 @@ function AppContent() {
     let active = true;
     const requestedCompanyId = companyId;
     void permissionSource
-      .getEffectivePermissions(requestedCompanyId)
+      .getEffectivePermissions(requestedCompanyId, companies)
       .then((result) => {
         if (!active) {
           return;
@@ -386,7 +386,7 @@ function AppContent() {
     return () => {
       active = false;
     };
-  }, [authState, companyId, companyCache]);
+  }, [authState, companyId, companyCache, companies]);
 
   const handleCompanyChange = (nextCompanyId: string) => {
     storage.setSelectedCompany(nextCompanyId);

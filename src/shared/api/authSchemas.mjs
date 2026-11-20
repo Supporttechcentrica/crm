@@ -12,6 +12,8 @@ export const companyMembershipSchema = z.object({
   legal_name: z.string(),
   trade_name: z.string().nullable(),
   gstin: z.string().nullable(),
+  role: z.string().optional(),
+  permissions: z.array(z.string()).optional(),
 });
 
 export const authLoginResponseSchema = z.object({

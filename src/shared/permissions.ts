@@ -1,53 +1,64 @@
-export type Permission =
-  | "company.view"
-  | "company.manage"
-  | "members.view"
-  | "members.manage"
-  | "branch.view"
-  | "branch.manage"
-  | "financial_year.view"
-  | "financial_year.manage"
-  | "master.view"
-  | "master.manage"
-  | "audit.view"
-  | "party.view"
-  | "party.manage"
-  | "product.view"
-  | "product.manage"
-  | "price_list.view"
-  | "price_list.manage"
-  | "warehouse.view"
-  | "warehouse.manage"
-  | "opening_stock.view"
-  | "opening_stock.manage"
-  | "accounting.view"
-  | "accounting.manage"
-  | "accounting.report.view"
-  | "accounting.period.manage"
-  | "sales.view"
-  | "sales.manage"
-  | "purchase.view"
-  | "purchase.manage"
-  | "payment.view"
-  | "payment.manage"
-  | "payment.reminder.manage"
-  | "compliance.view"
-  | "compliance.manage"
-  | "output.view"
-  | "output.manage"
-  | "data_exchange.view"
-  | "data_exchange.manage";
+import { z } from "zod";
+import type { CompanyMembership } from "./api/authSchemas.mjs";
+
+const permissionValues = [
+  "company.view",
+  "company.manage",
+  "members.view",
+  "members.manage",
+  "branch.view",
+  "branch.manage",
+  "financial_year.view",
+  "financial_year.manage",
+  "master.view",
+  "master.manage",
+  "audit.view",
+  "party.view",
+  "party.manage",
+  "product.view",
+  "product.manage",
+  "price_list.view",
+  "price_list.manage",
+  "warehouse.view",
+  "warehouse.manage",
+  "opening_stock.view",
+  "opening_stock.manage",
+  "accounting.view",
+  "accounting.manage",
+  "accounting.report.view",
+  "accounting.period.manage",
+  "sales.view",
+  "sales.manage",
+  "purchase.view",
+  "purchase.manage",
+  "payment.view",
+  "payment.manage",
+  "payment.reminder.manage",
+  "compliance.view",
+  "compliance.manage",
+  "output.view",
+  "output.manage",
+  "data_exchange.view",
+  "data_exchange.manage",
+] as const;
+
+const permissionArraySchema = z.array(z.enum(permissionValues));
+
+export type Permission = (typeof permissionValues)[number];
 
 export interface PermissionSource {
   getEffectivePermissions(
     companyId: string,
+    companies?: CompanyMembership[],
   ): Promise<{ status: "ready" | "unavailable"; permissions: Permission[] }>;
 }
 
 export class MockPermissionSource implements PermissionSource {
   async getEffectivePermissions(
     companyId: string,
+    _companies?: CompanyMembership[],
   ): Promise<{ status: "ready"; permissions: Permission[] }> {
+    void _companies;
     return {
       status: "ready" as const,
       permissions: [
@@ -65,15 +76,32 @@ export class MockPermissionSource implements PermissionSource {
 }
 
 export class ServerPermissionSource implements PermissionSource {
-  async getEffectivePermissions(_companyId: string): Promise<{
-    status: "unavailable";
-    permissions: Permission[];
-  }> {
-    void _companyId;
-    return {
-      status: "unavailable" as const,
-      permissions: [],
-    };
+  async getEffectivePermissions(
+    companyId: string,
+    companies: CompanyMembership[] = [],
+  ): Promise<
+    | {
+        status: "unavailable";
+        permissions: Permission[];
+      }
+    | {
+        status: "ready";
+        permissions: Permission[];
+      }
+  > {
+    const membership = companies.find((company) => company.id === companyId);
+    if (!membership?.permissions) {
+      return { status: "unavailable", permissions: [] };
+    }
+
+    const parsedPermissions = permissionArraySchema.safeParse(
+      membership.permissions,
+    );
+    if (!parsedPermissions.success) {
+      return { status: "unavailable", permissions: [] };
+    }
+
+    return { status: "ready", permissions: parsedPermissions.data };
   }
 }
 

@@ -12,6 +12,8 @@ export interface CompanyMembership {
   legal_name: string;
   trade_name: string | null;
   gstin: string | null;
+  role?: string;
+  permissions?: string[];
 }
 
 export interface AuthLoginResponse {
