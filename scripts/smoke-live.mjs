@@ -77,6 +77,74 @@ function reportFieldPresence(name, payload) {
   );
 }
 
+function describeShape(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) {
+    const itemShapes = [...new Set(value.map(describeShape))];
+    return `array<${itemShapes.join("|") || "unknown"}>`;
+  }
+  if (typeof value === "object") {
+    return `object{${Object.entries(value)
+      .map(([key, child]) => `${key}:${describeShape(child)}`)
+      .join(",")}}`;
+  }
+  return typeof value;
+}
+
+function collectFieldShapes(value, pattern, path = "", matches = []) {
+  if (Array.isArray(value)) {
+    value.forEach((entry) =>
+      collectFieldShapes(entry, pattern, `${path}[]`, matches),
+    );
+    return matches;
+  }
+  if (value === null || typeof value !== "object") return matches;
+
+  for (const [key, child] of Object.entries(value)) {
+    const fieldPath = path ? `${path}.${key}` : key;
+    if (pattern.test(key)) matches.push(`${fieldPath}=${describeShape(child)}`);
+    collectFieldShapes(child, pattern, fieldPath, matches);
+  }
+  return matches;
+}
+
+function reportFieldShapes(name, payload) {
+  const fields = [
+    /^(role|permissions)$/i,
+    /^expires_at$/i,
+    /^last_login_at$/i,
+    /mfa/i,
+  ];
+  const shapes = fields.flatMap((pattern) =>
+    collectFieldShapes(payload, pattern),
+  );
+  console.log(`FIELD SHAPES ${name} ${shapes.join(" ") || "<none>"}`);
+}
+
+function reportMembershipShape(name, payload) {
+  const companies = payload?.companies;
+  if (!Array.isArray(companies)) {
+    console.log(`MEMBERSHIP ${name} companies=absent`);
+    return;
+  }
+
+  companies.forEach((company, index) => {
+    const role = Object.prototype.hasOwnProperty.call(company, "role")
+      ? describeShape(company.role)
+      : "absent";
+    const permissions = Object.prototype.hasOwnProperty.call(
+      company,
+      "permissions",
+    )
+      ? describeShape(company.permissions)
+      : "absent";
+    console.log(
+      `MEMBERSHIP ${name} companies[${index}] role=${role} permissions=${permissions}`,
+    );
+  });
+  if (companies.length === 0) console.log(`MEMBERSHIP ${name} companies=empty`);
+}
+
 function findRole(payload) {
   const roles = [];
   function collect(value) {
@@ -252,6 +320,8 @@ if (missingVariables.length > 0) {
         loginPayload,
       );
       reportFieldPresence("auth.login", loginPayload);
+      reportFieldShapes("auth.login", loginPayload);
+      reportMembershipShape("auth.login", loginPayload);
       if (loginResponse.rateLimitSchemaFailure) {
         throw new Error("Login rate-limit response failed schema validation.");
       }
@@ -265,6 +335,8 @@ if (missingVariables.length > 0) {
       const meResponse = await request("auth/me", { token });
       parseWithSchema("auth.me", authMeResponseSchema, meResponse.payload);
       reportFieldPresence("auth.me", meResponse.payload);
+      reportFieldShapes("auth.me", meResponse.payload);
+      reportMembershipShape("auth.me", meResponse.payload);
 
       const statesResponse = await request("gst/states", { token });
       parseWithSchema(
