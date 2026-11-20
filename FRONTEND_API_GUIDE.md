@@ -177,12 +177,12 @@ Registration creates the user, company, owner membership, default units, and a b
 }
 ```
 
-Use the returned token and company ID in subsequent requests. Passwords must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. This is a public self-registration endpoint in the current API; production enablement, bootstrap protection, and first privileged account provisioning are not implemented or specified. Do not treat this endpoint as an approved-user invitation flow.
+Use the returned token and company ID in subsequent requests. Passwords must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. This is a public self-registration endpoint in the current API; production enablement, bootstrap protection, and first-admin provisioning are not implemented or specified. Do not treat this endpoint as an approved-user invitation flow.
 
 ### Login and restore a session
 
-- `POST /auth/login` with `{ "email": "...", "password": "..." }` issues a bearer token after password verification. The frontend implements password login only; MFA is deferred by owner decision, and no response metadata should be interpreted as proof of MFA enforcement.
-- Illustrative login shape only; this is not a current live response:
+- `POST /auth/login` with `{ "email": "...", "password": "..." }` issues a bearer token after password verification and any required MFA step. If `auth.mfa_required` is enabled and MFA is not yet enrolled, login returns an enrollment challenge without a token; an MFA-enabled account receives a verification challenge.
+- A successful login has this shape (nullable values and company entries depend on the user):
 
 ```json
 {
@@ -190,57 +190,67 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
   "message": "Login successful.",
   "token_type": "Bearer",
   "access_token": "<token>",
-  "expires_at": "<ISO 8601 date-time or null>",
+  "expires_at": "2026-11-18T12:00:00.000000Z",
   "last_login_at": null,
+  "last_login_ip": null,
   "user": {
-    "id": "example-user-id",
+    "id": 1,
     "name": "Example User",
-    "email": "user@example.com"
+    "email": "user@example.com",
+    "must_change_password": false
   },
   "companies": [
     {
-      "id": "example-company-id",
+      "id": 1,
       "legal_name": "Example Company",
       "trade_name": "Example",
-      "gstin": null
+      "gstin": null,
+      "role": "owner",
+      "permissions": ["company.view", "company.manage"]
     }
   ]
 }
 ```
 
-- `expires_at` is an optional nullable ISO 8601 date-time string for the newly issued token. The frontend uses it as the absolute session deadline when present. `last_login_at` is an optional nullable string.
-- `GET /auth/me` returns the signed-in user's profile and company memberships. Its `user.last_login_at` is optional and nullable:
+- `expires_at` is an ISO 8601 UTC timestamp for the newly issued token. `last_login_at` and `last_login_ip` are the previous successful login's timestamp and IP, or `null` if there was no previous login. The successful login updates these values for future responses.
+- Each `companies[]` entry includes `role` (string or `null`) and `permissions` (array of effective permission-name strings) for that company. Users with no memberships receive an empty array.
+- `GET /auth/me` returns the signed-in user's current last-login values, password-change flag, MFA enrollment flag, and company memberships:
 
 ```json
 {
   "user": {
-    "id": "example-user-id",
+    "id": 1,
     "name": "Example User",
     "email": "user@example.com",
-    "last_login_at": "<ISO 8601 date-time or null>"
+    "last_login_at": "2026-11-18T12:00:00.000000Z",
+    "last_login_ip": "127.0.0.1",
+    "must_change_password": false,
+    "mfa_enabled": false
   },
   "companies": [
     {
-      "id": "example-company-id",
+      "id": 1,
       "legal_name": "Example Company",
       "trade_name": "Example",
-      "gstin": null
+      "gstin": null,
+      "role": "owner",
+      "permissions": ["company.view", "company.manage"]
     }
   ]
 }
 ```
 
-- `last_login_at` is rendered only when it is a non-empty string. A sanitized prior field-presence check observed a key containing `mfa`, but did not capture its exact name or type; the current credential recheck returned HTTP 401. Treat that key as unverified metadata, not evidence that MFA is implemented or enforced.
+- `GET /auth/me` returns `last_login_at` as the most recent successful login at request time (ISO 8601 UTC or `null`), `last_login_ip` as its IP address (string or `null`), `must_change_password` as a boolean, and `mfa_enabled` as a boolean indicating whether the user has enrolled MFA. These are state fields; `mfa_enabled` alone does not say whether MFA is mandatory for all users.
 
 - `GET /permissions` currently returns the full sorted permission-name catalogue for the `sanctum` guard, not the signed-in user's effective permissions. Its shape is `{ "data": ["accounting.view", "company.manage"] }` (the actual list may vary as permissions are added). Do not use this catalogue alone to decide which controls the current user can use.
-- Company membership `role` and effective `permissions` shapes have not been verified for the current test account. The frontend fails closed until verified company-scoped data is supplied.
-- `POST /auth/logout` is attempted during sign-out. The frontend always clears local session state; server-side token revocation was not rechecked in the current run.
+- For a company-specific role, use the company-scoped `/members` list when the caller has `members.view`; `/roles` describes the company's roles and their permissions, not the current user's role. No endpoint currently returns a definitive effective-permission list for each company membership.
+- `POST /auth/logout` revokes the current token; requests made with that token afterward return `401`. Clear the local token after success.
 - Call `/auth/me` after restoring a saved token.
 - `GET /companies` lists the signed-in user's companies (paginated).
 - `POST /companies` creates an additional company for the signed-in user.
 
 When a user has several companies, provide a company selector. Changing company should update the selected ID and reload all company-scoped data.
-Use `expires_at` as the absolute client session deadline when present; otherwise the frontend applies its configured fallback limit. Company authorization and token-revocation behavior must be confirmed against a company-bearing test account before being treated as verified.
+Bearer tokens are scoped to the user's company memberships and permissions at issuance, and server-side role checks still apply on every request. Sign in again after a company membership is added or a role gains permissions to obtain a token with the updated scope. Company removal or permission removal takes effect immediately through the server-side membership and role checks. Use `expires_at` to display the token's absolute expiration; do not infer it from client-side timers.
 
 ### Route access and permission gates
 
@@ -281,9 +291,7 @@ All routes below are relative to `/api/v1`. “Bearer” means send the bearer t
 | `/data-exchange/export/*`                                                                             | Company                                                   | `data_exchange.view`                                                        |
 | `/data-exchange/import/*`                                                                             | Company                                                   | `data_exchange.manage`                                                      |
 
-Use only verified company-specific role and permission data to decide which
-controls to show. The backend remains authoritative: a hidden button is not a
-substitute for handling a `403`.
+Use the role matrix in section 14 to decide which controls to show. The backend remains authoritative: a hidden button is not a substitute for handling a `403`.
 
 ## 3. Response and error handling
 
@@ -343,19 +351,18 @@ API responses include `Cache-Control: private, no-store, max-age=0` by default t
 
 ## 4. Foundation screens
 
-| Screen/use                  | Endpoints                                                                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State selector              | `GET /gst/states`                                                                                                                                                              |
-| Optional GSTIN format check | `POST /gst/validate-gstin` with `{ "gstin": "27AAPFU0939F1ZV" }`                                                                                                               |
-| Company profile             | `GET /company`; `PATCH /company`                                                                                                                                               |
-| Branches                    | `GET/POST /branches`; `GET/PUT/PATCH/DELETE /branches/{branch}`                                                                                                                |
-| Financial years             | `GET/POST /financial-years`; `GET/PUT/PATCH/DELETE /financial-years/{financial_year}`                                                                                          |
-| Units, HSN/SAC, tax rates   | `GET/POST /masters/units`, `/masters/hsn-sac-codes`, `/masters/tax-rates`; each resource also supports item `GET`, `PUT/PATCH`, and `DELETE`                                   |
-| Team and access             | `GET /members`, `GET /roles`, `GET /permissions`; owner or authorized member can manage members using `POST /members`, `PUT /members/{userId}`, and `DELETE /members/{userId}` |
-| Audit history               | `GET /audit-logs`                                                                                                                                                              |
+| Screen/use                  | Endpoints                                                                                                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State selector              | `GET /gst/states`                                                                                                                                               |
+| Optional GSTIN format check | `POST /gst/validate-gstin` with `{ "gstin": "27AAPFU0939F1ZV" }`                                                                                                |
+| Company profile             | `GET /company`; `PATCH /company`                                                                                                                                |
+| Branches                    | `GET/POST /branches`; `GET/PUT/PATCH/DELETE /branches/{branch}`                                                                                                 |
+| Financial years             | `GET/POST /financial-years`; `GET/PUT/PATCH/DELETE /financial-years/{financial_year}`                                                                           |
+| Units, HSN/SAC, tax rates   | `GET/POST /masters/units`, `/masters/hsn-sac-codes`, `/masters/tax-rates`; each resource also supports item `GET`, `PUT/PATCH`, and `DELETE`                    |
+| Team and access             | `GET /members`, `GET /roles`, `GET /permissions`; owner/admin can manage members using `POST /members`, `PUT /members/{userId}`, and `DELETE /members/{userId}` |
+| Audit history               | `GET /audit-logs`                                                                                                                                               |
 
-Member creation requires that the member has already registered. Send a role
-name accepted by the verified server contract.
+Member creation requires that the member has already registered. Send their email and one of `admin`, `accountant`, or `viewer`.
 
 ### Foundation request fields
 
@@ -371,7 +378,7 @@ These are the supported fields for frontend forms. For update calls, send only c
 | Unit                                       | On create: `code`, `name`                                                  | `symbol`, `is_active`                                                                                                                                       |
 | HSN/SAC code                               | `code`, `type`, `description`                                              | `type` is `hsn` or `sac`; HSN length is 2, 4, 6, or 8 digits; SAC length is 6 digits                                                                        |
 | Tax rate                                   | `name`, `type`, `rate`                                                     | `type` is `gst`, `cess`, `tds`, or `tcs`; `rate` is 0–100; optional `effective_from`, `effective_to`, `is_active`                                           |
-| Add member `POST /members`                 | `email`, `role`                                                            | Email must belong to a user who has already registered; the accepted role names require backend confirmation                                                |
+| Add member `POST /members`                 | `email`, `role`                                                            | Email must belong to a user who has already registered; role is `admin`, `accountant`, or `viewer`                                                          |
 | Change member role `PUT /members/{userId}` | `role`                                                                     | Same assignable roles as above; the last owner cannot be demoted                                                                                            |
 
 GSTIN is validated locally for format and state prefix. A company or party GSTIN must be consistent with its state when both are provided. GSTIN checks do not verify registration with GSTN.
@@ -929,13 +936,16 @@ Suggested frontend query/cache keys should include the selected company ID, for 
 
 ## 14. Roles and UI access
 
-The frontend fails closed while company membership role and permission shapes
-remain unverified. `GET /permissions` is a catalogue, not a caller's effective
-permissions. Do not rely on role names or grants in `companies[]` until a
-company-bearing test account confirms the contract; handle `403` responses
-even after UI gating is added.
+The API enforces permissions even if the UI hides controls. Use a confirmed company-specific role/permission source and handle `403` responses. `GET /permissions` is a permission catalogue, not the caller's effective permissions; `/auth/me` does not currently return role or permission data.
 
-Password-change, reset, first-login forced-change, and invite behavior must be confirmed from the current backend contract before the frontend relies on them. Do not design a working "Forgot password" or forced-change flow until those operations are verified server-side. The current registration password rule is at least eight characters with uppercase and lowercase letters, numbers, and symbols; login accepts the existing password and does not expose a separate policy description endpoint.
+| Role         | Company data                                                                                                                                                                                                                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner`      | Read/manage company, members, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, document output, data import/export, reminders, period locks, and audit history                                                |
+| `admin`      | Same management permissions as owner; the final owner cannot be removed/demoted if it would leave the company without an owner                                                                                                                                                          |
+| `accountant` | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, document output, data exports, and reports; can manage accounting, payments, inventory, compliance, document email, data import, and reminders |
+| `viewer`     | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, PDFs, WhatsApp share links, and data exports; no write permissions or audit-history access                                                     |
+
+There is no password-change, password-reset, admin reset, first-login forced-change, or invite endpoint in the current API. Do not design a working "Forgot password" or forced-change flow against this API until those operations are implemented server-side. The current registration password rule is at least eight characters with uppercase and lowercase letters, numbers, and symbols; login accepts the existing password and does not expose a separate policy description endpoint.
 
 ## 15. Recommended frontend flow
 
@@ -958,10 +968,10 @@ This section reconciles the frontend/API comparison with the code currently in t
 
 ### Revised comparison status and implementation priority
 
-The authentication metadata and company membership shapes must be confirmed from a successful test account. The frontend implements password login, profile lookup, and logout; MFA is explicitly deferred by owner decision.
+Several authentication contracts have shipped since the earlier comparison. Remaining work includes production policy and deployment decisions; this section distinguishes those from implemented behavior:
 
-1. **MFA — deferred by owner decision.** No MFA challenge, enrollment, recovery-code, or step-up behavior is implemented or claimed. See [ADR 0007](docs/adr/0007-mfa-deferred.md). A response key containing `mfa` is not evidence of enforcement.
-2. **Membership permissions — unverified.** The current test account has not produced a successful profile response in the current run. Do not rely on `role` or `permissions` in `companies[]` until a company-bearing account confirms their names and shapes.
+1. **Production MFA and account provisioning policy:** MFA enrollment, verification, recovery codes, and step-up are implemented. Mandatory enrollment is conditional on `auth.mfa_required`; the local workspace `.env` sets `AUTH_MFA_REQUIRED=false`, so MFA is not mandatory there for users who have not enrolled. MFA-enrolled users still receive a verification challenge. Production registration/bootstrap policy remains to be decided.
+2. **Permission-error contract:** company memberships include a role and effective permission names in login and `/auth/me`. The frontend can use these for UI gating, while the API remains authoritative for access checks.
 3. **Remaining security/audit work:** audit failed logins and the required authentication/security events, and verify or correct the append-only/hash-chain claims.
 4. **Machine-readable errors:** standardize stable error `code` and body `request_id`; until then, read `X-Request-ID` from the response header and ignore undocumented error codes.
 
@@ -969,27 +979,36 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 ### P0: authentication and security gates
 
-1. **MFA — deferred.** The frontend has no MFA routes, adapter methods, session states, configuration, or UI. Reinstatement requires an owner-approved phase/date and the complete server-backed challenge, enrollment, recovery-code, and step-up flows.
+1. **MFA — implemented, policy-configurable.** Enrollment, verification, recovery-code, and step-up endpoints are implemented. When `auth.mfa_required=true`, login without enrollment returns an enrollment challenge and withholds the bearer token; users with MFA enabled must complete a verification challenge. When it is false, users without MFA are not required to enroll. The local workspace `.env` sets `AUTH_MFA_REQUIRED=false`.
 
-2. **Last login and expiry — frontend schema and behavior implemented; live types not freshly confirmed.** The frontend validates optional nullable login `expires_at` as a date-time string, optional nullable login `last_login_at` as a string, and optional nullable `/auth/me` `user.last_login_at` as a string. The UI displays the latter only when present. The current credential attempt returned HTTP 401, so these types were not freshly read from the backend.
+   ```text
+   POST /auth/login                -> authenticated, mfa_required, or mfa_enrollment_required
+   POST /auth/mfa/verify           { challenge_id, code } or { challenge_id, recovery_code }
+   POST /auth/mfa/enroll/confirm   { challenge_id, code } -> recovery_codes (shown once)
+   POST /auth/mfa/step-up          (bearer) { code }
+   ```
 
-3. **Membership permissions — unverified.** Do not assume login or `/auth/me` company entries include `role` or `permissions`. Keep authorization fail-closed until these shapes are observed on a company-bearing test account.
+   Required-MFA flows withhold the token until completion. Challenge expiry, attempt limiting, single-use hashed recovery codes, encrypted TOTP secrets, and MFA event auditing are implemented; production policy and admin enrollment/reset controls remain operational decisions.
 
-4. **Token lifetime/revocation — client behavior implemented; server contract not reverified.** The client honors a valid `expires_at` as the absolute session deadline, falling back to its configured limit when absent. Logout always clears local session state; server-side revocation must be rechecked with a successful live session.
+2. **Last login — returned.** Login returns the previous successful login's `last_login_at` and `last_login_ip` (both nullable); `/auth/me` returns the current most recent successful login values. Timestamps are ISO 8601 UTC strings.
+
+3. **Membership permissions — returned.** Login and `/auth/me` include `role` and effective `permissions` on each company entry. `/permissions` remains a global catalogue; use the per-company values to represent that user's grants.
+
+4. **Token lifetime/revocation — expiry and logout revocation implemented.** Login returns `expires_at`; logout revokes the current token, which is rejected with `401` afterward. The default absolute lifetime is 12 hours and idle lifetime is 30 minutes, configurable through `AUTH_TOKEN_ABSOLUTE_HOURS` and `AUTH_TOKEN_IDLE_MINUTES`. Newly granted company/permission scope may require signing in again.
 
 5. **Machine-readable errors — not standardized.** Current errors vary: validation commonly returns `{ message, errors }`, while some login and conflict responses return only `{ message }`. `X-Request-ID` is added as a response header; the API does not add a stable `code` or `request_id` field to every error body. Send `Accept: application/json`, read the request ID from the header, and ignore undocumented error codes. A future contract should define stable codes (for example `auth.invalid_credentials`, `auth.token_expired`, `period_locked`, `rate_limited`) and include `request_id` in every API error body, including JSON 404s and unhandled errors.
 
-6. **Registration/invitations — production policy unresolved.** `/auth/register` is public and provisions a user, company, owner membership, and token. Invitations are available for existing users, and accepted invitations require a password change. Backend/operations must decide how to disable or protect registration in production and how the first organization owner is provisioned.
+6. **Registration/invitations — production policy unresolved.** `/auth/register` is public and provisions a user, company, owner membership, and token. Invitations are available for existing users, and accepted invitations require a password change. Backend/operations must decide how to disable or protect registration in production and how the first administrator is provisioned.
 
 7. **Login protection/audit integrity — incomplete.** Login/register are throttled at six requests per minute, but there is no per-account failed-attempt counter, lockout, or progressive delay. Successful login, registration, and logout are audited; failed login is not. The `/audit-logs` endpoint reads records scoped to the selected company; successful login is recorded without a company ID and therefore is not part of that company list. The audit table has no hash-chain fields, and the API/schema do not establish an append-only or tamper-evident guarantee. Backend/security owners must decide lockout thresholds and implement/verify the required authentication events, retention, append-only controls, and chain integrity before claiming those controls.
 
 ### P1: product and API contracts
 
-8. **Password management — not verified in the current run.** Confirm the supported password-change and reset flows before designing UI behavior. Do not assume self-service or support-assisted reset endpoints exist.
+8. **Password management — password change implemented; reset flows unresolved.** `POST /auth/password/change` requires `current_password`, `password`, and `password_confirmation`; the new password must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. The current token remains active and other tokens are revoked. Self-service forgotten-password and admin-reset flows are not available.
 
 9. **OpenAPI — not present in the guide or current routes.** No generated/served OpenAPI contract is documented. Backend should publish a draft (for example `/api/v1/openapi.json` or a repository spec) covering at least authentication, companies, masters, parties, nullable fields, enums, pagination, and the agreed error schema. Until then, this guide and the implementation are the available references; do not assume generated client types exist.
 
-10. **Maker-checker — not verified.** Approval workflows, company role names, segregation-of-duties rules, and approval permissions require backend confirmation before the frontend builds approval actions.
+10. **Maker-checker — not implemented.** Current company roles are `owner`, `admin`, `accountant`, and `viewer`. The guide does not describe approval workflows, segregation-of-duties rules, approval inboxes, or `approval.review`/`payment.release` permissions. Trading documents use `draft`, `issued`, and `cancelled`; journals use `draft` and `posted`. Backend/product owners must define approval permissions, states, and allowed transitions before the frontend builds approval actions.
 
 11. **Legal entities/GSTIN mapping — no separate entity layer.** The current schema exposes a company with one optional GSTIN and branches with optional GSTINs; there is no legal-entity table or entity selector in the API. Backend/product owners must confirm whether company means tenant, legal entity, or another grouping and how multiple GSTIN registrations map to companies/branches before a multi-entity UI is designed.
 
@@ -1005,10 +1024,9 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 ### Items for backend confirmation
 
-- Provide a successful test response containing the exact login/profile field paths and JSON types, and a verified JSON sample for a user who belongs to one or more companies.
-- Schedule MFA reinstatement with `[TBC: phase/date to reinstate MFA]`; do not treat an MFA-named response field as enforcement.
+- Provide a verified JSON sample for a user who belongs to two companies, and confirm the production `AUTH_MFA_REQUIRED` setting and account-bootstrap process.
 - Confirm token revocation behavior after role or membership changes and finalize the stable API error-code contract.
-- Confirm production registration/bootstrap policy, owner-managed invites and password lifecycle, audit-chain guarantees, and whether authentication events will appear in company audit views.
+- Confirm production registration/bootstrap policy, admin-driven invites and password/MFA lifecycle, audit-chain guarantees, and whether authentication events will appear in company audit views.
 - Confirm legal-entity/GSTIN mapping, approval/status vocabulary, OpenAPI publication timing, and deployment ownership for SPA headers, TLS, origin/CORS, and private exports.
 - **Postman handoff:** the eight collection JSON files are present in this repository under `postman/`. Share these repository files with the frontend team along with a sanitized Postman environment; do not include `.env` files, live bearer tokens, or production credentials.
 
@@ -1026,3 +1044,5 @@ The following checked-in collections are the API request examples to hand off to
 - [Phase 8 — Output and integrations](postman/phase8-output-integrations.postman_collection.json)
 
 Provide a sanitized Postman environment separately. Never distribute `.env` files, production credentials, or live bearer tokens with the collections.
+
+
