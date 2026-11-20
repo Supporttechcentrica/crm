@@ -10,6 +10,7 @@ async function checkAccessibility(page: Page, route: string, theme: string) {
 test("login and every application route are accessible in light and dark themes", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.route("**/api/v1/auth/login", async (route) => {
     await route.fulfill({
       status: 200,

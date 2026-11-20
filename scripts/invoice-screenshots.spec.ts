@@ -68,14 +68,10 @@ async function fillSampleInvoice(page: Page, customerId: string) {
   await page.getByLabel("Discount % 1").fill("5");
 }
 
-test("capture invoice states at the required viewports and themes @invoice-screenshots", async ({
+test("capture invoice states at the required viewports and themes", async ({
   browser,
 }) => {
   test.setTimeout(300_000);
-  test.skip(
-    process.env.CAPTURE_INVOICE_SCREENSHOTS !== "1",
-    "Set CAPTURE_INVOICE_SCREENSHOTS=1 to regenerate documented screenshots.",
-  );
   mkdirSync(screenshotDirectory, { recursive: true });
 
   for (const theme of ["light", "dark"] as const) {

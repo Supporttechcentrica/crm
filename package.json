@@ -14,6 +14,7 @@
     "audit": "npm audit --audit-level=high --omit=dev",
     "e2e": "playwright test",
     "a11y": "playwright test tests/a11y.spec.ts",
+    "screenshots:invoice": "playwright test --config=playwright.screenshots.config.ts",
     "smoke:live": "node scripts/smoke-live.mjs",
     "e2e:live": "node scripts/live-ui-check.mjs",
     "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run bundle:check && npm run audit && npm run e2e && npm run a11y",

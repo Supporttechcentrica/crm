@@ -73,11 +73,10 @@ regression.
 the invoice list and builder, in light and dark themes. `npm run e2e` covers
 keyboard navigation, collapsed navigation, session flows, prototype notices,
 dashboard state previews, and a sample invoice build and issue flow. To
-regenerate the invoice screenshots in `docs/screenshots/`, set
-`CAPTURE_INVOICE_SCREENSHOTS=1` and run the `@invoice-screenshots` Playwright
-test. Tables scroll within their containers at narrow widths; the overall
-page is intended to remain usable down to 360px. These checks do not represent
-a completed manual assistive-technology audit.
+regenerate the invoice screenshots in `docs/screenshots/`, run
+`npm run screenshots:invoice`. Tables scroll within their containers at narrow
+widths; the overall page is intended to remain usable down to 360px. These
+checks do not represent a completed manual assistive-technology audit.
 
 The current contrast gate checks its declared semantic text/background pairs;
 it is not a substitute for checking every possible component state or
