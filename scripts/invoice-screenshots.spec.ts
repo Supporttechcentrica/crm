@@ -170,6 +170,64 @@ test("capture invoice states at the required viewports and themes", async ({
         ),
         animations: "disabled",
       });
+      await page.getByRole("button", { name: "Confirm issue" }).click();
+
+      await page.goto("/prototypes/receipts");
+      await expect(page.locator(".receipt-page")).toBeVisible();
+      const receiptStateControl = page.getByRole("group", {
+        name: "Preview receipts state",
+      });
+      const customer = page.getByLabel("Customer");
+      const amount = page.getByLabel("Amount (Rs)");
+      const saveScreenshot = async (state: string) => {
+        await page.screenshot({
+          path: join(
+            screenshotDirectory,
+            `receipt-${state}-${theme}-${resolution}.png`,
+          ),
+          animations: "disabled",
+        });
+      };
+
+      await saveScreenshot("normal-empty-form");
+      await amount.fill("103599.99");
+      await page.getByRole("button", { name: "Allocate oldest first" }).click();
+      await expect(page.getByRole("status")).toContainText("Fully allocated.");
+      await saveScreenshot("filled-oldest-first-exact");
+
+      await amount.fill("150000.00");
+      await page.getByRole("button", { name: "Allocate oldest first" }).click();
+      await expect(page.getByRole("status")).toContainText("Advance.");
+      await saveScreenshot("advance");
+
+      await amount.fill("100000.00");
+      await expect(page.getByRole("alert")).toContainText(
+        "Allocated amount exceeds the receipt",
+      );
+      await saveScreenshot("over-allocation");
+
+      await customer.selectOption("sample-customer-02");
+      await page.getByRole("button", { name: "Change customer" }).click();
+      await expect(
+        page.getByRole("heading", { name: "No outstanding invoices" }),
+      ).toBeVisible();
+      await saveScreenshot("empty-customer");
+
+      await receiptStateControl
+        .getByRole("button", { name: "Loading" })
+        .click();
+      await saveScreenshot("loading");
+      await receiptStateControl.getByRole("button", { name: "Error" }).click();
+      await saveScreenshot("error");
+      await page.getByRole("button", { name: "Retry" }).click();
+
+      await customer.selectOption("sample-customer-01");
+      await amount.fill("200000.00");
+      await page.getByRole("button", { name: "Save receipt" }).click();
+      await expect(
+        page.getByRole("dialog", { name: "Save this receipt?" }),
+      ).toBeVisible();
+      await saveScreenshot("save-confirm");
       await context.close();
     }
   }

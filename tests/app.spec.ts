@@ -165,6 +165,80 @@ test("invoice prototype filters, builds a sample invoice, and confirms issue", a
   ).toBeVisible();
 });
 
+test("receipt allocation creates an advance, blocks over-allocation, and confirms save", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Receipts", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Receipts" })).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("sample data only");
+  await expect(
+    page.getByRole("group", { name: "Preview receipts state" }),
+  ).toBeVisible();
+
+  await page.getByLabel("Amount (Rs)").fill("150000.00");
+  await page.getByRole("button", { name: "Allocate oldest first" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "This amount will be held as an advance on the customer's account.",
+  );
+  await expect(page.getByText("₹ 46,400.01", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Amount (Rs)").fill("100000.00");
+  await expect(page.getByRole("alert")).toContainText(
+    "Allocated amount exceeds the receipt by Rs 3,599.99.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Save receipt" }),
+  ).toBeDisabled();
+
+  await page.getByLabel("Amount (Rs)").fill("150000.00");
+  await page.getByRole("button", { name: "Save receipt" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Save this receipt?" }),
+  ).toContainText("Nothing is saved in this prototype.");
+  await page.getByRole("button", { name: "Confirm save" }).click();
+  await expect(
+    page.getByText("Receipt number: assigned by server"),
+  ).toBeVisible();
+});
+
+test("receipt entry and confirmation are keyboard operable", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/prototypes/receipts");
+
+  const customer = page.getByLabel("Customer");
+  await customer.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+
+  const amount = page.getByLabel("Amount (Rs)");
+  await amount.focus();
+  await page.keyboard.type("150000.00");
+  const allocate = page.getByRole("button", { name: "Allocate oldest first" });
+  await allocate.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toContainText(
+    "advance on the customer's account",
+  );
+
+  const save = page.getByRole("button", { name: "Save receipt" });
+  await save.focus();
+  await page.keyboard.press("Enter");
+  const cancel = page.getByRole("button", { name: "Review receipt" });
+  const confirm = page.getByRole("button", { name: "Confirm save" });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Receipt number: assigned by server"),
+  ).toBeVisible();
+});
+
 test("sidebar collapses and supports arrow-key navigation", async ({
   page,
 }) => {
