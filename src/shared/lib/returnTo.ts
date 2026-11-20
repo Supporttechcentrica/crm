@@ -11,7 +11,6 @@ export function sanitizeReturnTo(
   if (
     !candidate ||
     !candidate.startsWith("/") ||
-    candidate.startsWith("//") ||
     candidate.includes("\\") ||
     containsControlCharacter ||
     /%(?:2f|5c|0[0-9a-f]|1[0-9a-f]|7f)/i.test(candidate)
@@ -20,8 +19,13 @@ export function sanitizeReturnTo(
   }
 
   try {
-    const url = new URL(candidate, origin);
-    if (url.origin !== origin || url.username || url.password) {
+    const base = new URL(origin);
+    if (base.username || base.password || base.origin !== origin) {
+      return undefined;
+    }
+
+    const url = new URL(candidate, base);
+    if (url.origin !== base.origin || candidate.startsWith("//")) {
       return undefined;
     }
     return `${url.pathname}${url.search}${url.hash}`;

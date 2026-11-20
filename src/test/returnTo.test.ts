@@ -9,16 +9,35 @@ describe("returnTo sanitization", () => {
   });
 
   it.each([
+    "dashboard",
     "//attacker.test/path",
+    "//crm.test/path",
     "https://attacker.test/path",
     "javascript:alert(1)",
     "/\\attacker.test",
     "/%2f%2fattacker.test",
+    "/%5c%5cattacker.test",
+    "/%00path",
+    "/%1fpath",
+    "/%7fpath",
     "/path%0d%0aheader",
+    "/line\nbreak",
     null,
     "",
   ])("rejects hostile returnTo input %s", (candidate) => {
     expect(sanitizeReturnTo(candidate, "https://crm.test")).toBeUndefined();
+  });
+
+  it.each([
+    "https://user@crm.test",
+    "https://:password@crm.test",
+    "https://crm.test/app",
+  ])("rejects an invalid origin %s", (origin) => {
+    expect(sanitizeReturnTo("/dashboard", origin)).toBeUndefined();
+  });
+
+  it("rejects an invalid URL base", () => {
+    expect(sanitizeReturnTo("/dashboard", "not-a-url")).toBeUndefined();
   });
 
   it("uses a safe fallback when returnTo is hostile or missing", () => {
