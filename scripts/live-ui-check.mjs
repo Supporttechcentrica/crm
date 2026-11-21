@@ -1,9 +1,11 @@
 import { chromium } from "playwright";
+import { loadSmokeEnvironment } from "./load-smoke-env.mjs";
 
-const email = process.env.SMOKE_EMAIL;
-const password = process.env.SMOKE_PASSWORD;
+const environment = loadSmokeEnvironment();
+const email = environment.SMOKE_EMAIL;
+const password = environment.SMOKE_PASSWORD;
 const appUrl = new URL(
-  process.env.SMOKE_APP_BASE_URL ?? "http://127.0.0.1:5173",
+  environment.SMOKE_APP_BASE_URL ?? "http://127.0.0.1:5173",
 );
 
 function assert(condition, message) {

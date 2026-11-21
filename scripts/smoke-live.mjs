@@ -1,4 +1,4 @@
-import { loadEnv } from "vite";
+import { loadSmokeEnvironment } from "./load-smoke-env.mjs";
 import {
   authLoginResponseSchema,
   authMeResponseSchema,
@@ -10,8 +10,7 @@ import {
   gstStatesResponseSchema,
 } from "../src/shared/api/responseSchemas.mjs";
 
-const fileEnvironment = loadEnv("development", process.cwd(), "");
-const environment = { ...fileEnvironment, ...process.env };
+const environment = loadSmokeEnvironment();
 const requiredVariables = [
   "SMOKE_EMAIL",
   "SMOKE_PASSWORD",
