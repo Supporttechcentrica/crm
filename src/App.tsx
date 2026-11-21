@@ -112,10 +112,10 @@ function Normal404Page() {
     document.title = "Page not found | Finance CRM";
   }, []);
   return (
-    <main className="empty-state" role="alert">
+    <section className="empty-state" role="alert">
       <h1 tabIndex={-1}>Page not found</h1>
       <p>This route is not available in the production application.</p>
-    </main>
+    </section>
   );
 }
 
