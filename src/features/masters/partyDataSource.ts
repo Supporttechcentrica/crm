@@ -48,6 +48,7 @@ export interface PartyDataSource {
     companyId: string,
     id: string,
     input: Partial<PartyMutationInput>,
+    method?: "PATCH" | "PUT",
   ): Promise<Party>;
   archive(companyId: string, id: string): Promise<void>;
   restore(companyId: string, id: string): Promise<Party>;
@@ -113,13 +114,14 @@ export class RealPartyDataSource implements PartyDataSource {
     companyId: string,
     id: string,
     input: Partial<PartyMutationInput>,
+    method: "PATCH" | "PUT" = "PATCH",
   ) {
     const response = await apiRequest<unknown>(
       `/api/v1/parties/${encodeURIComponent(id)}`,
       {
         scope: "company",
         companyId,
-        method: "PATCH",
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       },

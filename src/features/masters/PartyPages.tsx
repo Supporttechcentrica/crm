@@ -343,10 +343,13 @@ export function PartyFormPage({ permissions, companyId }: Props) {
   const [gstin, setGstin] = useState("");
   const [stateCode, setStateCode] = useState("");
   const [billing, setBilling] = useState("");
+  const [billingCity, setBillingCity] = useState("");
+  const [billingPostalCode, setBillingPostalCode] = useState("");
   const [shipping, setShipping] = useState("");
   const [sameAsBilling, setSameAsBilling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [similar, setSimilar] = useState<
     Array<{ id: string; display_name: string }>
   >([]);
@@ -378,6 +381,8 @@ export function PartyFormPage({ permissions, companyId }: Props) {
               (address) => address.type === "shipping",
             );
             setBilling(billingAddress?.address_line1 ?? "");
+            setBillingCity(billingAddress?.city ?? "");
+            setBillingPostalCode(billingAddress?.postal_code ?? "");
             setShipping(shippingAddress?.address_line1 ?? "");
             setSameAsBilling(
               Boolean(
@@ -435,6 +440,7 @@ export function PartyFormPage({ permissions, companyId }: Props) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setFieldErrors({});
     try {
       const source = await getPartyDataSource();
       const input = {
@@ -448,8 +454,9 @@ export function PartyFormPage({ permissions, companyId }: Props) {
         billing_address: billing
           ? {
               address_line1: billing,
-              city: "",
+              city: billingCity,
               state_code: stateCode || null,
+              postal_code: billingPostalCode || null,
               country: "IN",
             }
           : null,
@@ -469,6 +476,9 @@ export function PartyFormPage({ permissions, companyId }: Props) {
       navigate(id ? `/masters/parties/${id}` : "/masters/parties");
     } catch (caught) {
       setError(apiFailureMessage(caught));
+      if (caught instanceof ApiError) {
+        setFieldErrors(caught.errors);
+      }
     } finally {
       setBusy(false);
     }
@@ -483,6 +493,20 @@ export function PartyFormPage({ permissions, companyId }: Props) {
       {error ? (
         <div className="error-box" role="alert">
           {error}
+        </div>
+      ) : null}
+      {Object.keys(fieldErrors).length > 0 ? (
+        <div className="error-box" role="alert" tabIndex={-1}>
+          <strong>Review the highlighted fields</strong>
+          <ul>
+            {Object.entries(fieldErrors).map(([field, messages]) =>
+              messages.map((message) => (
+                <li key={`${field}-${message}`}>
+                  {field}: {message}
+                </li>
+              )),
+            )}
+          </ul>
         </div>
       ) : null}
       <form className="panel master-form" onSubmit={submit}>
@@ -587,6 +611,21 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             <input
               value={billing}
               onChange={(event) => setBilling(event.target.value)}
+            />
+          </label>
+          <label>
+            <span>Billing city</span>
+            <input
+              value={billingCity}
+              onChange={(event) => setBillingCity(event.target.value)}
+            />
+          </label>
+          <label>
+            <span>Billing postal code</span>
+            <input
+              className="mono"
+              value={billingPostalCode}
+              onChange={(event) => setBillingPostalCode(event.target.value)}
             />
           </label>
           <label className="checkbox-label">

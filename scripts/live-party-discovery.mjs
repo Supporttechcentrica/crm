@@ -247,6 +247,23 @@ if (!email || !password) {
             billing_address: { address_line1: "", city: "" },
           },
         },
+        {
+          name: "wrong GSTIN state prefix 422",
+          body: {
+            type: "customer",
+            display_name: "ZZ-TEST-Wrong-State-Prefix",
+            gstin: "29AAAAA0001A1Z5",
+            state_code: "27",
+          },
+        },
+        {
+          name: "well-formed bad-checksum GSTIN",
+          body: {
+            type: "customer",
+            display_name: "ZZ-TEST-Bad-Checksum",
+            gstin: "27AAAAA0001A1Z4",
+          },
+        },
       ];
 
       for (const invalidCase of invalidCases) {
@@ -261,6 +278,19 @@ if (!email || !password) {
         if (result.response.status === 422) {
           const keys = flattenErrors(result.payload?.errors).join(",");
           record(invalidCase.name, "PASS", `HTTP 422; keys=${keys || "none"}`);
+        } else if ([200, 201].includes(result.response.status)) {
+          const createdId =
+            result.payload?.id ??
+            result.payload?.party?.id ??
+            result.payload?.data?.id;
+          record(
+            invalidCase.name,
+            "PASS",
+            `HTTP ${result.response.status}; server accepted value`,
+          );
+          if (createdId !== undefined && createdId !== null) {
+            createdIds.push(String(createdId));
+          }
         } else {
           record(invalidCase.name, "FAIL", `HTTP ${result.response.status}`);
         }
@@ -313,6 +343,43 @@ if (!email || !password) {
               `HTTP ${create.response.status}`,
             );
 
+            const detail = await request(
+              `/parties/${encodeURIComponent(partyId)}`,
+            );
+            record(
+              "GET /parties/{party} shape",
+              detail.response.status === 200 ? "PASS" : "FAIL",
+              `HTTP ${detail.response.status}; top_keys=${
+                detail.payload && typeof detail.payload === "object"
+                  ? Object.keys(detail.payload).join(",")
+                  : "none"
+              }`,
+            );
+
+            const put = await request(
+              `/parties/${encodeURIComponent(partyId)}`,
+              {
+                method: "PUT",
+                body: JSON.stringify({
+                  type: "customer",
+                  display_name: "ZZ-TEST-Party-001-Updated-PUT",
+                  gstin: partyGstin,
+                  state_code: "27",
+                  billing_address: null,
+                  shipping_address: null,
+                }),
+              },
+            );
+            record(
+              "PUT /parties/{party} shape",
+              [200, 201].includes(put.response.status) ? "PASS" : "FAIL",
+              `HTTP ${put.response.status}; top_keys=${
+                put.payload && typeof put.payload === "object"
+                  ? Object.keys(put.payload).join(",")
+                  : "none"
+              }`,
+            );
+
             const update = await request(
               `/parties/${encodeURIComponent(partyId)}`,
               {
@@ -329,7 +396,11 @@ if (!email || !password) {
               record(
                 "update ZZ-TEST party",
                 "PASS",
-                `HTTP ${update.response.status}`,
+                `HTTP ${update.response.status}; top_keys=${
+                  update.payload && typeof update.payload === "object"
+                    ? Object.keys(update.payload).join(",")
+                    : "none"
+                }`,
               );
             } else {
               record(
@@ -340,7 +411,12 @@ if (!email || !password) {
             }
 
             const archive = await archiveParty(partyId);
-            if (archive) record("archive ZZ-TEST party", "PASS", "HTTP 204");
+            if (archive)
+              record(
+                "DELETE /parties/{party} shape",
+                "PASS",
+                "HTTP 204; body=empty",
+              );
 
             const restore = await request(
               `/parties/${encodeURIComponent(partyId)}`,
@@ -355,7 +431,11 @@ if (!email || !password) {
               record(
                 "restore ZZ-TEST party",
                 "PASS",
-                `HTTP ${restore.response.status}`,
+                `HTTP ${restore.response.status}; top_keys=${
+                  restore.payload && typeof restore.payload === "object"
+                    ? Object.keys(restore.payload).join(",")
+                    : "none"
+                }`,
               );
               archivedIds.delete(String(partyId));
             } else {

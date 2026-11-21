@@ -157,6 +157,18 @@ function RouteLoading() {
   );
 }
 
+function Normal404Page() {
+  useEffect(() => {
+    document.title = "Page not found | Finance CRM";
+  }, []);
+  return (
+    <main className="empty-state" role="alert">
+      <h1 tabIndex={-1}>Page not found</h1>
+      <p>This route is not available in the production application.</p>
+    </main>
+  );
+}
+
 const storage = new SessionStorageAdapter();
 const permissionSource = import.meta.env.PROD
   ? new ServerPermissionSource()
@@ -955,124 +967,132 @@ function AppContent() {
               </PermissionGate>
             }
           />
-          <Route
-            path="masters/items"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                required="product.view"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {ItemListPage ? (
-                    <ItemListPage permissions={effectivePermissions} />
-                  ) : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/items/new"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                required="product.manage"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {ItemFormPage ? (
-                    <ItemFormPage permissions={effectivePermissions} />
-                  ) : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/items/:id"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                required="product.view"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {ItemDetailPage ? (
-                    <ItemDetailPage permissions={effectivePermissions} />
-                  ) : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/items/:id/edit"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                required="product.manage"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {ItemFormPage ? (
-                    <ItemFormPage permissions={effectivePermissions} />
-                  ) : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/reference-data"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                required="master.view"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {ReferenceDataPage ? (
-                    <ReferenceDataPage permissions={effectivePermissions} />
-                  ) : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/data-exchange"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                anyOf={["data_exchange.view", "data_exchange.manage"]}
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {DataExchangePage ? (
-                    <DataExchangePage permissions={effectivePermissions} />
-                  ) : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="admin/team"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                required="members.view"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {TeamPage ? (
-                    <TeamPage permissions={effectivePermissions} />
-                  ) : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="admin/roles"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                required="members.view"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  {RolesPage ? <RolesPage /> : null}
-                </Suspense>
-              </PermissionGate>
-            }
-          />
+          {devPreviewPages ? (
+            <>
+              <Route
+                path="masters/items"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    required="product.view"
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {ItemListPage ? (
+                        <ItemListPage permissions={effectivePermissions} />
+                      ) : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+              <Route
+                path="masters/items/new"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    required="product.manage"
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {ItemFormPage ? (
+                        <ItemFormPage permissions={effectivePermissions} />
+                      ) : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+              <Route
+                path="masters/items/:id"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    required="product.view"
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {ItemDetailPage ? (
+                        <ItemDetailPage permissions={effectivePermissions} />
+                      ) : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+              <Route
+                path="masters/items/:id/edit"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    required="product.manage"
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {ItemFormPage ? (
+                        <ItemFormPage permissions={effectivePermissions} />
+                      ) : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+              <Route
+                path="masters/reference-data"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    required="master.view"
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {ReferenceDataPage ? (
+                        <ReferenceDataPage permissions={effectivePermissions} />
+                      ) : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+              <Route
+                path="masters/data-exchange"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    anyOf={["data_exchange.view", "data_exchange.manage"]}
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {DataExchangePage ? (
+                        <DataExchangePage permissions={effectivePermissions} />
+                      ) : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+            </>
+          ) : null}
+          {devPreviewPages ? (
+            <>
+              <Route
+                path="admin/team"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    required="members.view"
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {TeamPage ? (
+                        <TeamPage permissions={effectivePermissions} />
+                      ) : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+              <Route
+                path="admin/roles"
+                element={
+                  <PermissionGate
+                    permissions={effectivePermissions}
+                    required="members.view"
+                  >
+                    <Suspense fallback={<RouteLoading />}>
+                      {RolesPage ? <RolesPage /> : null}
+                    </Suspense>
+                  </PermissionGate>
+                }
+              />
+            </>
+          ) : null}
           {AccountingPage ? (
             <Route
               path="accounting"
@@ -1121,7 +1141,7 @@ function AppContent() {
               />
             }
           />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<Normal404Page />} />
         </Route>
       </Routes>
       {sessionSnapshot.state === "idle_warning" ? (

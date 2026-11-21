@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
       coverage: {
         provider: "v8",
         reporter: ["text", "html", "lcov"],
-        include: ["src/**/*.{ts,tsx}"],
+        include: ["src/**/*.{ts,tsx,mjs}"],
         exclude: [
           "src/test/**",
           "src/**/__mocks__/**",
@@ -55,6 +55,18 @@ export default defineConfig(({ mode }) => {
             branches: 90,
           },
           "src/shared/lib/money.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/masters/**": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/admin/**": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/masters/*DataSource.ts": {
             lines: 90,
             branches: 90,
           },

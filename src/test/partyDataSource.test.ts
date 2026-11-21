@@ -1,0 +1,234 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../shared/api/httpClient";
+import { RealPartyDataSource } from "../features/masters/partyDataSource";
+
+const party = {
+  id: "party-1",
+  type: "customer",
+  display_name: "ZZ-TEST Party",
+  is_active: true,
+  addresses: [],
+};
+
+function jsonResponse(status: number, payload: unknown, headers?: HeadersInit) {
+  const extraHeaders =
+    headers instanceof Headers
+      ? Object.fromEntries(headers.entries())
+      : ((headers as Record<string, string>) ?? {});
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json", ...extraHeaders },
+  });
+}
+
+describe("RealPartyDataSource", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  it("builds list queries and company/auth headers", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi.fn<
+      (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+    >(async () =>
+      jsonResponse(200, {
+        data: [party],
+        current_page: 1,
+        last_page: 1,
+        per_page: 25,
+        total: 1,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await new RealPartyDataSource().list(
+      "C-101",
+      {
+        q: "ZZ",
+        type: "customer",
+        is_active: true,
+        per_page: 25,
+        page: 2,
+      },
+      new AbortController().signal,
+    );
+    expect(result.data).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe(
+      "/api/v1/parties?q=ZZ&type=customer&is_active=true&per_page=25&page=2",
+    );
+    expect(init?.method).toBeUndefined();
+    const headers = init?.headers as Headers;
+    expect(headers.get("Authorization")).toBe("Bearer fake-token");
+    expect(headers.get("X-Company-ID")).toBe("C-101");
+  });
+
+  it("unwraps bare and wrapped party detail/create responses", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi
+      .fn<
+        (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+      >()
+      .mockResolvedValueOnce(jsonResponse(200, party))
+      .mockResolvedValueOnce(jsonResponse(201, { data: party }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const source = new RealPartyDataSource();
+    expect((await source.get("C-101", "party-1")).id).toBe("party-1");
+    expect(
+      (
+        await source.create("C-101", {
+          type: "customer",
+          display_name: "ZZ-TEST Party",
+        })
+      ).display_name,
+    ).toBe("ZZ-TEST Party");
+
+    const createInit = fetchMock.mock.calls[1][1];
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/parties");
+    expect(createInit?.method).toBe("POST");
+    expect(createInit?.body).toBe(
+      JSON.stringify({ type: "customer", display_name: "ZZ-TEST Party" }),
+    );
+    expect((createInit?.headers as Headers).get("Content-Type")).toBe(
+      "application/json",
+    );
+  });
+
+  it("supports PATCH and PUT updates and restore", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi.fn<
+      (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+    >(async () => jsonResponse(200, { data: party }));
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new RealPartyDataSource();
+
+    await source.update("C-101", "party-1", { display_name: "Updated" }, "PUT");
+    await source.update(
+      "C-101",
+      "party-1",
+      { display_name: "Updated" },
+      "PATCH",
+    );
+    await source.restore("C-101", "party-1");
+
+    expect(fetchMock.mock.calls.map((call) => call[1]?.method)).toEqual([
+      "PUT",
+      "PATCH",
+      "PATCH",
+    ]);
+  });
+
+  it("archives with DELETE and company/auth headers", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi.fn<
+      (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+    >(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await new RealPartyDataSource().archive("C-101", "party-1");
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/parties/party-1");
+    expect(init?.method).toBe("DELETE");
+    expect((init?.headers as Headers).get("X-Company-ID")).toBe("C-101");
+  });
+
+  it("maps dotted 422 keys, 404, 409, and 429 Retry-After", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(422, {
+          message: "Validation failed.",
+          errors: {
+            billing_address: {
+              city: ["The city field is required."],
+            },
+            gstin: ["The GSTIN format is invalid."],
+          },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(404, { message: "Party not found." }))
+      .mockResolvedValueOnce(jsonResponse(409, { message: "Party conflict." }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          429,
+          { message: "Too many requests." },
+          { "Retry-After": "37" },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new RealPartyDataSource();
+
+    await expect(
+      source.create("C-101", {
+        type: "customer",
+        display_name: "ZZ-TEST",
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      errors: {
+        "billing_address.city": ["The city field is required."],
+        gstin: ["The GSTIN format is invalid."],
+      },
+    });
+    await expect(source.get("C-101", "missing")).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(source.update("C-101", "party-1", {})).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(source.restore("C-101", "party-1")).rejects.toMatchObject({
+      status: 429,
+      retryAfterSeconds: 37,
+    });
+  });
+
+  it("handles malformed, network, and abort responses", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response("<html>", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          }),
+        )
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockImplementationOnce(
+          (_input: string | URL | Request, init?: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("Aborted", "AbortError")),
+              );
+            }),
+        ),
+    );
+    const source = new RealPartyDataSource();
+    await expect(source.get("C-101", "party-1")).rejects.toBeInstanceOf(
+      ApiError,
+    );
+    await expect(source.get("C-101", "party-1")).rejects.toMatchObject({
+      kind: "network",
+    });
+
+    const controller = new AbortController();
+    const pending = source.get("C-101", "party-1", controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ kind: "aborted" });
+  });
+
+  it("rejects malformed party shapes with a contract error", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { id: "party-1" })),
+    );
+    await expect(
+      new RealPartyDataSource().get("C-101", "party-1"),
+    ).rejects.toMatchObject({ kind: "contract", status: 502 });
+  });
+});
