@@ -40,6 +40,8 @@ const permissionValues = [
   "output.manage",
   "data_exchange.view",
   "data_exchange.manage",
+  "members.view",
+  "members.manage",
 ] as const;
 
 const permissionArraySchema = z.array(z.string());
@@ -59,6 +61,7 @@ export class MockPermissionSource implements PermissionSource {
     companyId: string,
     _companies?: CompanyMembership[],
   ): Promise<{ status: "ready"; permissions: Permission[] }> {
+    void companyId;
     void _companies;
     return {
       status: "ready" as const,
@@ -70,6 +73,14 @@ export class MockPermissionSource implements PermissionSource {
         "payment.view",
         "accounting.view",
         "audit.view",
+        "party.view",
+        "party.manage",
+        "product.view",
+        "product.manage",
+        "master.view",
+        "master.manage",
+        "data_exchange.view",
+        "data_exchange.manage",
         ...(companyId === "C-101" ? ["members.view", "members.manage"] : []),
       ] as Permission[],
     };

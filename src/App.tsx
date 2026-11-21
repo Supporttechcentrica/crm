@@ -38,7 +38,83 @@ import {
 } from "./shared/permissions";
 import { ApiError } from "./shared/api/httpClient";
 import { resolveReturnTo } from "./shared/lib/returnTo";
+import { ThemeControl } from "./shared/ThemeControl";
 import { PasswordChangePage } from "./features/auth/PasswordChangePage";
+const PartyListPage = lazy(() =>
+  import("./features/masters/PartyPages").then((module) => ({
+    default: module.PartyListPage,
+  })),
+);
+const PartyFormPage = lazy(() =>
+  import("./features/masters/PartyPages").then((module) => ({
+    default: module.PartyFormPage,
+  })),
+);
+const PartyDetailPage = lazy(() =>
+  import("./features/masters/PartyPages").then((module) => ({
+    default: module.PartyDetailPage,
+  })),
+);
+const devPreviewPages = import.meta.env.DEV;
+const ItemListPage = devPreviewPages
+  ? lazy(() =>
+      import("./features/masters/ExtendedMastersPages").then((module) => ({
+        default: module.ItemListPage,
+      })),
+    )
+  : null;
+const ItemFormPage = devPreviewPages
+  ? lazy(() =>
+      import("./features/masters/ExtendedMastersPages").then((module) => ({
+        default: module.ItemFormPage,
+      })),
+    )
+  : null;
+const ItemDetailPage = devPreviewPages
+  ? lazy(() =>
+      import("./features/masters/ExtendedMastersPages").then((module) => ({
+        default: module.ItemDetailPage,
+      })),
+    )
+  : null;
+const ReferenceDataPage = devPreviewPages
+  ? lazy(() =>
+      import("./features/masters/ExtendedMastersPages").then((module) => ({
+        default: module.ReferenceDataPage,
+      })),
+    )
+  : null;
+const DataExchangePage = devPreviewPages
+  ? lazy(() =>
+      import("./features/masters/DataExchangePages").then((module) => ({
+        default: module.DataExchangePage,
+      })),
+    )
+  : null;
+const TeamPage = devPreviewPages
+  ? lazy(() =>
+      import("./features/admin/TeamPages").then((module) => ({
+        default: module.TeamPage,
+      })),
+    )
+  : null;
+const RolesPage = devPreviewPages
+  ? lazy(() =>
+      import("./features/admin/TeamPages").then((module) => ({
+        default: module.RolesPage,
+      })),
+    )
+  : null;
+const accountingPreviewEnabled =
+  import.meta.env.DEV &&
+  import.meta.env.VITE_ENABLE_ACCOUNTING_PREVIEW === "true";
+const AccountingPage = accountingPreviewEnabled
+  ? lazy(() =>
+      import("./features/accounting/AccountingPages").then((module) => ({
+        default: module.AccountingPage,
+      })),
+    )
+  : null;
 
 const InvoiceListPage = lazy(() =>
   import("./features/prototypes/InvoicePages").then((module) => ({
@@ -156,6 +232,9 @@ function LoginScreen({
 
   return (
     <main className="login-page">
+      <div className="login-theme-control">
+        <ThemeControl compact />
+      </div>
       <section className="login-panel" aria-labelledby="signin-title">
         <div className="brand-block">
           <div className="brand-mark">F</div>
@@ -313,6 +392,7 @@ function ProtectedShell({
       expiresAt={expiresAt}
       onLogout={onLogout}
       onChangePassword={onChangePassword}
+      permissions={permissions}
       companySwitcher={
         <CompanySwitcher
           options={companyOptions}
@@ -808,6 +888,203 @@ function AppContent() {
                 <Suspense fallback={<RouteLoading />}>
                   <DesignPage />
                 </Suspense>
+              }
+            />
+          ) : null}
+          <Route
+            path="masters/parties"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="party.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <PartyListPage
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/parties/new"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="party.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <PartyFormPage
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/parties/:id"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="party.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <PartyDetailPage
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/parties/:id/edit"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="party.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <PartyFormPage
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/items"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="product.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {ItemListPage ? (
+                    <ItemListPage permissions={effectivePermissions} />
+                  ) : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/items/new"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="product.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {ItemFormPage ? (
+                    <ItemFormPage permissions={effectivePermissions} />
+                  ) : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/items/:id"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="product.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {ItemDetailPage ? (
+                    <ItemDetailPage permissions={effectivePermissions} />
+                  ) : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/items/:id/edit"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="product.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {ItemFormPage ? (
+                    <ItemFormPage permissions={effectivePermissions} />
+                  ) : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/reference-data"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="master.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {ReferenceDataPage ? (
+                    <ReferenceDataPage permissions={effectivePermissions} />
+                  ) : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/data-exchange"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                anyOf={["data_exchange.view", "data_exchange.manage"]}
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {DataExchangePage ? (
+                    <DataExchangePage permissions={effectivePermissions} />
+                  ) : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="admin/team"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="members.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {TeamPage ? (
+                    <TeamPage permissions={effectivePermissions} />
+                  ) : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="admin/roles"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="members.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  {RolesPage ? <RolesPage /> : null}
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          {AccountingPage ? (
+            <Route
+              path="accounting"
+              element={
+                <PermissionGate
+                  permissions={effectivePermissions}
+                  required="accounting.view"
+                >
+                  <Suspense fallback={<RouteLoading />}>
+                    <AccountingPage permissions={effectivePermissions} />
+                  </Suspense>
+                </PermissionGate>
               }
             />
           ) : null}

@@ -12,6 +12,8 @@ import {
   DashboardPreviewContext,
   type DashboardState,
 } from "./DashboardPreviewContext";
+import { can, type Permission } from "../../shared/permissions";
+import { ThemeControl } from "../../shared/ThemeControl";
 
 export { DashboardPage } from "./DashboardPage";
 
@@ -24,6 +26,7 @@ type AppShellProps = {
   onChangePassword?: () => void;
   companySwitcher?: ReactNode;
   prototypeStateControl?: ReactNode;
+  permissions?: Permission[];
   children?: ReactNode;
 };
 
@@ -32,6 +35,7 @@ type NavItem = {
   to: string;
   icon: string;
   prototype?: boolean;
+  permission?: Permission;
 };
 
 const navGroups: Array<{ label: string; items: NavItem[] }> = [
@@ -59,6 +63,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "↔",
         prototype: true,
       },
+      {
+        label: "Accounting",
+        to: "/accounting",
+        icon: "₪",
+        permission: "accounting.view",
+      },
     ],
   },
   {
@@ -78,6 +88,52 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       },
     ],
   },
+  {
+    label: "Masters",
+    items: [
+      {
+        label: "Customers and vendors",
+        to: "/masters/parties",
+        icon: "◉",
+        permission: "party.view",
+      },
+      {
+        label: "Items",
+        to: "/masters/items",
+        icon: "▣",
+        permission: "product.view",
+      },
+      {
+        label: "Reference data",
+        to: "/masters/reference-data",
+        icon: "≡",
+        permission: "master.view",
+      },
+      {
+        label: "Data exchange",
+        to: "/masters/data-exchange",
+        icon: "⇄",
+        permission: "data_exchange.view",
+      },
+    ],
+  },
+  {
+    label: "Admin",
+    items: [
+      {
+        label: "Team",
+        to: "/admin/team",
+        icon: "♟",
+        permission: "members.view",
+      },
+      {
+        label: "Roles",
+        to: "/admin/roles",
+        icon: "◎",
+        permission: "members.view",
+      },
+    ],
+  },
 ];
 
 const pageDetails: Record<
@@ -89,6 +145,47 @@ const pageDetails: Record<
     description:
       "A sample overview of finance activity and items needing attention.",
     group: "Overview",
+  },
+  "/accounting": {
+    title: "Accounting",
+    description:
+      "Manage chart of accounts, journals, trial balance, and period locks.",
+    group: "Money",
+  },
+  "/masters/parties": {
+    title: "Customers and vendors",
+    description: "Search and manage customer and vendor master records.",
+    group: "Masters",
+  },
+  "/masters/parties/new": {
+    title: "New party",
+    description: "Create a customer, vendor, or customer and vendor record.",
+    group: "Masters",
+  },
+  "/masters/items": {
+    title: "Items",
+    description: "Manage products, services, and item variants.",
+    group: "Masters",
+  },
+  "/masters/reference-data": {
+    title: "Reference data",
+    description: "Maintain units, HSN/SAC codes, and tax rates.",
+    group: "Masters",
+  },
+  "/masters/data-exchange": {
+    title: "Data exchange",
+    description: "Import and export master records.",
+    group: "Masters",
+  },
+  "/admin/team": {
+    title: "Team",
+    description: "Manage company membership and roles.",
+    group: "Admin",
+  },
+  "/admin/roles": {
+    title: "Roles",
+    description: "Review role permissions.",
+    group: "Admin",
   },
   "/prototypes/invoices": {
     title: "Invoices",
@@ -185,6 +282,7 @@ export function AppShell({
   onChangePassword,
   companySwitcher,
   prototypeStateControl,
+  permissions = [],
   children,
 }: AppShellProps) {
   const location = useLocation();
@@ -271,43 +369,57 @@ export function AppShell({
         </button>
 
         <nav aria-label="Primary navigation" className="nav">
-          {navGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              {!collapsed ? (
-                <span className="nav-group-label">{group.label}</span>
-              ) : null}
-              {group.items.map((item) => {
-                const index = navIndex++;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    aria-label={collapsed ? item.label : undefined}
-                    title={collapsed ? item.label : undefined}
-                    className={({ isActive }) =>
-                      isActive ? "nav-link active" : "nav-link"
-                    }
-                    ref={(element) => {
-                      navLinkRefs.current[index] = element;
-                    }}
-                    onKeyDown={(event) => onNavKeyDown(event, index)}
-                  >
-                    <span className="nav-icon" aria-hidden="true">
-                      {item.icon}
-                    </span>
-                    {!collapsed ? (
-                      <span className="nav-link-label">{item.label}</span>
-                    ) : null}
-                    {!collapsed && item.prototype ? (
-                      <span className="prototype-badge" aria-hidden="true">
-                        Prototype
+          {navGroups
+            .map((group) => ({
+              ...group,
+              items: group.items.filter(
+                (item) =>
+                  (!item.permission || can(item.permission, permissions)) &&
+                  (import.meta.env.DEV ||
+                    (!item.to.startsWith("/masters/items") &&
+                      !item.to.startsWith("/masters/reference-data") &&
+                      !item.to.startsWith("/masters/data-exchange") &&
+                      !item.to.startsWith("/admin/"))),
+              ),
+            }))
+            .filter((group) => group.items.length > 0)
+            .map((group) => (
+              <div className="nav-group" key={group.label}>
+                {!collapsed ? (
+                  <span className="nav-group-label">{group.label}</span>
+                ) : null}
+                {group.items.map((item) => {
+                  const index = navIndex++;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      aria-label={collapsed ? item.label : undefined}
+                      title={collapsed ? item.label : undefined}
+                      className={({ isActive }) =>
+                        isActive ? "nav-link active" : "nav-link"
+                      }
+                      ref={(element) => {
+                        navLinkRefs.current[index] = element;
+                      }}
+                      onKeyDown={(event) => onNavKeyDown(event, index)}
+                    >
+                      <span className="nav-icon" aria-hidden="true">
+                        {item.icon}
                       </span>
-                    ) : null}
-                  </NavLink>
-                );
-              })}
-            </div>
-          ))}
+                      {!collapsed ? (
+                        <span className="nav-link-label">{item.label}</span>
+                      ) : null}
+                      {!collapsed && item.prototype ? (
+                        <span className="prototype-badge" aria-hidden="true">
+                          Prototype
+                        </span>
+                      ) : null}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            ))}
         </nav>
 
         {!collapsed ? (
@@ -327,6 +439,7 @@ export function AppShell({
           </nav>
           <div className="topbar-actions">
             {companySwitcher}
+            <ThemeControl />
             <details className="user-menu">
               <summary>
                 <span className="avatar" aria-hidden="true">
@@ -369,6 +482,16 @@ export function AppShell({
             </details>
           </div>
         </header>
+
+        {!import.meta.env.PROD &&
+        import.meta.env.VITE_USE_MOCK_API === "true" ? (
+          <div className="prototype-banner" role="status">
+            <div className="prototype-banner-copy">
+              <span aria-hidden="true">ⓘ</span>
+              <span>Mock data. Nothing is saved.</span>
+            </div>
+          </div>
+        ) : null}
 
         {prototypePage ? (
           <div className="prototype-banner" role="note">
