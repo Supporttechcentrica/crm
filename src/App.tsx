@@ -113,7 +113,7 @@ function Normal404Page() {
   }, []);
   return (
     <section className="empty-state" role="alert">
-      <h1 tabIndex={-1}>Page not found</h1>
+      <h2 tabIndex={-1}>Page not found</h2>
       <p>This route is not available in the production application.</p>
     </section>
   );
