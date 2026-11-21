@@ -4,12 +4,31 @@ const css = await readFile(
   new URL("../src/index.css", import.meta.url),
   "utf8",
 );
-const lightBlock = css.match(/:root\s*\{([^}]+)\}/)?.[1];
-const darkBlock = css.match(
-  /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]+)\}/,
-)?.[1];
+function extractBlock(source, selector) {
+  const startMatch = source.match(selector);
+  if (!startMatch || startMatch.index === undefined) return undefined;
+  const opening = source.indexOf("{", startMatch.index);
+  let depth = 0;
+  for (let index = opening; index < source.length; index += 1) {
+    if (source[index] === "{") depth += 1;
+    if (source[index] === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(opening + 1, index);
+    }
+  }
+  return undefined;
+}
 
-if (!lightBlock || !darkBlock) {
+const lightBlock = extractBlock(css, /:root\s*\{/);
+const explicitDarkBlock = extractBlock(css, /:root\[data-theme="dark"\]\s*\{/);
+const mediaIndex = css.indexOf("@media (prefers-color-scheme: dark)");
+const mediaStart = mediaIndex >= 0 ? css.slice(mediaIndex) : "";
+const darkBlock = extractBlock(
+  mediaStart,
+  /:root:not\(\[data-theme="light"\]\):not\(\[data-theme="dark"\]\)\s*\{/,
+);
+
+if (!lightBlock || !darkBlock || !explicitDarkBlock) {
   throw new Error("Could not find both light and dark theme token blocks.");
 }
 
@@ -20,6 +39,16 @@ function tokensFrom(block) {
       value,
     ]),
   );
+}
+
+const explicitDarkTokens = tokensFrom(explicitDarkBlock);
+const systemDarkTokens = tokensFrom(darkBlock);
+for (const [name, value] of explicitDarkTokens) {
+  if (systemDarkTokens.get(name) !== value) {
+    throw new Error(
+      `Dark theme token parity failed: ${name} differs between explicit Dark and System.`,
+    );
+  }
 }
 
 function channels(hex) {

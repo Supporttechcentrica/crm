@@ -450,7 +450,9 @@ export function InvoiceListPage() {
                     </td>
                     <td>
                       <details className="invoice-row-menu">
-                        <summary aria-label={`Actions for ${invoice.number}`}>
+                        <summary
+                          aria-label={`More — actions for ${invoice.number}`}
+                        >
                           More
                         </summary>
                         <div

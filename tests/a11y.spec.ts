@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function checkAccessibility(page: Page, route: string, theme: string) {
   await expect(page.locator("main h1")).toBeVisible();
+  await page.waitForTimeout(150);
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations, `${route} in ${theme} theme`).toEqual([]);
 }
@@ -62,6 +63,17 @@ test("login and every application route are accessible in light and dark themes"
 
   const routes = [
     "/dashboard",
+    "/accounting",
+    "/masters/parties",
+    "/masters/parties/new",
+    "/masters/parties/fake-party-1",
+    "/masters/items",
+    "/masters/items/new",
+    "/masters/items/fake-item-1",
+    "/masters/reference-data",
+    "/masters/data-exchange",
+    "/admin/team",
+    "/admin/roles",
     "/prototypes/invoices",
     "/prototypes/invoices/new",
     "/prototypes/receipts",
@@ -75,6 +87,13 @@ test("login and every application route are accessible in light and dark themes"
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await page.goto("/");
+    await page.getByRole("button", { name: /^Theme:/ }).click();
+    await page
+      .getByRole("menuitemradio", {
+        name: theme === "dark" ? "Dark" : "Light",
+      })
+      .click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await checkAccessibility(page, "/login", theme);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(

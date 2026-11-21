@@ -70,7 +70,7 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgb(18 24 33 / 56%);
+  background: color-mix(in srgb, var(--color-canvas) 56%, transparent);
 }
 
 .system-idle-dialog {

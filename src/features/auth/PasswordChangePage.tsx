@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../shared/api/httpClient";
+import { ThemeControl } from "../../shared/ThemeControl";
 
 export interface PasswordChangePageProps {
   restricted: boolean;
@@ -101,6 +102,9 @@ export function PasswordChangePage({
 
   return (
     <main className="login-page">
+      <div className="login-theme-control">
+        <ThemeControl compact />
+      </div>
       <section className="login-panel" aria-labelledby="change-password-title">
         <h1 id="change-password-title" ref={headingRef} tabIndex={-1}>
           Change password

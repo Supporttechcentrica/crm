@@ -81,6 +81,26 @@ async function signOut(page: Page) {
   await page.getByRole("button", { name: "Sign out" }).click();
 }
 
+test("theme control persists, follows System, and works on login", async ({
+  page,
+}) => {
+  await mockLogin(page);
+  await page.goto("/login");
+
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+  await page.getByRole("menuitemradio", { name: "System" }).click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
 test("login, company switch, prototypes, idle timeout, and session end", async ({
   page,
 }) => {

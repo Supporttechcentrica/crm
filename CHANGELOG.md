@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added persistent Light, Dark, and System themes with a keyboard-accessible
+  top-bar and login-page control, no-flash head initialization, token parity,
+  contrast, and reduced-motion support.
+
 - Added Zod-validated `/auth/me`, unauthorized session expiry, and best-effort
   backend logout with unconditional local cleanup.
 - Enabled same-origin production API paths and added Nginx deployment guidance.
