@@ -16,6 +16,7 @@ test("login and every application route are accessible in light and dark themes"
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
+        status: "authenticated",
         access_token: "a11y-token",
         user: {
           id: 1,

@@ -23,6 +23,7 @@ describe("real auth adapter", () => {
         });
         return new Response(
           JSON.stringify({
+            status: "authenticated",
             access_token: "access-token",
             expires_at: "2026-11-17T10:00:00Z",
             last_login_at: "2026-11-16T10:00:00Z",
@@ -69,6 +70,7 @@ describe("real auth adapter", () => {
         async () =>
           new Response(
             JSON.stringify({
+              status: "authenticated",
               access_token: "access-token",
               user: { id: 21, name: "Example User", email: "user@example.com" },
               companies: [],
@@ -131,6 +133,27 @@ describe("real auth adapter", () => {
     ).rejects.toMatchObject({ name: "ZodError" });
   });
 
+  it("rejects a login payload whose status is not authenticated", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: "locked",
+              access_token: "access-token",
+              user: { id: 21, name: "Example User", email: "user@example.com" },
+              companies: [],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      ),
+    );
+    await expect(
+      new RealAuthAdapter().login("user@example.com", "pass"),
+    ).rejects.toMatchObject({ name: "ZodError" });
+  });
+
   it.each([{ expires_at: 1_700_000_000 }, { last_login_at: 1_700_000_000 }])(
     "rejects malformed session metadata",
     async (metadata) => {
@@ -140,6 +163,7 @@ describe("real auth adapter", () => {
           async () =>
             new Response(
               JSON.stringify({
+                status: "authenticated",
                 access_token: "access-token",
                 user: {
                   id: 21,
@@ -274,5 +298,26 @@ describe("real auth adapter", () => {
     const pendingRequest = apiRequest<unknown>("https://api.test/pending");
     await new RealAuthAdapter().logout();
     await expect(pendingRequest).rejects.toMatchObject({ kind: "aborted" });
+  });
+
+  it("sends the password-change contract", async () => {
+    sessionStorage.setItem("finance-crm:token", "session-token");
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        current_password: "Old!Pass1",
+        password: "Strong!Pass1",
+        password_confirmation: "Strong!Pass1",
+      });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      new RealAuthAdapter().changePassword(
+        "Old!Pass1",
+        "Strong!Pass1",
+        "Strong!Pass1",
+      ),
+    ).resolves.toBeUndefined();
   });
 });

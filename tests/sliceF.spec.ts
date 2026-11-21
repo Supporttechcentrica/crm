@@ -6,6 +6,7 @@ async function mockAuthentication(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
+        status: "authenticated",
         access_token: "slice-f-e2e-token",
         user: {
           id: "sample-user",

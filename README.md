@@ -70,6 +70,25 @@ environment. A non-local resolved API URL must match the configured
 Use only a non-production test account. The defaults and sample values in this
 guide are not deployable credentials or service endpoints.
 
+## OpenAPI contract check
+
+`npm run contract:check` is offline-capable and opt-in. Supply a local OpenAPI
+JSON document or a URL:
+
+```powershell
+$env:OPENAPI_FILE = "C:\\path\\to\\resources\\openapi.json"
+npm run contract:check
+```
+
+```powershell
+$env:OPENAPI_URL = "https://approved-test-host/api/v1/openapi.json"
+npm run contract:check
+```
+
+With neither variable set, the command prints `skipped: no spec provided` and
+exits successfully. The backend repository keeps the canonical local spec at
+`resources/openapi.json`. This check never runs as part of `npm run verify`.
+
 ## Live browser session check
 
 The opt-in Playwright check exercises the real backend through the local Vite

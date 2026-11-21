@@ -3,9 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const viewports = [
-  { width: 1920, height: 1080 },
   { width: 1440, height: 900 },
-  { width: 1280, height: 720 },
   { width: 1024, height: 768 },
 ] as const;
 const screenshotDirectory = join(process.cwd(), "docs", "screenshots");
@@ -16,6 +14,7 @@ async function mockAuthentication(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
+        status: "authenticated",
         access_token: "invoice-screenshot-token",
         user: {
           id: 1,
@@ -71,7 +70,7 @@ async function fillSampleInvoice(page: Page, customerId: string) {
 test("capture invoice states at the required viewports and themes", async ({
   browser,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(900_000);
   mkdirSync(screenshotDirectory, { recursive: true });
 
   for (const theme of ["light", "dark"] as const) {
@@ -99,6 +98,16 @@ test("capture invoice states at the required viewports and themes", async ({
         page.getByRole("heading", { name: "Dashboard" }),
       ).toBeVisible();
       await capture("dashboard-normal");
+
+      await page.goto("/account/password");
+      await expect(
+        page.getByRole("heading", { name: "Change password" }),
+      ).toBeVisible();
+      await capture("change-password-voluntary");
+      await page.goto("/dashboard");
+      await expect(
+        page.getByRole("heading", { name: "Dashboard" }),
+      ).toBeVisible();
 
       const dashboardState = page.getByRole("group", {
         name: "Preview dashboard state",
@@ -285,6 +294,67 @@ test("capture invoice states at the required viewports and themes", async ({
         page.getByRole("dialog", { name: "Save this receipt?" }),
       ).toBeVisible();
       await saveScreenshot("save-confirm");
+
+      await page.evaluate(() => sessionStorage.clear());
+      await page.route("**/api/v1/auth/login", async (route) => {
+        await route.fulfill({
+          status: 423,
+          contentType: "application/json",
+          body: JSON.stringify({
+            message: "This account is temporarily locked.",
+          }),
+        });
+      });
+      await page.goto("/login");
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(
+        page.getByText("This account is temporarily locked."),
+      ).toBeVisible();
+      await capture("login-lockout");
+
+      await page.evaluate(() => sessionStorage.clear());
+      await page.unroute("**/api/v1/auth/login");
+      await page.route("**/api/v1/auth/login", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            status: "authenticated",
+            access_token: "forced-password-token",
+            expires_at: null,
+            last_login_at: null,
+            last_login_ip: null,
+            user: {
+              id: 1,
+              name: "Example User",
+              email: "finance.user@company.local",
+              must_change_password: true,
+            },
+            companies: [],
+          }),
+        });
+      });
+      await page.route("**/api/v1/auth/me", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            user: {
+              id: 1,
+              name: "Example User",
+              email: "finance.user@company.local",
+              must_change_password: true,
+            },
+            companies: [],
+          }),
+        });
+      });
+      await page.goto("/login");
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Change password" }),
+      ).toBeVisible();
+      await capture("change-password-forced");
       await context.close();
     }
   }

@@ -299,4 +299,23 @@ describe("application flows", () => {
     fireEvent(window, new PopStateEvent("popstate"));
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard"));
   });
+
+  it("restricts every route until a forced password change succeeds", async () => {
+    authMocks.login.mockResolvedValue({
+      ...authenticated,
+      user: { ...authenticated.user, must_change_password: true },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByRole("heading", { name: "Change password" }),
+    ).toBeVisible();
+    expect(window.location.pathname).toBe("/change-password");
+
+    window.history.pushState({}, "", "/invoices");
+    fireEvent(window, new PopStateEvent("popstate"));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/change-password"),
+    );
+  });
 });

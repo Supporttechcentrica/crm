@@ -311,7 +311,7 @@ describe("application system flows", () => {
     expect(screen.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(29 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(25 * 60 * 1000);
     });
     expect(
       screen.getByText("Your session will end soon due to inactivity."),
