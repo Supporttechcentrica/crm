@@ -70,6 +70,14 @@ export default defineConfig(({ mode }) => {
             lines: 90,
             branches: 90,
           },
+          "src/features/masters/PartyPages.tsx": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/masters/partyMockDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
         },
       },
     },

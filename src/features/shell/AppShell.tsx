@@ -102,51 +102,8 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "◉",
         permission: "party.view",
       },
-      ...(import.meta.env.DEV
-        ? [
-            {
-              label: "Items",
-              to: "/masters/items",
-              icon: "▣",
-              permission: "product.view" as Permission,
-            },
-            {
-              label: "Reference data",
-              to: "/masters/reference-data",
-              icon: "≡",
-              permission: "master.view" as Permission,
-            },
-            {
-              label: "Data exchange",
-              to: "/masters/data-exchange",
-              icon: "⇄",
-              permission: "data_exchange.view" as Permission,
-            },
-          ]
-        : []),
     ],
   },
-  ...(import.meta.env.DEV
-    ? [
-        {
-          label: "Admin",
-          items: [
-            {
-              label: "Team",
-              to: "/admin/team",
-              icon: "♟",
-              permission: "members.view" as Permission,
-            },
-            {
-              label: "Roles",
-              to: "/admin/roles",
-              icon: "◎",
-              permission: "members.view" as Permission,
-            },
-          ],
-        },
-      ]
-    : []),
 ];
 
 const pageDetails: Record<

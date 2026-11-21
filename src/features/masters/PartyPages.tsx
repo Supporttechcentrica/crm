@@ -1,24 +1,27 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Link,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { ApiError } from "../../shared/api/httpClient";
 import { can, type Permission } from "../../shared/permissions";
-import type { PartyType } from "./types";
 import {
   getPartyDataSource,
   getStates,
-  type PartyListResult,
   type StateOption,
 } from "./partyDataSource";
-import { ApiError } from "../../shared/api/httpClient";
+import type { Party, PartyType } from "./types";
 import "./masters.css";
 
 type Props = { permissions: Permission[]; companyId: string };
 
-function partyTypeLabel(type: PartyType) {
+function statusLabel(active: boolean) {
+  return active ? "Active" : "Archived";
+}
+
+function typeLabel(type: PartyType) {
   return type === "both"
     ? "Customer and vendor"
     : type === "customer"
@@ -26,18 +29,11 @@ function partyTypeLabel(type: PartyType) {
       : "Vendor";
 }
 
-function StatusChip({ active }: { active: boolean }) {
-  return (
-    <span className={`master-status ${active ? "is-active" : "is-archived"}`}>
-      {active ? "Active" : "Archived"}
-    </span>
-  );
-}
-
-function apiFailureMessage(error: unknown): string {
+function partyError(error: unknown) {
   if (error instanceof ApiError) {
-    const requestId = error.requestId ? ` Request ID: ${error.requestId}` : "";
-    return `${error.message}${requestId}`;
+    return error.requestId
+      ? `${error.message} Request ID: ${error.requestId}`
+      : error.message;
   }
   return error instanceof Error
     ? error.message
@@ -55,18 +51,14 @@ export function PartyListPage({ permissions, companyId }: Props) {
   );
   const type = searchParams.get("type") ?? "all";
   const status = searchParams.get("status") ?? "all";
-  const manage = can("party.manage", permissions);
   const [states, setStates] = useState<StateOption[]>([]);
-  const [result, setResult] = useState<PartyListResult>({
-    data: [],
-    current_page: 1,
-    last_page: 1,
-    per_page: perPage,
-    total: 0,
-  });
+  const [rows, setRows] = useState<Party[]>([]);
+  const [total, setTotal] = useState(0);
+  const [lastPage, setLastPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<ApiError | null>(null);
-  const [reloadCount, setReloadCount] = useState(0);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const manage = can("party.manage", permissions);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(search), 300);
@@ -75,7 +67,7 @@ export function PartyListPage({ permissions, companyId }: Props) {
 
   useEffect(() => {
     let active = true;
-    void getStates("public")
+    void getStates()
       .then((values) => {
         if (active) setStates(values);
       })
@@ -87,12 +79,6 @@ export function PartyListPage({ permissions, companyId }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
-    queueMicrotask(() => {
-      if (!controller.signal.aborted) {
-        setLoading(true);
-        setLoadError(null);
-      }
-    });
     void getPartyDataSource()
       .then((source) =>
         source.list(
@@ -110,28 +96,21 @@ export function PartyListPage({ permissions, companyId }: Props) {
           controller.signal,
         ),
       )
-      .then((value) => {
-        if (!controller.signal.aborted) setResult(value);
-      })
-      .catch((error: unknown) => {
+      .then((result) => {
         if (!controller.signal.aborted) {
-          setLoadError(
-            error instanceof Error
-              ? (error as ApiError)
-              : ({ message: "Unable to load parties." } as ApiError),
-          );
+          setRows(result.data);
+          setTotal(result.total);
+          setLastPage(result.last_page);
         }
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted) setError(partyError(caught));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [companyId, debounced, perPage, page, reloadCount, status, type]);
-
-  const filtered = result.data;
-  const lastPage = result.last_page;
-  const safePage = Math.min(page, lastPage);
-  const rows = filtered;
+  }, [companyId, debounced, page, perPage, reload, status, type]);
 
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -157,7 +136,6 @@ export function PartyListPage({ permissions, companyId }: Props) {
           </button>
         ) : null}
       </header>
-
       <div className="filter-bar" aria-label="Party filters">
         <label className="search-field">
           <span>Search by display name</span>
@@ -205,10 +183,9 @@ export function PartyListPage({ permissions, companyId }: Props) {
           <select
             value={perPage}
             onChange={(event) => {
-              const next = Number(event.target.value);
-              setPerPage(next);
+              setPerPage(Number(event.target.value));
               setPage(1);
-              setFilter("per_page", String(next));
+              setFilter("per_page", event.target.value);
             }}
           >
             {[25, 50, 100].map((count) => (
@@ -219,36 +196,40 @@ export function PartyListPage({ permissions, companyId }: Props) {
           </select>
         </label>
       </div>
-
       {search.length === 1 ? (
         <p className="field-hint" role="status">
           Enter at least 2 characters to search.
         </p>
       ) : null}
-
       <div className="panel masters-table-panel">
         {loading ? (
-          <div className="empty-state" role="status" aria-busy="true">
+          <div className="empty-state" role="status">
             Loading parties…
           </div>
-        ) : loadError ? (
+        ) : null}
+        {!loading && error ? (
           <div className="empty-state" role="alert">
             <h2>Parties could not be loaded</h2>
-            <p>{apiFailureMessage(loadError)}</p>
+            <p>{error}</p>
             <button
               type="button"
               className="secondary-button"
-              onClick={() => setReloadCount((count) => count + 1)}
+              onClick={() => {
+                setLoading(true);
+                setReload((value) => value + 1);
+              }}
             >
               Retry
             </button>
           </div>
-        ) : rows.length === 0 ? (
+        ) : null}
+        {!loading && !error && rows.length === 0 ? (
           <div className="empty-state">
             <h2>No parties found</h2>
             <p>Adjust the filters or add a new party.</p>
           </div>
-        ) : (
+        ) : null}
+        {!loading && !error && rows.length > 0 ? (
           <div className="table-scroll">
             <table className="masters-table">
               <thead>
@@ -273,7 +254,7 @@ export function PartyListPage({ permissions, companyId }: Props) {
                         {party.display_name}
                       </Link>
                     </td>
-                    <td>{partyTypeLabel(party.type)}</td>
+                    <td>{typeLabel(party.type)}</td>
                     <td className="mono">{party.gstin ?? "—"}</td>
                     <td>
                       {states.find((state) => state.code === party.state_code)
@@ -282,7 +263,11 @@ export function PartyListPage({ permissions, companyId }: Props) {
                     <td>{party.email ?? "—"}</td>
                     <td className="mono">{party.phone ?? "—"}</td>
                     <td>
-                      <StatusChip active={party.is_active} />
+                      <span
+                        className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
+                      >
+                        {statusLabel(party.is_active)}
+                      </span>
                     </td>
                     <td>
                       <Link
@@ -297,34 +282,34 @@ export function PartyListPage({ permissions, companyId }: Props) {
               </tbody>
             </table>
           </div>
-        )}
-        <nav className="pagination" aria-label="Party pagination">
-          <p>
-            Showing {result.total === 0 ? 0 : (safePage - 1) * perPage + 1}-
-            {Math.min(safePage * perPage, result.total)} of {result.total}
-          </p>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={safePage === 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-          >
-            Previous
-          </button>
-          <span>
-            Page {safePage} of {lastPage}
-          </span>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={safePage === lastPage}
-            onClick={() =>
-              setPage((current) => Math.min(lastPage, current + 1))
-            }
-          >
-            Next
-          </button>
-        </nav>
+        ) : null}
+        {!loading && !error ? (
+          <nav className="pagination" aria-label="Party pagination">
+            <p>
+              Showing {total === 0 ? 0 : (page - 1) * perPage + 1}-
+              {Math.min(page * perPage, total)} of {total}
+            </p>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={page === 1}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+            >
+              Previous
+            </button>
+            <span>
+              Page {page} of {lastPage}
+            </span>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={page === lastPage}
+              onClick={() => setPage((value) => Math.min(lastPage, value + 1))}
+            >
+              Next
+            </button>
+          </nav>
+        ) : null}
       </div>
     </section>
   );
@@ -344,58 +329,43 @@ export function PartyFormPage({ permissions, companyId }: Props) {
   const [stateCode, setStateCode] = useState("");
   const [billing, setBilling] = useState("");
   const [billingCity, setBillingCity] = useState("");
-  const [billingPostalCode, setBillingPostalCode] = useState("");
+  const [postalCode, setPostalCode] = useState("");
   const [shipping, setShipping] = useState("");
   const [sameAsBilling, setSameAsBilling] = useState(false);
+  const [similar, setSimilar] = useState<Party[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
-  const [similar, setSimilar] = useState<
-    Array<{ id: string; display_name: string }>
-  >([]);
 
   useEffect(() => {
     let active = true;
-    void getStates("public")
+    void getStates()
       .then((values) => {
         if (active) setStates(values);
       })
       .catch(() => undefined);
     if (id) {
-      void getPartyDataSource().then((source) =>
-        source
-          .get(companyId, id)
-          .then((party) => {
-            if (!active) return;
-            setType(party.type);
-            setDisplayName(party.display_name);
-            setLegalName(party.legal_name ?? "");
-            setEmail(party.email ?? "");
-            setPhone(party.phone ?? "");
-            setGstin(party.gstin ?? "");
-            setStateCode(party.state_code ?? "");
-            const billingAddress = party.addresses.find(
-              (address) => address.type === "billing",
-            );
-            const shippingAddress = party.addresses.find(
-              (address) => address.type === "shipping",
-            );
-            setBilling(billingAddress?.address_line1 ?? "");
-            setBillingCity(billingAddress?.city ?? "");
-            setBillingPostalCode(billingAddress?.postal_code ?? "");
-            setShipping(shippingAddress?.address_line1 ?? "");
-            setSameAsBilling(
-              Boolean(
-                billingAddress &&
-                shippingAddress &&
-                billingAddress.address_line1 === shippingAddress.address_line1,
-              ),
-            );
-          })
-          .catch((loadError: unknown) => {
-            setError(apiFailureMessage(loadError));
-          }),
-      );
+      void getPartyDataSource()
+        .then((source) => source.get(companyId, id))
+        .then((party) => {
+          if (!active) return;
+          setType(party.type);
+          setDisplayName(party.display_name);
+          setLegalName(party.legal_name ?? "");
+          setEmail(party.email ?? "");
+          setPhone(party.phone ?? "");
+          setGstin(party.gstin ?? "");
+          setStateCode(party.state_code ?? "");
+          const billingAddress = party.addresses.find(
+            (address) => address.type === "billing",
+          );
+          setBilling(billingAddress?.address_line1 ?? "");
+          setBillingCity(billingAddress?.city ?? "");
+          setPostalCode(billingAddress?.postal_code ?? "");
+        })
+        .catch((caught) => {
+          if (active) setError(partyError(caught));
+        });
     }
     return () => {
       active = false;
@@ -403,24 +373,21 @@ export function PartyFormPage({ permissions, companyId }: Props) {
   }, [companyId, id]);
 
   useEffect(() => {
-    if (displayName.length < 2) {
-      const clearTimer = window.setTimeout(() => setSimilar([]), 0);
-      return () => window.clearTimeout(clearTimer);
-    }
+    if (displayName.length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void getPartyDataSource().then((source) =>
-        source
-          .list(
+      void getPartyDataSource()
+        .then((source) =>
+          source.list(
             companyId,
             { q: displayName, per_page: 5, page: 1 },
             controller.signal,
-          )
-          .then((value) => {
-            if (!controller.signal.aborted) setSimilar(value.data);
-          })
-          .catch(() => undefined),
-      );
+          ),
+        )
+        .then((result) => {
+          if (!controller.signal.aborted) setSimilar(result.data);
+        })
+        .catch(() => undefined);
     }, 300);
     return () => {
       window.clearTimeout(timer);
@@ -428,13 +395,12 @@ export function PartyFormPage({ permissions, companyId }: Props) {
     };
   }, [companyId, displayName]);
 
-  if (!manage) {
+  if (!manage)
     return (
       <div className="notice-box" role="alert">
         This page is read-only because you do not have party.manage.
       </div>
     );
-  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -456,7 +422,7 @@ export function PartyFormPage({ permissions, companyId }: Props) {
               address_line1: billing,
               city: billingCity,
               state_code: stateCode || null,
-              postal_code: billingPostalCode || null,
+              postal_code: postalCode || null,
               country: "IN",
             }
           : null,
@@ -475,10 +441,8 @@ export function PartyFormPage({ permissions, companyId }: Props) {
       else await source.create(companyId, input);
       navigate(id ? `/masters/parties/${id}` : "/masters/parties");
     } catch (caught) {
-      setError(apiFailureMessage(caught));
-      if (caught instanceof ApiError) {
-        setFieldErrors(caught.errors);
-      }
+      setError(partyError(caught));
+      if (caught instanceof ApiError) setFieldErrors(caught.errors);
     } finally {
       setBusy(false);
     }
@@ -496,8 +460,8 @@ export function PartyFormPage({ permissions, companyId }: Props) {
         </div>
       ) : null}
       {Object.keys(fieldErrors).length > 0 ? (
-        <div className="error-box" role="alert" tabIndex={-1}>
-          <strong>Review the highlighted fields</strong>
+        <div className="error-box" role="alert">
+          <strong>Review the fields</strong>
           <ul>
             {Object.entries(fieldErrors).map(([field, messages]) =>
               messages.map((message) => (
@@ -530,7 +494,6 @@ export function PartyFormPage({ permissions, companyId }: Props) {
               required
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
-              aria-describedby="similar-name-hint"
             />
           </label>
           <label>
@@ -551,9 +514,9 @@ export function PartyFormPage({ permissions, companyId }: Props) {
           <label>
             <span>Phone</span>
             <input
+              inputMode="tel"
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
-              inputMode="tel"
             />
           </label>
           <label>
@@ -566,7 +529,6 @@ export function PartyFormPage({ permissions, companyId }: Props) {
                 setGstin(value);
                 if (/^\d{2}/.test(value)) setStateCode(value.slice(0, 2));
               }}
-              placeholder="[TBC]"
             />
           </label>
           <label>
@@ -584,13 +546,8 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             </select>
           </label>
         </div>
-
         {similar.length > 0 ? (
-          <aside
-            id="similar-name-hint"
-            className="similar-panel"
-            aria-live="polite"
-          >
+          <aside className="similar-panel">
             <strong>Similar existing records</strong>
             <p>This is a hint, not a duplicate check.</p>
             <ul>
@@ -604,7 +561,6 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             </ul>
           </aside>
         ) : null}
-
         <div className="address-grid">
           <label>
             <span>Billing address line 1</span>
@@ -624,8 +580,8 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             <span>Billing postal code</span>
             <input
               className="mono"
-              value={billingPostalCode}
-              onChange={(event) => setBillingPostalCode(event.target.value)}
+              value={postalCode}
+              onChange={(event) => setPostalCode(event.target.value)}
             />
           </label>
           <label className="checkbox-label">
@@ -648,7 +604,6 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             />
           </label>
         </div>
-
         <p className="field-hint">
           Format and state-prefix hints only. This does not confirm GSTN
           registration or checksum validity.
@@ -673,16 +628,16 @@ export function PartyFormPage({ permissions, companyId }: Props) {
 export function PartyDetailPage({ permissions, companyId }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [party, setParty] = useState<import("./types").Party | null>(null);
+  const [party, setParty] = useState<Party | null>(null);
   const [states, setStates] = useState<StateOption[]>([]);
-  const [detailLoading, setDetailLoading] = useState(true);
-  const [detailError, setDetailError] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const confirmRef = useRef<HTMLElement>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState(false);
+
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    void getStates("public")
+    void getStates()
       .then((values) => {
         if (active) setStates(values);
       })
@@ -693,13 +648,17 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         .then((value) => {
           if (active) setParty(value);
         })
-        .catch((caught: unknown) => {
+        .catch((caught) => {
           if (active) {
-            setDetailError(apiFailureMessage(caught));
+            if (caught instanceof ApiError && caught.status === 404)
+              setParty(null);
+            else if (caught instanceof Error && caught.message === "404")
+              setParty(null);
+            else setError(partyError(caught));
           }
         })
         .finally(() => {
-          if (active) setDetailLoading(false);
+          if (active) setLoading(false);
         });
     }
     return () => {
@@ -707,39 +666,54 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
       controller.abort();
     };
   }, [companyId, id]);
+
   useEffect(() => {
-    if (!confirmOpen) return;
-    confirmRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setConfirmOpen(false);
+    if (!confirm) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setConfirm(false);
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [confirmOpen]);
-  if (detailLoading) {
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [confirm]);
+
+  if (loading)
     return (
-      <section role="status" className="empty-state">
+      <section className="empty-state" role="status">
         Loading party…
       </section>
     );
-  }
-  if (detailError) {
+  if (error)
     return (
       <section className="empty-state" role="alert">
         <h1 tabIndex={-1}>Party unavailable</h1>
-        <p>{detailError}</p>
+        <p>{error}</p>
       </section>
     );
-  }
-  if (!party) {
+  if (!party)
     return (
       <section className="empty-state" role="alert">
         <h1 tabIndex={-1}>Party not found</h1>
         <p>The requested party does not exist in the selected company.</p>
       </section>
     );
-  }
+
   const manage = can("party.manage", permissions);
+  const changeStatus = async () => {
+    try {
+      const source = await getPartyDataSource();
+      if (party.is_active) {
+        await source.archive(companyId, party.id);
+        setParty({ ...party, is_active: false });
+      } else {
+        setParty(await source.restore(companyId, party.id));
+      }
+      setConfirm(false);
+    } catch (caught) {
+      setError(partyError(caught));
+      setConfirm(false);
+    }
+  };
+
   return (
     <section className="masters-page">
       <header className="page-header masters-header">
@@ -747,10 +721,12 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
           <p className="eyebrow">Party</p>
           <h1 tabIndex={-1}>{party.display_name}</h1>
           <div className="chip-row">
-            <span className="master-type-chip">
-              {partyTypeLabel(party.type)}
+            <span className="master-type-chip">{typeLabel(party.type)}</span>
+            <span
+              className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
+            >
+              {statusLabel(party.is_active)}
             </span>
-            <StatusChip active={party.is_active} />
           </div>
         </div>
         {manage ? (
@@ -765,21 +741,13 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             <button
               type="button"
               className={party.is_active ? "danger-button" : "secondary-button"}
-              onClick={() => setConfirmOpen(true)}
+              onClick={() => setConfirm(true)}
             >
               {party.is_active ? "Archive" : "Restore"}
             </button>
           </div>
         ) : null}
       </header>
-      <div className="detail-tabs" role="tablist" aria-label="Party sections">
-        <button type="button" role="tab" aria-selected="true">
-          Overview
-        </button>
-        <button type="button" role="tab" aria-selected="false">
-          Addresses
-        </button>
-      </div>
       <div className="panel detail-grid">
         <dl>
           <dt>GSTIN</dt>
@@ -798,11 +766,9 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
       <aside className="placeholder-panel">
         Statement and balances: available after the sales and receipts modules
       </aside>
-      {confirmOpen ? (
+      {confirm ? (
         <div className="system-dialog-backdrop" role="presentation">
           <section
-            ref={confirmRef}
-            tabIndex={-1}
             className="system-idle-dialog"
             role="dialog"
             aria-modal="true"
@@ -820,33 +786,14 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
               <button
                 type="button"
                 className="secondary-button"
-                onClick={() => setConfirmOpen(false)}
+                onClick={() => setConfirm(false)}
               >
                 Cancel
               </button>
               <button
                 type="button"
                 className={party.is_active ? "danger-button" : "primary-button"}
-                onClick={() => {
-                  void getPartyDataSource().then(async (source) => {
-                    try {
-                      if (party.is_active) {
-                        await source.archive(companyId, party.id);
-                        setParty({ ...party, is_active: false });
-                      } else {
-                        const updated = await source.restore(
-                          companyId,
-                          party.id,
-                        );
-                        setParty(updated);
-                      }
-                      setConfirmOpen(false);
-                    } catch (caught) {
-                      setDetailError(apiFailureMessage(caught));
-                      setConfirmOpen(false);
-                    }
-                  });
-                }}
+                onClick={() => void changeStatus()}
               >
                 {party.is_active ? "Archive party" : "Restore party"}
               </button>

@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
 import { RealPartyDataSource } from "../features/masters/partyDataSource";
+import {
+  MockPartyDataSource,
+  mockStates,
+  resetPartyMockData,
+} from "../features/masters/partyMockDataSource";
+import { getStates } from "../features/masters/partyDataSource";
 
 const party = {
   id: "party-1",
@@ -221,6 +227,24 @@ describe("RealPartyDataSource", () => {
     await expect(pending).rejects.toMatchObject({ kind: "aborted" });
   });
 
+  it("loads real GST states and rejects malformed state shapes", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi
+      .fn<
+        (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+      >()
+      .mockResolvedValueOnce(
+        jsonResponse(200, { data: [{ code: "27", name: "Maharashtra" }] }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { data: "invalid" }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await getStates()).toEqual([{ code: "27", name: "Maharashtra" }]);
+    await expect(getStates()).rejects.toMatchObject({
+      kind: "contract",
+    });
+  });
+
   it("rejects malformed party shapes with a contract error", async () => {
     sessionStorage.setItem("finance-crm:token", "fake-token");
     vi.stubGlobal(
@@ -230,5 +254,102 @@ describe("RealPartyDataSource", () => {
     await expect(
       new RealPartyDataSource().get("C-101", "party-1"),
     ).rejects.toMatchObject({ kind: "contract", status: 502 });
+  });
+
+  it("loads a real list without optional filters and rejects malformed lists", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi
+      .fn<
+        (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+      >()
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          data: [],
+          current_page: 1,
+          last_page: 1,
+          per_page: 25,
+          total: 0,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { data: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new RealPartyDataSource();
+    expect((await source.list("C-101", { per_page: 25, page: 1 })).total).toBe(
+      0,
+    );
+    await expect(
+      source.list("C-101", { per_page: 25, page: 1 }),
+    ).rejects.toMatchObject({ kind: "contract" });
+  });
+
+  it("loads states and exercises every mock list filter branch", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    resetPartyMockData();
+    expect(mockStates.length).toBeGreaterThan(0);
+    expect(await getStates()).toEqual(mockStates);
+
+    const source = new MockPartyDataSource();
+    const all = await source.list("C-101", { per_page: 25, page: 1 });
+    expect(all.data.length).toBeGreaterThan(0);
+    const q = await source.list("C-101", {
+      q: "Acme",
+      per_page: 25,
+      page: 1,
+    });
+    expect(q.data[0]?.display_name).toBe("Acme Retail");
+    const customers = await source.list("C-101", {
+      type: "customer",
+      is_active: true,
+      per_page: 25,
+      page: 999,
+    });
+    expect(customers.current_page).toBeGreaterThan(0);
+  });
+
+  it("covers remaining mock type and status combinations", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    resetPartyMockData();
+    const source = new MockPartyDataSource();
+    const vendor = await source.list("C-101", {
+      type: "vendor",
+      per_page: 25,
+      page: 1,
+    });
+    expect(vendor.data.every((party) => party.type === "vendor")).toBe(true);
+    const both = await source.list("C-101", {
+      type: "both",
+      is_active: false,
+      per_page: 25,
+      page: 1,
+    });
+    expect(both.data.every((party) => party.type === "both")).toBe(true);
+  });
+
+  it("creates, updates, archives, restores, and rejects missing mock parties", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    resetPartyMockData();
+    const source = new MockPartyDataSource();
+    const created = await source.create("C-101", {
+      type: "vendor",
+      display_name: "ZZ-TEST Mock",
+    });
+    expect(created.display_name).toBe("ZZ-TEST Mock");
+    expect((await source.get("C-101", created.id)).display_name).toBe(
+      "ZZ-TEST Mock",
+    );
+    expect(
+      (
+        await source.update("C-101", created.id, {
+          display_name: "ZZ-TEST Updated",
+        })
+      ).display_name,
+    ).toBe("ZZ-TEST Updated");
+    await source.archive("C-101", created.id);
+    expect((await source.get("C-101", created.id)).is_active).toBe(false);
+    expect((await source.restore("C-101", created.id)).is_active).toBe(true);
+    await expect(source.get("C-101", "missing")).rejects.toThrow("404");
+    await expect(
+      source.update("C-101", "missing", { display_name: "Missing" }),
+    ).rejects.toThrow("404");
   });
 });
