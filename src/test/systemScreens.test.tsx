@@ -16,6 +16,10 @@ import {
 
 afterEach(() => {
   vi.useRealTimers();
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: undefined,
+  });
 });
 
 describe("system screens", () => {
@@ -48,6 +52,38 @@ describe("system screens", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("allows explicit retry immediately when a 429 has no Retry-After", () => {
+    vi.useFakeTimers();
+    const onRetry = vi.fn();
+    render(
+      <ApiErrorBanner
+        error={new ApiError({ status: 429 })}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(onRetry).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("provides generic retry handling for non-rate-limit API failures", () => {
+    const onRetry = vi.fn();
+    render(
+      <ApiErrorBanner
+        error={new ApiError({ status: 403, requestId: "request-403" })}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByText("Account details unavailable")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
   it("shows a technical-details fallback when the request ID is absent", () => {
     render(<TechnicalDetails />);
     fireEvent.click(screen.getByText("Technical details"));
@@ -72,6 +108,32 @@ describe("system screens", () => {
         "Request ID copied.",
       );
     });
+  });
+
+  it("explains when clipboard access is unavailable", async () => {
+    render(<TechnicalDetails requestId="SAMPLE-REQUEST-456" />);
+    fireEvent.click(screen.getByText("Technical details"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() =>
+      expect(document.querySelector(".system-copy-status")).toHaveTextContent(
+        "Copy is unavailable. Select the request ID to copy it.",
+      ),
+    );
+  });
+
+  it("explains when copying the request ID is rejected", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+    });
+    render(<TechnicalDetails requestId="SAMPLE-REQUEST-789" />);
+    fireEvent.click(screen.getByText("Technical details"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() =>
+      expect(document.querySelector(".system-copy-status")).toHaveTextContent(
+        "Could not copy the request ID. Select it to copy it.",
+      ),
+    );
   });
 
   it("traps focus, handles Escape as Stay signed in, and restores focus", () => {
