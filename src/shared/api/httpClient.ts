@@ -292,6 +292,20 @@ export async function apiRequest<T>(
   }
 }
 
+export async function apiUpload<T>(
+  input: string,
+  form: FormData,
+  options: Omit<RequestOptions, "body" | "headers" | "method"> = {},
+  signal?: AbortSignal,
+): Promise<T> {
+  return apiRequest<T>(input, {
+    ...options,
+    method: "POST",
+    body: form,
+    signal,
+  });
+}
+
 export async function apiDownload(
   input: string,
   options: RequestOptions = {},
