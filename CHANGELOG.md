@@ -28,3 +28,9 @@
 - Added a sample-only executive finance overview, a reviewable system-state
   gallery, accessible exact-value KPI links, route focus/title checks, and
   light/dark responsive screenshot and axe coverage.
+
+# Unreleased
+
+- Added the v1.2 authentication contract fields and forced-password-change flow.
+- Added mocked session keep-alive and server-aligned idle warning timing.
+- Added the opt-in local OpenAPI contract checker.
