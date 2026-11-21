@@ -305,7 +305,10 @@ describe("application flows", () => {
 
     window.history.pushState({}, "", "/not-a-route");
     fireEvent(window, new PopStateEvent("popstate"));
-    await waitFor(() => expect(window.location.pathname).toBe("/dashboard"));
+    expect(
+      (await screen.findAllByRole("heading", { name: "Page not found" }))
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it.each([

@@ -77,9 +77,23 @@ if (!email || !password || !apiProxy) {
 
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
+    const loginResponsePromise = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith("/api/v1/auth/login"),
+    );
     await page.getByRole("button", { name: "Continue" }).click();
-    await page.getByRole("heading", { name: "Dashboard" }).waitFor();
-    record("live login", "PASS", "dashboard reached");
+    const loginResponse = await loginResponsePromise;
+    if (loginResponse.status() === 429) {
+      record("live login", "FAIL", "HTTP 429");
+      process.exitCode = 1;
+    } else if (loginResponse.status() !== 200) {
+      record("live login", "FAIL", `HTTP ${loginResponse.status()}`);
+      process.exitCode = 1;
+    } else {
+      await page
+        .getByRole("heading", { name: "Dashboard" })
+        .waitFor({ timeout: 15000 });
+      record("live login", "PASS", "dashboard reached");
+    }
 
     const me = await page.evaluate(async () => {
       const token = sessionStorage.getItem("finance-crm:token");
@@ -142,14 +156,18 @@ if (!email || !password || !apiProxy) {
       record("search ZZ-TEST prefix", "PASS", "two-character prefix applied");
 
       await page.getByRole("button", { name: "New party" }).click();
-      await page.getByRole("heading", { name: "New party" }).waitFor();
+      await page
+        .locator("main h1")
+        .filter({ hasText: "New party" })
+        .first()
+        .waitFor();
       await page.screenshot({
         path: resolve(screenshotDir, "party-form-empty-light-1440x900.png"),
         fullPage: true,
       });
 
       await page.getByLabel(/Display name/).fill("ZZ-TEST-UI-Party-001");
-      await page.getByLabel("GSTIN").fill("27AAAAA0002A1Z5");
+      await page.getByLabel("GSTIN").fill("27AAAAA0006A1Z5");
       await page
         .getByLabel("Legal name")
         .fill("ZZ-TEST UI Example Private Limited");
@@ -173,7 +191,9 @@ if (!email || !password || !apiProxy) {
       );
 
       await page
-        .getByRole("heading", { name: "ZZ-TEST-UI-Party-001" })
+        .locator("main h1")
+        .filter({ hasText: "ZZ-TEST-UI-Party-001" })
+        .first()
         .waitFor();
       await page.screenshot({
         path: resolve(screenshotDir, "party-detail-light-1440x900.png"),
@@ -222,7 +242,7 @@ if (!email || !password || !apiProxy) {
     record(
       "live masters UI",
       "FAIL",
-      error instanceof Error ? "browser flow error" : "unknown browser error",
+      error instanceof Error ? error.message : "unknown browser error",
     );
     process.exitCode = 1;
   } finally {

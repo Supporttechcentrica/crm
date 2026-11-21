@@ -20,7 +20,7 @@ if (!email || !password) {
   let token;
   let companyId;
   let archivedCount = 0;
-  let partyGstin = "27AAAAA0001A1Z5";
+  let partyGstin = "27AAAAA0005A1Z5";
   const archivedIds = new Set();
 
   function record(name, status, evidence = "") {
