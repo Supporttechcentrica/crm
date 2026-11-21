@@ -26,6 +26,11 @@ export interface AuthAdapter {
   login(email: string, password: string): Promise<AuthResult>;
   me(): Promise<AuthMeResponse>;
   logout(): Promise<void>;
+  changePassword(
+    currentPassword: string,
+    password: string,
+    passwordConfirmation: string,
+  ): Promise<void>;
 }
 
 export class RealAuthAdapter implements AuthAdapter {
@@ -65,6 +70,22 @@ export class RealAuthAdapter implements AuthAdapter {
       clearAllCompanyCaches();
       abortInFlightRequests();
     }
+  }
+
+  async changePassword(
+    currentPassword: string,
+    password: string,
+    passwordConfirmation: string,
+  ): Promise<void> {
+    await apiRequest<unknown>(authEndpoint("auth/password/change"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        current_password: currentPassword,
+        password,
+        password_confirmation: passwordConfirmation,
+      }),
+    });
   }
 }
 

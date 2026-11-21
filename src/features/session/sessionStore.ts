@@ -62,7 +62,8 @@ export function transitionSessionState(
   return { state: nextState, reason };
 }
 
-export const DEFAULT_SESSION_TIMEOUT_MINUTES = 30;
+export const DEFAULT_SESSION_TIMEOUT_MINUTES = 29;
+export const DEFAULT_IDLE_WARNING_MINUTES = 25;
 export const DEFAULT_ABSOLUTE_SESSION_LIMIT_HOURS = 12;
 
 export function getSessionDeadline(
@@ -179,7 +180,11 @@ export class SessionStore {
     const deadline = Math.min(idleDeadline, absoluteDeadline);
     const reason: SessionReason =
       absoluteDeadline <= idleDeadline ? "absolute_limit" : "idle";
-    const warningAt = idleDeadline - 60 * 1000;
+    const warningAt =
+      this.signedInAt &&
+      this.idleTimeoutMinutes === DEFAULT_SESSION_TIMEOUT_MINUTES
+        ? this.lastActivityAt + DEFAULT_IDLE_WARNING_MINUTES * 60 * 1000
+        : idleDeadline - 60 * 1000;
 
     if (deadline <= now) {
       this.logout(reason);

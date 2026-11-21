@@ -38,6 +38,7 @@ import {
 } from "./shared/permissions";
 import { ApiError } from "./shared/api/httpClient";
 import { resolveReturnTo } from "./shared/lib/returnTo";
+import { PasswordChangePage } from "./features/auth/PasswordChangePage";
 
 const InvoiceListPage = lazy(() =>
   import("./features/prototypes/InvoicePages").then((module) => ({
@@ -101,6 +102,16 @@ function LoginScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [apiError, setApiError] = useState<ApiError | null>(null);
+  const [retrySeconds, setRetrySeconds] = useState(0);
+
+  useEffect(() => {
+    if (retrySeconds <= 0) return;
+    const timer = window.setInterval(
+      () => setRetrySeconds((seconds) => Math.max(0, seconds - 1)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [retrySeconds]);
 
   useEffect(() => {
     document.title = "Sign in | Finance CRM";
@@ -116,14 +127,25 @@ function LoginScreen({
     try {
       await onLogin(email, password);
     } catch (caught: unknown) {
-      if (
-        caught instanceof ApiError &&
-        (caught.status === 429 ||
-          caught.kind === "network" ||
-          caught.kind === "timeout" ||
-          caught.status >= 500)
-      ) {
-        setApiError(caught);
+      if (caught instanceof ApiError) {
+        if (caught.status === 429) {
+          setError("Request limit reached");
+          setRetrySeconds(caught.retryAfterSeconds ?? 60);
+        } else if (caught.kind === "timeout" || caught.status === 0) {
+          setError("");
+        } else if (caught.status >= 500) {
+          setError("Account details unavailable");
+        } else {
+          const requestId = caught.requestId
+            ? ` Request ID: ${caught.requestId}`
+            : "";
+          setError(`${caught.message}${requestId}`);
+        }
+        setApiError(
+          caught.kind === "network" || caught.kind === "timeout"
+            ? caught
+            : null,
+        );
       } else {
         setError("Email or password is incorrect.");
       }
@@ -164,6 +186,11 @@ function LoginScreen({
               onRetry={() => formRef.current?.requestSubmit()}
             />
           ) : null}
+          {retrySeconds > 0 ? (
+            <p role="timer" aria-live="polite">
+              Retry in {retrySeconds} seconds
+            </p>
+          ) : null}
 
           <label>
             <span>Email</span>
@@ -196,7 +223,11 @@ function LoginScreen({
             </div>
           </label>
 
-          <button type="submit" className="primary-button" disabled={busy}>
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={busy || retrySeconds > 0}
+          >
             {busy ? (
               <>
                 <span className="spinner" aria-hidden="true" />
@@ -251,6 +282,7 @@ function ProtectedShell({
   permissionsUnavailable,
   onRetryPermissions,
   showPermissionRetry,
+  onChangePassword,
 }: {
   userName: string;
   userEmail?: string;
@@ -271,6 +303,7 @@ function ProtectedShell({
   permissionsUnavailable: boolean;
   onRetryPermissions: () => void;
   showPermissionRetry: boolean;
+  onChangePassword: () => void;
 }) {
   return (
     <AppShell
@@ -279,6 +312,7 @@ function ProtectedShell({
       lastLoginAt={lastLoginAt}
       expiresAt={expiresAt}
       onLogout={onLogout}
+      onChangePassword={onChangePassword}
       companySwitcher={
         <CompanySwitcher
           options={companyOptions}
@@ -341,6 +375,8 @@ function AppContent() {
   );
   const [companyCache] = useState(() => new CompanyScopedCache(companyId));
   const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [passwordReturnTo, setPasswordReturnTo] = useState("/dashboard");
   const [permissionRetryCount, setPermissionRetryCount] = useState(0);
   const [permissionResolution, setPermissionResolution] = useState<{
     companyId: string;
@@ -383,10 +419,12 @@ function AppContent() {
             });
             setUser(null);
             setCompanies([]);
+            setMustChangePassword(false);
             setCompanyId("");
             setPermissions([]);
             setProfileError(null);
             setProfileReady(true);
+            setMustChangePassword(false);
             setAuthState("anonymous");
           }
         },
@@ -406,12 +444,57 @@ function AppContent() {
     const recordActivity = () => sessionStore.recordActivity();
     window.addEventListener("pointerdown", recordActivity);
     window.addEventListener("keydown", recordActivity);
+    window.addEventListener("scroll", recordActivity, { passive: true });
     return () => {
       window.removeEventListener("pointerdown", recordActivity);
       window.removeEventListener("keydown", recordActivity);
+      window.removeEventListener("scroll", recordActivity);
       sessionStore.stop();
     };
   }, [authState, sessionStore]);
+
+  const lastKeepAliveRef = useRef(0);
+  useEffect(() => {
+    if (authState === "authenticated") {
+      lastKeepAliveRef.current = Date.now();
+      const keepAlive = () => {
+        if (sessionStore.getSnapshot().state !== "authenticated") return;
+        const now = Date.now();
+        if (now - lastKeepAliveRef.current < 5 * 60 * 1000) return;
+        lastKeepAliveRef.current = now;
+        void authAdapter.me().catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 401) {
+            sessionStore.logout("unauthorized");
+          }
+        });
+      };
+      window.addEventListener("pointerdown", keepAlive);
+      window.addEventListener("keydown", keepAlive);
+      window.addEventListener("scroll", keepAlive, { passive: true });
+      return () => {
+        window.removeEventListener("pointerdown", keepAlive);
+        window.removeEventListener("keydown", keepAlive);
+        window.removeEventListener("scroll", keepAlive);
+      };
+    }
+  }, [authState, sessionStore]);
+
+  useEffect(() => {
+    if (authState !== "authenticated") return;
+    if (sessionStore.getSnapshot().state !== "authenticated") return;
+    const now = Date.now();
+    if (lastKeepAliveRef.current === 0) {
+      lastKeepAliveRef.current = now;
+      return;
+    }
+    if (now - lastKeepAliveRef.current < 5 * 60 * 1000) return;
+    lastKeepAliveRef.current = now;
+    void authAdapter.me().catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 401) {
+        sessionStore.logout("unauthorized");
+      }
+    });
+  }, [authState, location.pathname, sessionStore]);
 
   useEffect(() => {
     if (authState !== "authenticated") {
@@ -427,6 +510,9 @@ function AppContent() {
         }
         setUser(profile.user);
         setCompanies(profile.companies);
+        setMustChangePassword(
+          (current) => profile.user.must_change_password === true || current,
+        );
         setAuthNotice("");
         setProfileError(null);
         setProfileReady(true);
@@ -547,6 +633,8 @@ function AppContent() {
     companyCache.switchTo(nextCompanyId);
     setUser(result.user);
     setCompanies(result.companies);
+    setMustChangePassword(result.user.must_change_password === true);
+    setPasswordReturnTo(destination);
     storage.setToken(result.token);
     storage.setSelectedCompany(nextCompanyId);
     storage.setExpiresAt(result.expiresAt ?? null);
@@ -570,7 +658,28 @@ function AppContent() {
     } finally {
       sessionStore.logout();
       setPermissions([]);
+      setMustChangePassword(false);
     }
+  };
+
+  const handleChangePassword = async (
+    currentPassword: string,
+    password: string,
+    passwordConfirmation: string,
+  ) => {
+    await authAdapter.changePassword?.(
+      currentPassword,
+      password,
+      passwordConfirmation,
+    );
+  };
+
+  const handlePasswordChanged = () => {
+    setMustChangePassword(false);
+    navigate(
+      resolveReturnTo(passwordReturnTo, "/dashboard", window.location.origin),
+      { replace: true },
+    );
   };
 
   if (authState !== "authenticated") {
@@ -599,6 +708,20 @@ function AppContent() {
     );
   }
 
+  if (mustChangePassword) {
+    if (location.pathname !== "/change-password") {
+      return <Navigate to="/change-password" replace />;
+    }
+    return (
+      <PasswordChangePage
+        restricted
+        onChangePassword={handleChangePassword}
+        onSignOut={handleLogout}
+        onSuccess={handlePasswordChanged}
+      />
+    );
+  }
+
   return (
     <>
       <Routes>
@@ -624,6 +747,7 @@ function AppContent() {
                 location.pathname === "/members" ||
                 location.pathname === "/audit"
               }
+              onChangePassword={() => navigate("/account/password")}
             />
           }
         >
@@ -709,6 +833,17 @@ function AppContent() {
               </PermissionGate>
             }
           />
+          <Route
+            path="account/password"
+            element={
+              <PasswordChangePage
+                restricted={false}
+                onChangePassword={handleChangePassword}
+                onSignOut={handleLogout}
+                onSuccess={() => navigate("/dashboard", { replace: true })}
+              />
+            }
+          />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>
@@ -718,7 +853,19 @@ function AppContent() {
           <button
             type="button"
             className="ghost-button"
-            onClick={() => sessionStore.recordActivity()}
+            onClick={() => {
+              sessionStore.recordActivity();
+              void authAdapter
+                .me()
+                .then(() => {
+                  sessionStore.recordActivity();
+                })
+                .catch((error: unknown) => {
+                  if (error instanceof ApiError && error.status === 401) {
+                    sessionStore.logout("unauthorized");
+                  }
+                });
+            }}
           >
             Stay signed in
           </button>

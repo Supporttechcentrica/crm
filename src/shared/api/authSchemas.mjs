@@ -5,6 +5,8 @@ export const userProfileSchema = z.object({
   name: z.string(),
   email: z.string().email(),
   last_login_at: z.string().nullable().optional(),
+  last_login_ip: z.string().nullable().optional(),
+  must_change_password: z.boolean().optional(),
 });
 
 export const companyMembershipSchema = z.object({
@@ -12,14 +14,16 @@ export const companyMembershipSchema = z.object({
   legal_name: z.string(),
   trade_name: z.string().nullable(),
   gstin: z.string().nullable(),
-  role: z.string().optional(),
+  role: z.string().nullable().optional(),
   permissions: z.array(z.string()).optional(),
 });
 
 export const authLoginResponseSchema = z.object({
+  status: z.literal("authenticated"),
   access_token: z.string().min(1),
   expires_at: z.string().datetime({ offset: true }).nullable().optional(),
   last_login_at: z.string().nullable().optional(),
+  last_login_ip: z.string().nullable().optional(),
   user: userProfileSchema,
   companies: z.array(companyMembershipSchema),
 });

@@ -5,6 +5,8 @@ export interface UserProfile {
   name: string;
   email: string;
   last_login_at?: string | null;
+  last_login_ip?: string | null;
+  must_change_password?: boolean;
 }
 
 export interface CompanyMembership {
@@ -12,11 +14,12 @@ export interface CompanyMembership {
   legal_name: string;
   trade_name: string | null;
   gstin: string | null;
-  role?: string;
+  role?: string | null;
   permissions?: string[];
 }
 
 export interface AuthLoginResponse {
+  status: "authenticated";
   access_token: string;
   expires_at?: string | null;
   last_login_at?: string | null;

@@ -21,6 +21,7 @@ type AppShellProps = {
   lastLoginAt?: string | null;
   expiresAt?: string | null;
   onLogout: () => void;
+  onChangePassword?: () => void;
   companySwitcher?: ReactNode;
   prototypeStateControl?: ReactNode;
   children?: ReactNode;
@@ -181,6 +182,7 @@ export function AppShell({
   lastLoginAt,
   expiresAt,
   onLogout,
+  onChangePassword,
   companySwitcher,
   prototypeStateControl,
   children,
@@ -347,6 +349,15 @@ export function AppShell({
                 <small className="about-label">
                   Finance CRM · Internal workspace
                 </small>
+                {onChangePassword ? (
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={onChangePassword}
+                  >
+                    Change password
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="ghost-button"
