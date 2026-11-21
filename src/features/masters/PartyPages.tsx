@@ -650,7 +650,8 @@ export function PartyFormPage({ permissions, companyId }: Props) {
         </div>
 
         <p className="field-hint">
-          Format check only. This does not confirm registration with GSTN.
+          Format and state-prefix hints only. This does not confirm GSTN
+          registration or checksum validity.
         </p>
         <div className="form-actions">
           <button
