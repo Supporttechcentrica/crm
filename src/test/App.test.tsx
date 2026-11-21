@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
 
 const authMocks = vi.hoisted(() => ({
   login: vi.fn(),
   me: vi.fn(),
   logout: vi.fn(),
+  changePassword: vi.fn(),
   permissionsUnavailable: false,
 }));
 
@@ -64,12 +65,19 @@ function setPath(path: string) {
 }
 
 describe("application flows", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   beforeEach(() => {
     sessionStorage.clear();
     setPath("/");
     authMocks.login.mockReset();
     authMocks.me.mockReset();
     authMocks.logout.mockReset();
+    authMocks.changePassword.mockReset();
+    authMocks.changePassword.mockResolvedValue(undefined);
     authMocks.permissionsUnavailable = false;
     authMocks.logout.mockResolvedValue(undefined);
     authMocks.me.mockResolvedValue({
@@ -300,22 +308,133 @@ describe("application flows", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard"));
   });
 
-  it("restricts every route until a forced password change succeeds", async () => {
+  it.each([
+    "/",
+    "/dashboard",
+    "/prototypes/invoices",
+    "/prototypes/invoices/new",
+    "/invoices",
+    "/prototypes/receipts",
+    "/prototypes/executive",
+    "/prototypes/system-states",
+    "/_design",
+    "/members",
+    "/audit",
+    "/account/password",
+    "/not-a-route",
+  ])("restricts %s until a forced password change succeeds", async (route) => {
     authMocks.login.mockResolvedValue({
       ...authenticated,
       user: { ...authenticated.user, must_change_password: true },
     });
+    setPath(`/login?returnTo=${encodeURIComponent(route)}`);
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(
       await screen.findByRole("heading", { name: "Change password" }),
     ).toBeVisible();
     expect(window.location.pathname).toBe("/change-password");
+  });
 
-    window.history.pushState({}, "", "/invoices");
-    fireEvent(window, new PopStateEvent("popstate"));
-    await waitFor(() =>
-      expect(window.location.pathname).toBe("/change-password"),
+  it("falls back to the dashboard after a hostile returnTo and forced password change", async () => {
+    authMocks.login.mockResolvedValue({
+      ...authenticated,
+      user: { ...authenticated.user, must_change_password: true },
+    });
+    setPath("/login?returnTo=%2F%2Fevil.test");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Change password" });
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "Old!Pass1" },
+    });
+    fireEvent.change(screen.getByLabelText("New password"), {
+      target: { value: "Strong!Pass1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Confirm new password/), {
+      target: { value: "Strong!Pass1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
+    expect(window.location.pathname).toBe("/dashboard");
+    expect(authMocks.changePassword).toHaveBeenCalledWith(
+      "Old!Pass1",
+      "Strong!Pass1",
+      "Strong!Pass1",
     );
+  });
+
+  it("signs out from the restricted password-change screen", async () => {
+    authMocks.login.mockResolvedValue({
+      ...authenticated,
+      user: { ...authenticated.user, must_change_password: true },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Change password" });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    expect(authMocks.logout).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
+  });
+
+  it("ends the session when password change returns 401", async () => {
+    authMocks.login.mockResolvedValue({
+      ...authenticated,
+      user: { ...authenticated.user, must_change_password: true },
+    });
+    authMocks.changePassword.mockRejectedValue(
+      new ApiError({ status: 401, message: "Unauthorized", kind: "http" }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Change password" });
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "Old!Pass1" },
+    });
+    fireEvent.change(screen.getByLabelText("New password"), {
+      target: { value: "Strong!Pass1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Confirm new password/), {
+      target: { value: "Strong!Pass1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeVisible();
+    expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
+    expect(authMocks.logout).toHaveBeenCalledOnce();
+  });
+
+  it("starts a throttled keep-alive while authenticated and stops after sign-out", async () => {
+    const now = Date.now();
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(now);
+    authMocks.login.mockResolvedValue(authenticated);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
+    expect(authMocks.me).toHaveBeenCalledOnce();
+
+    dateNow.mockReturnValue(now + 5 * 60 * 1000);
+    fireEvent(window, new Event("pointerdown"));
+    expect(authMocks.me).toHaveBeenCalledTimes(2);
+    fireEvent(window, new Event("keydown"));
+    expect(authMocks.me).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(
+      screen.getByText("Example User", { selector: ".user-menu-name" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("heading", { name: "Sign in" });
+    dateNow.mockReturnValue(now + 10 * 60 * 1000);
+    fireEvent(window, new Event("pointerdown"));
+    expect(authMocks.me).toHaveBeenCalledTimes(2);
   });
 });

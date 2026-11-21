@@ -23,6 +23,7 @@ type PermissionResult = {
 type ProfileResult = import("../shared/api/authSchemas.mjs").AuthMeResponse;
 
 let resolvePermission: ((result: PermissionResult) => void) | undefined;
+let rejectPermission: ((error: unknown) => void) | undefined;
 let resolveProfile: ((result: ProfileResult) => void) | undefined;
 
 vi.mock("../features/auth/authAdapter", async (importOriginal) => {
@@ -47,8 +48,9 @@ vi.mock("../shared/permissions", async (importOriginal) => {
           throw new Error("Permission source failed.");
         }
         if (appMocks.permissionMode === "defer") {
-          return new Promise<PermissionResult>((resolve) => {
+          return new Promise<PermissionResult>((resolve, reject) => {
             resolvePermission = resolve;
+            rejectPermission = reject;
           });
         }
         if (appMocks.permissionMode === "unavailable") {
@@ -112,6 +114,7 @@ describe("application system flows", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("recovers from a transient login network failure through explicit retry", async () => {
@@ -164,6 +167,107 @@ describe("application system flows", () => {
 
       expect(await screen.findByText(message)).toBeVisible();
       expect(appMocks.login).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("uses the default retry delay when the rate limit omits Retry-After", async () => {
+    appMocks.login.mockRejectedValueOnce(
+      new ApiError({ status: 429, message: "Too many attempts" }),
+    );
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("timer")).toHaveTextContent(
+      "Retry in 60 seconds",
+    );
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it.each([
+    [
+      "includes a request ID",
+      new ApiError({
+        status: 401,
+        message: "Invalid credentials",
+        requestId: "req-login-1",
+      }),
+      "Invalid credentials Request ID: req-login-1",
+    ],
+    [
+      "shows a client error without a request ID",
+      new ApiError({ status: 403, message: "Access denied" }),
+      "Access denied",
+    ],
+  ])(
+    "shows login details when the service %s",
+    async (_caseName, error, message) => {
+      appMocks.login.mockRejectedValueOnce(error);
+      render(<App />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    },
+  );
+
+  it.each([
+    ["unauthorized", new ApiError({ status: 401, kind: "http" }), "Sign in"],
+    ["unavailable", new ApiError({ status: 503, kind: "http" }), "Dashboard"],
+  ])(
+    "handles a %s keep-alive response",
+    async (_caseName, error, expectedHeading) => {
+      const dateNow = vi.spyOn(Date, "now").mockReturnValue(0);
+      appMocks.me
+        .mockResolvedValueOnce({
+          user: authenticated.user,
+          companies: authenticated.companies,
+        })
+        .mockRejectedValueOnce(error);
+      render(<App />);
+      await signIn();
+
+      dateNow.mockReturnValue(5 * 60 * 1000);
+      fireEvent(window, new Event("pointerdown"));
+
+      expect(
+        await screen.findByRole("heading", { name: expectedHeading }),
+      ).toBeVisible();
+    },
+  );
+
+  it.each([
+    ["unauthorized", new ApiError({ status: 401, kind: "http" }), "Sign in"],
+    ["unavailable", new ApiError({ status: 503, kind: "http" }), "Dashboard"],
+  ])(
+    "handles a %s response when staying signed in",
+    async (_caseName, error, expectedHeading) => {
+      vi.useFakeTimers();
+      appMocks.me
+        .mockResolvedValueOnce({
+          user: authenticated.user,
+          companies: authenticated.companies,
+        })
+        .mockRejectedValueOnce(error);
+      render(<App />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25 * 60 * 1000);
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(
+        screen.getByRole("heading", { name: expectedHeading }),
+      ).toBeVisible();
     },
   );
 
@@ -271,6 +375,19 @@ describe("application system flows", () => {
         status: "ready",
         permissions: ["company.view"],
       });
+      await Promise.resolve();
+    });
+  });
+
+  it("ignores a rejected permission response after the app unmounts", async () => {
+    appMocks.permissionMode = "defer";
+    const { unmount } = render(<App />);
+    await signIn();
+    await waitFor(() => expect(rejectPermission).toBeDefined());
+    unmount();
+
+    await act(async () => {
+      rejectPermission?.(new Error("Permission source failed."));
       await Promise.resolve();
     });
   });
