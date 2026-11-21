@@ -63,12 +63,17 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "↔",
         prototype: true,
       },
-      {
-        label: "Accounting",
-        to: "/accounting",
-        icon: "₪",
-        permission: "accounting.view",
-      },
+      ...(import.meta.env.DEV &&
+      import.meta.env.VITE_ENABLE_ACCOUNTING_PREVIEW === "true"
+        ? [
+            {
+              label: "Accounting",
+              to: "/accounting",
+              icon: "₪",
+              permission: "accounting.view" as Permission,
+            },
+          ]
+        : []),
     ],
   },
   {
@@ -97,43 +102,51 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "◉",
         permission: "party.view",
       },
-      {
-        label: "Items",
-        to: "/masters/items",
-        icon: "▣",
-        permission: "product.view",
-      },
-      {
-        label: "Reference data",
-        to: "/masters/reference-data",
-        icon: "≡",
-        permission: "master.view",
-      },
-      {
-        label: "Data exchange",
-        to: "/masters/data-exchange",
-        icon: "⇄",
-        permission: "data_exchange.view",
-      },
+      ...(import.meta.env.DEV
+        ? [
+            {
+              label: "Items",
+              to: "/masters/items",
+              icon: "▣",
+              permission: "product.view" as Permission,
+            },
+            {
+              label: "Reference data",
+              to: "/masters/reference-data",
+              icon: "≡",
+              permission: "master.view" as Permission,
+            },
+            {
+              label: "Data exchange",
+              to: "/masters/data-exchange",
+              icon: "⇄",
+              permission: "data_exchange.view" as Permission,
+            },
+          ]
+        : []),
     ],
   },
-  {
-    label: "Admin",
-    items: [
-      {
-        label: "Team",
-        to: "/admin/team",
-        icon: "♟",
-        permission: "members.view",
-      },
-      {
-        label: "Roles",
-        to: "/admin/roles",
-        icon: "◎",
-        permission: "members.view",
-      },
-    ],
-  },
+  ...(import.meta.env.DEV
+    ? [
+        {
+          label: "Admin",
+          items: [
+            {
+              label: "Team",
+              to: "/admin/team",
+              icon: "♟",
+              permission: "members.view" as Permission,
+            },
+            {
+              label: "Roles",
+              to: "/admin/roles",
+              icon: "◎",
+              permission: "members.view" as Permission,
+            },
+          ],
+        },
+      ]
+    : []),
 ];
 
 const pageDetails: Record<
@@ -146,12 +159,6 @@ const pageDetails: Record<
       "A sample overview of finance activity and items needing attention.",
     group: "Overview",
   },
-  "/accounting": {
-    title: "Accounting",
-    description:
-      "Manage chart of accounts, journals, trial balance, and period locks.",
-    group: "Money",
-  },
   "/masters/parties": {
     title: "Customers and vendors",
     description: "Search and manage customer and vendor master records.",
@@ -161,31 +168,6 @@ const pageDetails: Record<
     title: "New party",
     description: "Create a customer, vendor, or customer and vendor record.",
     group: "Masters",
-  },
-  "/masters/items": {
-    title: "Items",
-    description: "Manage products, services, and item variants.",
-    group: "Masters",
-  },
-  "/masters/reference-data": {
-    title: "Reference data",
-    description: "Maintain units, HSN/SAC codes, and tax rates.",
-    group: "Masters",
-  },
-  "/masters/data-exchange": {
-    title: "Data exchange",
-    description: "Import and export master records.",
-    group: "Masters",
-  },
-  "/admin/team": {
-    title: "Team",
-    description: "Manage company membership and roles.",
-    group: "Admin",
-  },
-  "/admin/roles": {
-    title: "Roles",
-    description: "Review role permissions.",
-    group: "Admin",
   },
   "/prototypes/invoices": {
     title: "Invoices",
@@ -373,13 +355,7 @@ export function AppShell({
             .map((group) => ({
               ...group,
               items: group.items.filter(
-                (item) =>
-                  (!item.permission || can(item.permission, permissions)) &&
-                  (import.meta.env.DEV ||
-                    (!item.to.startsWith("/masters/items") &&
-                      !item.to.startsWith("/masters/reference-data") &&
-                      !item.to.startsWith("/masters/data-exchange") &&
-                      !item.to.startsWith("/admin/"))),
+                (item) => !item.permission || can(item.permission, permissions),
               ),
             }))
             .filter((group) => group.items.length > 0)

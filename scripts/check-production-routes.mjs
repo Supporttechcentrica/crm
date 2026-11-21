@@ -13,12 +13,12 @@ async function collectFiles(directory) {
 }
 
 const forbiddenRoutes = [
-  "masters/items",
-  "masters/reference-data",
-  "masters/data-exchange",
-  "admin/team",
-  "admin/roles",
-  "accounting",
+  "/masters/items",
+  "/masters/reference-data",
+  "/masters/data-exchange",
+  "/admin/team",
+  "/admin/roles",
+  "/accounting",
 ];
 
 const files = await collectFiles("dist");
