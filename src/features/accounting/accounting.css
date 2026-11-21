@@ -1,0 +1,87 @@
+.accounting-page {
+  min-width: 0;
+}
+.account-toolbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0;
+}
+.account-toolbar label {
+  display: grid;
+  gap: 6px;
+  min-width: 280px;
+}
+.account-toolbar input {
+  min-height: 38px;
+}
+.table-panel {
+  padding: 0;
+  overflow-x: auto;
+}
+.account-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+}
+.account-table th,
+.account-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+.account-table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface-muted);
+}
+.ledger-panel {
+  margin-top: 16px;
+}
+.ledger-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.journal-dialog {
+  max-width: 760px;
+}
+.trial-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+.trial-summary div {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  padding: 16px;
+}
+.success-text {
+  color: var(--color-success);
+}
+.period-lock-form {
+  margin: 16px 0;
+}
+.period-lock-form .form-grid {
+  margin-top: 12px;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+@media (max-width: 640px) {
+  .account-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .account-toolbar label {
+    min-width: 0;
+  }
+  .trial-summary {
+    grid-template-columns: 1fr;
+  }
+}
