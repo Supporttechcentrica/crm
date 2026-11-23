@@ -62,6 +62,7 @@ export const productSchema = z.object({
     .union([z.string(), z.number(), z.null()])
     .transform((value) => (value === null ? null : String(value))),
   is_active: z.boolean(),
+  tracking_mode: z.enum(["none", "batch", "serial"]).optional(),
   variants_count: z.number().int().min(0).optional(),
   description: z.string().nullable().optional(),
   unit: z.unknown().optional(),
@@ -99,6 +100,70 @@ export const taxRateSchema = z.object({
   effective_to: z.string().nullable().optional(),
   is_active: z.boolean(),
 });
+
+export const unitInputSchema = z.object({
+  code: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  symbol: z.string().trim().nullable().optional(),
+  is_active: z.boolean().optional(),
+});
+
+export const hsnSacInputSchema = z
+  .object({
+    code: z.string().trim(),
+    type: z.enum(["hsn", "sac"]),
+    description: z.string().trim().nullable().optional(),
+    is_active: z.boolean().optional(),
+  })
+  .superRefine((value, context) => {
+    const valid =
+      value.type === "hsn"
+        ? /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/.test(value.code)
+        : /^\d{6}$/.test(value.code);
+    if (!valid) {
+      context.addIssue({
+        code: "custom",
+        path: ["code"],
+        message:
+          value.type === "hsn"
+            ? "HSN must contain 2, 4, 6, or 8 digits."
+            : "SAC must contain exactly 6 digits.",
+      });
+    }
+  });
+
+export const taxRateInputSchema = z.object({
+  name: z.string().trim().min(1),
+  type: z.enum(["gst", "cess", "tds", "tcs"]),
+  rate: z
+    .union([
+      z.number(),
+      z
+        .string()
+        .regex(/^\d+(?:\.\d+)?$/)
+        .transform(Number),
+    ])
+    .pipe(z.number().min(0).max(100)),
+  effective_from: z.string().trim().nullable().optional(),
+  effective_to: z.string().trim().nullable().optional(),
+  is_active: z.boolean().optional(),
+});
+
+export const unitPaginatorSchema = paginatorSchema.extend({
+  data: z.array(referenceUnitSchema),
+});
+
+export const hsnSacPaginatorSchema = paginatorSchema.extend({
+  data: z.array(hsnSacCodeSchema),
+});
+
+export const taxRatePaginatorSchema = paginatorSchema.extend({
+  data: z.array(taxRateSchema),
+});
+
+export const unitEnvelopeSchema = z.object({ data: referenceUnitSchema });
+export const hsnSacEnvelopeSchema = z.object({ data: hsnSacCodeSchema });
+export const taxRateEnvelopeSchema = z.object({ data: taxRateSchema });
 
 export const stateSchema = z.object({
   code: z.string(),

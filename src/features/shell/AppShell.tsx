@@ -102,6 +102,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "◉",
         permission: "party.view",
       },
+      {
+        label: "Reference data",
+        to: "/masters/reference-data",
+        icon: "⌘",
+        permission: "master.view",
+      },
     ],
   },
 ];
@@ -124,6 +130,11 @@ const pageDetails: Record<
   "/masters/parties/new": {
     title: "New party",
     description: "Create a customer, vendor, or customer and vendor record.",
+    group: "Masters",
+  },
+  "/masters/reference-data": {
+    title: "Reference data",
+    description: "Manage units, HSN/SAC codes, and company tax rates.",
     group: "Masters",
   },
   "/prototypes/invoices": {

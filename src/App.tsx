@@ -28,7 +28,12 @@ import {
   SessionStore,
   type SessionSnapshot,
 } from "./features/session/sessionStore";
-import { CompanyScopedCache } from "./shared/api/companyCache";
+import {
+  CompanyScopedCache,
+  clearAllCompanyCaches,
+  switchAllCompanyCaches,
+} from "./shared/api/companyCache";
+import { abortInFlightRequests } from "./shared/api/httpClient";
 import { AppShell, DashboardPage } from "./features/shell/AppShell";
 import { ApiErrorBanner } from "./features/system/SystemScreens";
 import {
@@ -53,6 +58,11 @@ const PartyFormPage = lazy(() =>
 const PartyDetailPage = lazy(() =>
   import("./features/masters/PartyPages").then((module) => ({
     default: module.PartyDetailPage,
+  })),
+);
+const ReferenceDataPage = lazy(() =>
+  import("./features/masters/ReferenceDataPage").then((module) => ({
+    default: module.ReferenceDataPage,
   })),
 );
 const accountingPreviewEnabled =
@@ -440,7 +450,10 @@ function AppContent() {
     () =>
       new SessionStore(
         storage,
-        () => companyCache.clear(),
+        () => {
+          companyCache.clear();
+          clearAllCompanyCaches();
+        },
         (snapshot) => {
           setSessionSnapshot(snapshot);
           if (snapshot.state === "ended") {
@@ -649,7 +662,8 @@ function AppContent() {
   const handleCompanyChange = (nextCompanyId: string) => {
     storage.setSelectedCompany(nextCompanyId);
     setCompanyId(nextCompanyId);
-    companyCache.switchTo(nextCompanyId);
+    abortInFlightRequests();
+    switchAllCompanyCaches(nextCompanyId);
     setPermissions([]);
   };
 
@@ -672,7 +686,7 @@ function AppContent() {
     }
     const nextCompanyId = result.companies[0]?.id ?? companyId;
 
-    companyCache.switchTo(nextCompanyId);
+    switchAllCompanyCaches(nextCompanyId);
     setUser(result.user);
     setCompanies(result.companies);
     setMustChangePassword(result.user.must_change_password === true);
@@ -910,6 +924,22 @@ function AppContent() {
               >
                 <Suspense fallback={<RouteLoading />}>
                   <PartyFormPage
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/reference-data"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="master.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <ReferenceDataPage
                     permissions={effectivePermissions}
                     companyId={companyId}
                   />

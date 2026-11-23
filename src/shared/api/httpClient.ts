@@ -42,6 +42,7 @@ export type RequestOptions = RequestInit & {
   timeoutMs?: number;
   signal?: AbortSignal;
   parseJson?: boolean;
+  onResponse?: (response: Response) => void;
 };
 
 const inFlightRequests = new Set<AbortController>();
@@ -143,6 +144,7 @@ export async function apiRequest<T>(
     timeoutMs = 30000,
     signal,
     parseJson = true,
+    onResponse,
     ...rest
   } = options;
 
@@ -180,6 +182,7 @@ export async function apiRequest<T>(
       headers,
       signal: controller.signal,
     });
+    onResponse?.(response);
 
     if (response.status === 204 || response.status === 304) {
       return undefined as T;

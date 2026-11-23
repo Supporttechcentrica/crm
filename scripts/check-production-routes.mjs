@@ -14,7 +14,6 @@ async function collectFiles(directory) {
 
 const forbiddenRoutes = [
   "/masters/items",
-  "/masters/reference-data",
   "/masters/data-exchange",
   "/admin/team",
   "/admin/roles",

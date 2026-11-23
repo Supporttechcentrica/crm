@@ -6,6 +6,12 @@ export function clearAllCompanyCaches(): void {
   }
 }
 
+export function switchAllCompanyCaches(companyId: string): void {
+  for (const cache of companyCaches) {
+    cache.switchTo(companyId);
+  }
+}
+
 export class CompanyScopedCache {
   private activeCompanyId: string | null;
   private readonly values = new Map<string, unknown>();
