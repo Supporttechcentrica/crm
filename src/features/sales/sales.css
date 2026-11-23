@@ -19,9 +19,15 @@
 }
 .sales-filter-bar {
   display: grid;
-  grid-template-columns: repeat(2, minmax(180px, 280px));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
   margin-bottom: 16px;
+}
+.sales-pagination {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px;
 }
 .sales-filter-bar label,
 .sales-form-grid label,
@@ -130,7 +136,10 @@
 }
 .sales-line-row {
   display: grid;
-  grid-template-columns: minmax(160px, 1.4fr) minmax(160px, 1.4fr) repeat(3, minmax(100px, 0.7fr));
+  grid-template-columns: minmax(160px, 1.4fr) minmax(160px, 1.4fr) repeat(
+      3,
+      minmax(100px, 0.7fr)
+    );
   gap: 12px;
   align-items: end;
   border: 1px solid var(--color-border);

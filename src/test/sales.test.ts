@@ -1,61 +1,249 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  openFinancialYearSchema,
   salesCursorSchema,
   salesDocumentSchema,
   salesLineSchema,
+  salesVariantSchema,
+  shareCursorSchema,
+  shareSchema,
+  warehouseSchema,
 } from "../features/sales/salesSchemas";
 import {
   allowedConversionTargets,
   createCursorStack,
+  documentTypeLabel,
   estimateLines,
   validateIdempotencyKey,
 } from "../features/sales/salesLogic";
-import { RealSalesDataSource } from "../features/sales/salesDataSource";
-import { MockSalesDataSource, resetSalesMockData } from "../features/sales/salesMockDataSource";
+import {
+  getSalesDataSource,
+  isSalesMockMode,
+  RealSalesDataSource,
+} from "../features/sales/salesDataSource";
+import {
+  MockSalesDataSource,
+  resetSalesMockData,
+} from "../features/sales/salesMockDataSource";
 
-describe("sales schemas and logic", () => {
-  it("tolerates bare and wrapped document shapes", () => {
-    const bare = {
-      id: 1,
-      document_type: "sales_invoice",
-      status: "draft",
-      document_date: "2026-11-23",
-      party_id: 2,
-      lines: [{ quantity: 1, unit_price: "100.00" }],
-      totals: { grand_total: "118.00" },
-    };
-    expect(salesDocumentSchema.safeParse(bare).success).toBe(true);
-    expect(salesCursorSchema.safeParse({ data: [bare], next_cursor: null }).success).toBe(true);
+const sampleDocument = {
+  id: "doc-1",
+  document_type: "sales_invoice",
+  status: "draft",
+  document_date: "2026-11-23",
+  party_id: "party-1",
+  lines: [],
+  totals: { grand_total: "0.00" },
+};
+
+function respond(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = { "content-type": "application/json" },
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(body === undefined ? null : JSON.stringify(body), {
+          status,
+          headers,
+        }),
+    ),
+  );
+}
+
+function parsedUrl(input: RequestInfo | URL): URL {
+  return new URL(String(input), "https://finance.test");
+}
+
+beforeEach(() => {
+  sessionStorage.setItem("finance-crm:token", "test-token");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+});
+
+describe("sales schemas", () => {
+  it("accepts direct, wrapped, and tolerant document and cursor shapes", () => {
+    expect(salesDocumentSchema.safeParse(sampleDocument).success).toBe(true);
+    expect(
+      salesCursorSchema.safeParse({
+        data: [sampleDocument],
+        next_cursor: "n",
+        prev_cursor: "p",
+        next: "n2",
+        previous: "p2",
+        extra: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      salesCursorSchema.safeParse({
+        data: [sampleDocument],
+        next: null,
+        previous: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      salesDocumentSchema.safeParse({
+        ...sampleDocument,
+        totals: null,
+        lines: [
+          {
+            id: 1,
+            variant_id: 2,
+            variant: {
+              id: 2,
+              name: "Service",
+              sku: null,
+              tracking_mode: "none",
+              unit: "hr",
+            },
+            description: null,
+            quantity: "1.250",
+            unit_price: "10.00",
+            discount_percent: "0.00",
+            hsn_sac_code: null,
+            unit: null,
+            taxable_value: "10.00",
+            cgst_amount: "0.00",
+            sgst_amount: "0.00",
+            igst_amount: "0.00",
+            cess_amount: "0.00",
+            tax_amount: "0.00",
+            line_total: "10.00",
+            total: "10.00",
+            tracking_mode: "none",
+          },
+        ],
+      }).success,
+    ).toBe(true);
   });
 
-  it("preserves decimal strings and accepts unknown envelope fields", () => {
-    const line = salesLineSchema.parse({
-      variant_id: 7,
+  it("validates optional reference, warehouse, variant, and share schemas", () => {
+    expect(
+      openFinancialYearSchema.parse({
+        id: 1,
+        code: "2026-27",
+        start_date: "2026-04-01",
+        end_date: "2027-03-31",
+        status: "open",
+      }).id,
+    ).toBe("1");
+    expect(
+      warehouseSchema.parse({
+        id: "wh-1",
+        name: "Main",
+        code: null,
+        is_active: true,
+      }).name,
+    ).toBe("Main");
+    expect(
+      salesVariantSchema.parse({
+        id: 1,
+        name: "A",
+        sku: null,
+        unit: null,
+        product_type: "product",
+        tracking_mode: "batch",
+      }).id,
+    ).toBe("1");
+    expect(
+      salesVariantSchema.parse({
+        id: "v",
+        name: "B",
+        type: "service",
+        unit_name: "hr",
+      }).type,
+    ).toBe("service");
+    expect(
+      shareSchema.parse({ id: 1, status: "queued", channel: "email" }).id,
+    ).toBe("1");
+    expect(
+      shareCursorSchema.parse({
+        data: [{ id: "s", status: "sent" }],
+        next_cursor: null,
+      }).data,
+    ).toHaveLength(1);
+    expect(
+      openFinancialYearSchema.safeParse({ name: "missing id" }).success,
+    ).toBe(false);
+    expect(warehouseSchema.safeParse({ id: "wh", name: 7 }).success).toBe(
+      false,
+    );
+  });
+
+  it("preserves server decimal strings and rejects unknown statuses", () => {
+    const parsedLine = salesLineSchema.parse({
       quantity: "1.250",
       unit_price: 125,
       server_extension: "kept",
     });
-    expect(line.variant_id).toBe("7");
-    expect(line.quantity).toBe("1.250");
-    expect(line.unit_price).toBe("125");
+    expect(parsedLine.quantity).toBe("1.250");
+    expect(parsedLine.unit_price).toBe("125");
+    expect(parsedLine.server_extension).toBe("kept");
+    expect(
+      salesDocumentSchema.safeParse({ ...sampleDocument, status: "posted" })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("sales logic", () => {
+  it("supports next and previous cursor stack transitions", () => {
+    const empty = createCursorStack();
+    expect(empty.previousCursor()).toBeNull();
+    empty.pushNext("page-1");
+    empty.pushNext("page-2");
+    expect(empty.getCursor()).toBe("page-2");
+    expect(empty.previousCursor()).toBe("page-1");
+
+    const initialized = createCursorStack("page-1");
+    initialized.pushNext("page-2");
+    expect(initialized.previousCursor()).toBe("page-1");
   });
 
-  it("uses cursor stack for previous and next navigation", () => {
-    const stack = createCursorStack();
-    stack.pushNext("cursor-1");
-    stack.pushNext("cursor-2");
-    expect(stack.getCursor()).toBe("cursor-2");
-    expect(stack.previousCursor()).toBe("cursor-1");
-  });
-
-  it("calculates only estimates with line money values", () => {
-    expect(estimateLines([
-      { variant_id: "1", quantity: "2.000", unit_price: "100.00", discount_percent: "10" },
-    ])).toEqual({
+  it("estimates only subtotal, discount, and taxable values with money helpers", () => {
+    expect(
+      estimateLines([
+        {
+          variant_id: "v",
+          quantity: "2.000",
+          unit_price: "100.00",
+          discount_percent: "10",
+        },
+      ]),
+    ).toEqual({
       subtotal: "200.00",
       discount_total: "20.00",
       taxable_value: "180.00",
     });
+    expect(
+      estimateLines([
+        { variant_id: "v", quantity: "", unit_price: "", discount_percent: "" },
+      ]),
+    ).toEqual({
+      subtotal: "0.00",
+      discount_total: "0.00",
+      taxable_value: "0.00",
+    });
+    expect(estimateLines([]).taxable_value).toBe("0.00");
+  });
+
+  it.each([
+    ["sales_quote", "Sales quote"],
+    ["sales_order", "Sales order"],
+    ["delivery_challan", "Delivery challan"],
+    ["sales_invoice", "Sales invoice"],
+    ["sales_return", "Sales return"],
+    ["sales_credit_note", "Sales credit note"],
+    ["unexpected", "unexpected"],
+  ])("labels %s", (type, label) => {
+    expect(documentTypeLabel(type)).toBe(label);
   });
 
   it.each([
@@ -64,112 +252,464 @@ describe("sales schemas and logic", () => {
     ["delivery_challan", ["sales_invoice"]],
     ["sales_invoice", ["sales_return", "sales_credit_note"]],
     ["sales_return", []],
-  ])("maps conversion targets for %s", (type, targets) => {
+    ["sales_credit_note", []],
+    ["unknown", []],
+  ])("allows the expected conversions from %s", (type, targets) => {
     expect(allowedConversionTargets(type)).toEqual(targets);
   });
 
-  it("validates idempotency keys and rejects unsafe values", () => {
+  it("validates the allowed idempotency key alphabet and length", () => {
     expect(validateIdempotencyKey("Ab12._:-key")).toBe(true);
+    expect(validateIdempotencyKey("a".repeat(8))).toBe(true);
+    expect(validateIdempotencyKey("a".repeat(100))).toBe(true);
     expect(validateIdempotencyKey("short")).toBe(false);
-    expect(validateIdempotencyKey("invalid key here")).toBe(false);
+    expect(validateIdempotencyKey("a".repeat(101))).toBe(false);
+    expect(validateIdempotencyKey("unsafe key")).toBe(false);
+  });
+});
+
+describe("real sales data source", () => {
+  it("sends list filters, company/auth headers, and accepts both cursor envelopes", async () => {
+    const payload = {
+      data: [sampleDocument],
+      next_cursor: "next",
+      prev_cursor: null,
+    };
+    respond(200, payload);
+    const source = new RealSalesDataSource();
+    const result = await source.list("C-7", {
+      document_type: "sales_invoice",
+      status: "issued",
+      party_id: "party-1",
+      from_date: "2026-11-01",
+      to_date: "2026-11-30",
+      per_page: 10,
+      cursor: "cursor-1",
+    });
+    expect(result.data).toHaveLength(1);
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe("/api/v1/sales/documents");
+    expect(Object.fromEntries(parsedUrl(url).searchParams)).toEqual({
+      document_type: "sales_invoice",
+      status: "issued",
+      party_id: "party-1",
+      from_date: "2026-11-01",
+      to_date: "2026-11-30",
+      per_page: "10",
+      cursor: "cursor-1",
+    });
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer test-token",
+    );
+    expect(new Headers(init.headers).get("X-Company-ID")).toBe("C-7");
+    respond(200, {
+      data: [sampleDocument],
+      next: "next-2",
+      previous: "prev-2",
+    });
+    await expect(source.list("C-7", {})).resolves.toMatchObject({
+      next: "next-2",
+      previous: "prev-2",
+    });
+    const [sparseUrl] = vi.mocked(fetch).mock.calls[0] as [RequestInfo | URL];
+    expect(parsedUrl(sparseUrl).searchParams.get("per_page")).toBe("25");
+    expect(parsedUrl(sparseUrl).searchParams.has("cursor")).toBe(false);
+    respond(200, {
+      data: { data: [sampleDocument], next_cursor: null, prev_cursor: null },
+    });
+    await expect(source.list("C-7", {})).resolves.toMatchObject({
+      data: [expect.objectContaining({ id: "doc-1" })],
+    });
   });
 
-  it("uses real data-source endpoints for list, detail, and writes", async () => {
-    sessionStorage.setItem("finance-crm:token", "test-token");
-    const document = {
-      id: "doc-1",
-      document_type: "sales_invoice",
-      status: "draft",
-      document_date: "2026-11-23",
-      party_id: "party-1",
-      lines: [],
-      totals: { grand_total: "0.00" },
-    };
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: document }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    })));
+  it("covers bare and wrapped detail plus all document mutations and payload headers", async () => {
     const source = new RealSalesDataSource();
-    await expect(source.get("C-1", "doc-1")).resolves.toMatchObject({ id: "doc-1" });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [document] }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    })));
-    await expect(source.list("C-1", { per_page: 25 })).resolves.toMatchObject({ data: [document] });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: document }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    })));
-    await expect(source.create("C-1", {
+    respond(200, sampleDocument);
+    await expect(source.get("C-7", "a/b")).resolves.toMatchObject({
+      id: "doc-1",
+    });
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain(
+      "/api/v1/sales/documents/a%2Fb",
+    );
+
+    const createInput = {
       financial_year_id: "fy-1",
-      document_type: "sales_invoice",
+      document_type: "sales_invoice" as const,
       document_date: "2026-11-23",
       party_id: "party-1",
       place_of_supply: "27",
-      supply_category: "domestic",
-      lines: [{ variant_id: "v-1", quantity: "1.000", unit_price: "100.00" }],
-    }, "Ab12._:-key")).resolves.toMatchObject({ id: "doc-1" });
-    await expect(source.update("C-1", "doc-1", { notes: "Updated" })).resolves.toMatchObject({ id: "doc-1" });
-    await expect(source.issue("C-1", "doc-1")).resolves.toMatchObject({ id: "doc-1" });
-    await expect(source.convert("C-1", "doc-1", { document_type: "sales_credit_note" }, "Cd34._:-key")).resolves.toMatchObject({ id: "doc-1" });
-    await expect(source.cancel("C-1", "doc-1")).resolves.toMatchObject({ id: "doc-1" });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [] }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    })));
-    await expect(source.listOpenFinancialYears("C-1")).resolves.toEqual([]);
-    await expect(source.listWarehouses("C-1")).resolves.toEqual([]);
-    await expect(source.listVariants("C-1", "")).resolves.toEqual([]);
-    await expect(source.shares("C-1", "doc-1")).resolves.toMatchObject({ data: [] });
+      supply_category: "domestic" as const,
+      lines: [
+        {
+          variant_id: "v-1",
+          quantity: "1.250",
+          unit_price: "100.00",
+          cess_rate_id: "cess-1",
+        },
+      ],
+    };
+    const documentResponse = { data: sampleDocument };
+    const mutations: Array<{
+      run: () => Promise<unknown>;
+      method: string;
+      path: string;
+      body?: unknown;
+      idempotencyKey?: string;
+    }> = [
+      {
+        run: () => source.create("C-7", createInput, "create-key-1"),
+        method: "POST",
+        path: "/api/v1/sales/documents",
+        body: createInput,
+        idempotencyKey: "create-key-1",
+      },
+      {
+        run: () => source.update("C-7", "doc-1", { notes: "updated" }),
+        method: "PUT",
+        path: "/api/v1/sales/documents/doc-1",
+        body: { notes: "updated" },
+      },
+      {
+        run: () => source.issue("C-7", "doc-1"),
+        method: "POST",
+        path: "/api/v1/sales/documents/doc-1/issue",
+      },
+      {
+        run: () =>
+          source.convert(
+            "C-7",
+            "doc-1",
+            { document_type: "sales_return" },
+            "convert-key-1",
+          ),
+        method: "POST",
+        path: "/api/v1/sales/documents/doc-1/convert",
+        body: { document_type: "sales_return" },
+        idempotencyKey: "convert-key-1",
+      },
+      {
+        run: () => source.cancel("C-7", "doc-1"),
+        method: "POST",
+        path: "/api/v1/sales/documents/doc-1/cancel",
+      },
+    ];
+    for (const mutation of mutations) {
+      respond(200, documentResponse);
+      await mutation.run();
+      const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+        RequestInfo | URL,
+        RequestInit,
+      ];
+      expect(String(url)).toContain(mutation.path);
+      expect(init.method).toBe(mutation.method);
+      expect(new Headers(init.headers).get("X-Company-ID")).toBe("C-7");
+      expect(new Headers(init.headers).get("Authorization")).toBe(
+        "Bearer test-token",
+      );
+      if (mutation.body) {
+        expect(new Headers(init.headers).get("Content-Type")).toBe(
+          "application/json",
+        );
+        expect(JSON.parse(String(init.body))).toEqual(mutation.body);
+      }
+      if (mutation.idempotencyKey) {
+        expect(new Headers(init.headers).get("Idempotency-Key")).toBe(
+          mutation.idempotencyKey,
+        );
+      }
+    }
+
+    respond(204, undefined);
+    await expect(source.deleteDraft("C-7", "doc-1")).resolves.toBeUndefined();
+    expect((vi.mocked(fetch).mock.calls[0][1] as RequestInit).method).toBe(
+      "DELETE",
+    );
   });
 
-  it("covers mock data-source mutations and reference lookups", async () => {
+  it("loads open years, warehouses, variants, shares and authenticated PDF blobs", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, { data: [{ id: "fy-1", name: "2026-27", status: "open" }] });
+    await expect(source.listOpenFinancialYears("C-7")).resolves.toMatchObject([
+      { id: "fy-1" },
+    ]);
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(
+      "/api/v1/financial-years?status=open",
+    );
+    respond(200, [{ id: "wh-1", name: "Main" }]);
+    await expect(source.listWarehouses("C-7")).resolves.toMatchObject([
+      { id: "wh-1" },
+    ]);
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(
+      "/api/v1/warehouses?is_active=true&per_page=100",
+    );
+    respond(200, [{ id: "fy-2", name: "2027-28", status: "open" }]);
+    await expect(source.listOpenFinancialYears("C-7")).resolves.toMatchObject([
+      { id: "fy-2" },
+    ]);
+    respond(200, { data: [{ id: "wh-2", name: "Secondary" }] });
+    await expect(source.listWarehouses("C-7")).resolves.toMatchObject([
+      { id: "wh-2" },
+    ]);
+    respond(200, [{ id: "v-2", name: "Service", type: "service" }]);
+    await expect(source.listVariants("C-7", "")).resolves.toMatchObject([
+      { id: "v-2" },
+    ]);
+    respond(200, { data: [{ id: "v-1", name: "Item", type: "product" }] });
+    await expect(source.listVariants("C-7", "Item")).resolves.toMatchObject([
+      { id: "v-1" },
+    ]);
+    const [variantUrl] = vi.mocked(fetch).mock.calls[0] as [RequestInfo | URL];
+    expect(parsedUrl(variantUrl).pathname).toBe("/api/v1/products/variants");
+    expect(Object.fromEntries(parsedUrl(variantUrl).searchParams)).toEqual({
+      q: "Item",
+      per_page: "25",
+    });
+    respond(200, {
+      data: [{ id: "share-1", status: "queued" }],
+      next_cursor: "next",
+    });
+    await expect(
+      source.shares("C-7", "doc-1", "share-cursor"),
+    ).resolves.toMatchObject({ next_cursor: "next" });
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain(
+      "?per_page=25&cursor=share-cursor",
+    );
+    respond(200, {
+      data: { data: [{ id: "share-2", status: "sent" }], next_cursor: null },
+    });
+    await expect(source.shares("C-7", "doc-1")).resolves.toMatchObject({
+      data: [{ id: "share-2" }],
+    });
+    respond(200, undefined, { "content-type": "application/pdf" });
+    await expect(source.downloadPdf("C-7", "doc-1")).resolves.toMatchObject({
+      type: "application/pdf",
+    });
+    const [pdfUrl, pdfInit] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(String(pdfUrl)).toContain("/api/v1/sales/documents/doc-1/pdf");
+    expect(new Headers(pdfInit.headers).get("X-Company-ID")).toBe("C-7");
+    expect(new Headers(pdfInit.headers).get("Authorization")).toBe(
+      "Bearer test-token",
+    );
+    respond(403, { message: "PDF forbidden" });
+    await expect(source.downloadPdf("C-7", "doc-1")).rejects.toMatchObject({
+      status: 403,
+      message: "The PDF could not be downloaded.",
+    });
+  });
+
+  it.each([
+    [
+      422,
+      {
+        message: "Invalid fields",
+        errors: { lines: [{ quantity: ["Invalid quantity"] }] },
+        request_id: "body-id",
+      },
+      {},
+      "lines.0.quantity",
+      "Invalid fields",
+      undefined,
+    ],
+    [
+      409,
+      { message: "Idempotency conflict" },
+      {},
+      undefined,
+      "Idempotency conflict",
+      undefined,
+    ],
+    [403, { message: "Forbidden" }, {}, undefined, "Forbidden", undefined],
+    [
+      429,
+      { message: "Slow down" },
+      { "retry-after": "9" },
+      undefined,
+      "Slow down",
+      9,
+    ],
+  ])(
+    "surfaces API status %s, dotted errors, request ID, and Retry-After",
+    async (
+      status,
+      body,
+      extraHeaders,
+      errorField,
+      message,
+      retryAfterSeconds,
+    ) => {
+      respond(status, body, {
+        "content-type": "application/json",
+        "x-request-id": "header-id",
+        ...extraHeaders,
+      });
+      await expect(
+        new RealSalesDataSource().get("C-7", "doc-1"),
+      ).rejects.toMatchObject({
+        status,
+        message,
+        requestId: "header-id",
+        ...(errorField
+          ? { errors: { [errorField]: ["Invalid quantity"] } }
+          : {}),
+        ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
+      });
+    },
+  );
+
+  it("uses body request ID when the response header is absent", async () => {
+    respond(403, { message: "Forbidden", request_id: "body-id" });
+    await expect(
+      new RealSalesDataSource().get("C-7", "doc-1"),
+    ).rejects.toMatchObject({ requestId: "body-id" });
+  });
+
+  it("rejects malformed document, list, reference, variant, and share responses", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, { data: { id: "bad" } });
+    await expect(source.get("C-7", "bad")).rejects.toMatchObject({
+      status: 502,
+      kind: "contract",
+    });
+    respond(200, { data: [{ id: "bad" }] });
+    await expect(source.list("C-7", {})).rejects.toMatchObject({
+      kind: "contract",
+    });
+    respond(200, { data: [{ name: "missing id" }] });
+    await expect(source.listOpenFinancialYears("C-7")).rejects.toMatchObject({
+      kind: "contract",
+    });
+    respond(200, { data: [{ id: "wh" }] });
+    await expect(source.listWarehouses("C-7")).rejects.toMatchObject({
+      kind: "contract",
+    });
+    respond(200, { data: [{ id: "v" }] });
+    await expect(source.listVariants("C-7", "")).rejects.toMatchObject({
+      kind: "contract",
+    });
+    respond(200, { data: [{ id: "share", status: "unknown" }] });
+    await expect(source.shares("C-7", "doc-1")).rejects.toMatchObject({
+      kind: "contract",
+    });
+  });
+
+  it("aborts an in-flight company-scoped read when the company context changes", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      ),
+    );
+    const controller = new AbortController();
+    const pending = new RealSalesDataSource().list(
+      "C-7",
+      {},
+      controller.signal,
+    );
+    const result = expect(pending).rejects.toMatchObject({ kind: "aborted" });
+    controller.abort();
+    await result;
+    const [, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(init.signal?.aborted).toBe(true);
+  });
+
+  it("selects mock mode only for development mock configuration", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    expect(isSalesMockMode()).toBe(true);
+    await expect(getSalesDataSource()).resolves.toBeInstanceOf(
+      MockSalesDataSource,
+    );
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    expect(isSalesMockMode()).toBe(false);
+    await expect(getSalesDataSource()).resolves.toBeInstanceOf(
+      RealSalesDataSource,
+    );
+    vi.stubEnv("DEV", false);
+    await expect(getSalesDataSource()).resolves.toBeInstanceOf(
+      RealSalesDataSource,
+    );
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("PROD", true);
+    expect(isSalesMockMode()).toBe(false);
+  });
+});
+
+describe("mock sales data source", () => {
+  it("filters, mutates, returns reference records, and reports missing records", async () => {
     resetSalesMockData();
     const source = new MockSalesDataSource();
-    const list = await source.list("C-1", { per_page: 25 });
-    expect(list.data).toHaveLength(1);
-    const document = await source.create("C-1", {
+    expect(
+      (await source.list("C-1", { document_type: "sales_quote" })).data,
+    ).toHaveLength(0);
+    expect(
+      (await source.list("C-1", { document_type: "sales_invoice" })).data,
+    ).toHaveLength(1);
+    expect(
+      (await source.list("C-1", { status: "cancelled" })).data,
+    ).toHaveLength(0);
+    expect(
+      (await source.list("C-1", { status: "issued", party_id: "fake-party-1" }))
+        .data,
+    ).toHaveLength(1);
+    await expect(source.get("C-1", "missing")).rejects.toThrow("404");
+    const createBody = {
       financial_year_id: "fy-1",
-      document_type: "sales_quote",
+      document_type: "sales_quote" as const,
       document_date: "2026-11-23",
-      party_id: "party-1",
+      party_id: "fake-party-1",
       place_of_supply: "27",
-      supply_category: "domestic",
-      lines: [{ variant_id: "v-1", quantity: "1.000", unit_price: "100.00" }],
+      supply_category: "domestic" as const,
+      lines: [
+        {
+          variant_id: "fake-variant-1",
+          quantity: "1.000",
+          unit_price: "100.00",
+        },
+      ],
+    };
+    const created = await source.create("C-1", createBody);
+    expect(created.status).toBe("draft");
+    expect(
+      (await source.update("C-1", created.id, { notes: "updated" })).notes,
+    ).toBe("updated");
+    await expect(source.update("C-1", "missing", {})).rejects.toThrow("404");
+    const orphan = await source.create("C-1", {
+      ...createBody,
+      party_id: "missing-party",
+      lines: [],
     });
-    expect(document.status).toBe("draft");
-    expect((await source.update("C-1", document.id, { notes: "test" })).notes).toBe("test");
-    expect((await source.issue("C-1", document.id)).status).toBe("issued");
-    expect((await source.cancel("C-1", document.id)).status).toBe("cancelled");
-    expect((await source.convert("C-1", document.id, {
-      document_type: "sales_order",
-      financial_year_id: "fy-1",
-      document_date: "2026-11-23",
-      party_id: "party-1",
-      place_of_supply: "27",
-      supply_category: "domestic",
-      lines: [{ variant_id: "v-1", quantity: "1.000", unit_price: "100.00" }],
-    })).document_type).toBe("sales_order");
-    await source.deleteDraft("C-1", document.id);
+    expect(orphan.party).toBeUndefined();
+    expect((await source.issue("C-1", created.id)).status).toBe("issued");
+    await expect(source.issue("C-1", "missing")).rejects.toThrow("404");
+    expect((await source.cancel("C-1", created.id)).status).toBe("cancelled");
+    await expect(source.cancel("C-1", "missing")).rejects.toThrow("404");
+    expect(
+      (await source.convert("C-1", created.id, createBody)).document_type,
+    ).toBe("sales_quote");
+    await source.deleteDraft("C-1", created.id);
     expect((await source.listOpenFinancialYears())[0].status).toBe("open");
     expect((await source.listWarehouses())[0].name).toContain("warehouse");
-    expect((await source.listVariants()).some((variant) => variant.tracking_mode === "batch")).toBe(true);
+    expect(
+      (await source.listVariants()).some(
+        (variant) => variant.tracking_mode === "batch",
+      ),
+    ).toBe(true);
     expect((await source.downloadPdf()).type).toBe("application/pdf");
-  });
-
-  it("covers cursor, conversion, and estimate branches", () => {
-    const stack = createCursorStack("start");
-    stack.pushNext("next");
-    expect(stack.previousCursor()).toBe("start");
-    expect(estimateLines([])).toEqual({ subtotal: "0.00", discount_total: "0.00", taxable_value: "0.00" });
-    expect(allowedConversionTargets("sales_credit_note")).toEqual([]);
-    expect(salesDocumentSchema.safeParse({
-      id: "doc",
-      document_type: "sales_return",
-      status: "cancelled",
-      document_date: "2026-11-23",
-      party_id: "party",
-      totals: null,
-    }).success).toBe(true);
+    expect((await source.shares()).data).toEqual([]);
+    resetSalesMockData();
+    expect((await source.list("C-1", {})).data).toHaveLength(1);
   });
 });

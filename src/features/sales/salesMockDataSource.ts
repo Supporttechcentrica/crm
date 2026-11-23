@@ -11,11 +11,21 @@ import type {
 } from "./salesDataSource";
 
 const parties = [
-  { id: "fake-party-1", display_name: "Sample Retail Customer", email: "mock@example.test", state_code: "27" },
-  { id: "fake-party-2", display_name: "Sample Workshop", email: null, state_code: "29" },
+  {
+    id: "fake-party-1",
+    display_name: "Sample Retail Customer",
+    email: "mock@example.test",
+    state_code: "27",
+  },
+  {
+    id: "fake-party-2",
+    display_name: "Sample Workshop",
+    email: null,
+    state_code: "29",
+  },
 ];
 
-let documents: SalesDocument[] = [
+const initialDocuments: SalesDocument[] = [
   {
     id: "fake-doc-1",
     document_type: "sales_invoice",
@@ -28,23 +38,30 @@ let documents: SalesDocument[] = [
     party: parties[0],
     place_of_supply: "27",
     supply_category: "domestic",
-    lines: [{
-      id: "fake-line-1",
-      variant_id: "fake-variant-1",
-      variant: { id: "fake-variant-1", name: "Sample Service Variant", sku: "SAMPLE-SVC", tracking_mode: "none" },
-      description: "Mock service line",
-      quantity: "1.000",
-      unit_price: "1000.00",
-      discount_percent: "0.00",
-      hsn_sac_code: "998313",
-      unit: "service",
-      taxable_value: "1000.00",
-      cgst_amount: "90.00",
-      sgst_amount: "90.00",
-      igst_amount: "0.00",
-      cess_amount: "0.00",
-      line_total: "1180.00",
-    }],
+    lines: [
+      {
+        id: "fake-line-1",
+        variant_id: "fake-variant-1",
+        variant: {
+          id: "fake-variant-1",
+          name: "Sample Service Variant",
+          sku: "SAMPLE-SVC",
+          tracking_mode: "none",
+        },
+        description: "Mock service line",
+        quantity: "1.000",
+        unit_price: "1000.00",
+        discount_percent: "0.00",
+        hsn_sac_code: "998313",
+        unit: "service",
+        taxable_value: "1000.00",
+        cgst_amount: "90.00",
+        sgst_amount: "90.00",
+        igst_amount: "0.00",
+        cess_amount: "0.00",
+        line_total: "1180.00",
+      },
+    ],
     totals: {
       subtotal: "1000.00",
       discount_total: "0.00",
@@ -60,16 +77,24 @@ let documents: SalesDocument[] = [
   },
 ];
 
+let documents: SalesDocument[] = initialDocuments.map((item) => ({ ...item }));
+
 export function resetSalesMockData(): void {
-  documents = documents.map((item) => ({ ...item }));
+  documents = initialDocuments.map((item) => ({ ...item }));
 }
 
 export class MockSalesDataSource implements SalesDataSource {
-  async list(_companyId: string, params: SalesListParams): Promise<SalesCursor> {
+  async list(
+    _companyId: string,
+    params: SalesListParams,
+  ): Promise<SalesCursor> {
     let rows = [...documents];
-    if (params.document_type && params.document_type !== "all") rows = rows.filter((row) => row.document_type === params.document_type);
-    if (params.status && params.status !== "all") rows = rows.filter((row) => row.status === params.status);
-    if (params.party_id) rows = rows.filter((row) => row.party_id === params.party_id);
+    if (params.document_type && params.document_type !== "all")
+      rows = rows.filter((row) => row.document_type === params.document_type);
+    if (params.status && params.status !== "all")
+      rows = rows.filter((row) => row.status === params.status);
+    if (params.party_id)
+      rows = rows.filter((row) => row.party_id === params.party_id);
     return { data: rows, next_cursor: null, prev_cursor: null };
   }
   async get(_companyId: string, id: string): Promise<SalesDocument> {
@@ -77,7 +102,10 @@ export class MockSalesDataSource implements SalesDataSource {
     if (!found) throw new Error("404");
     return found;
   }
-  async create(_companyId: string, input: SalesCreateInput): Promise<SalesDocument> {
+  async create(
+    _companyId: string,
+    input: SalesCreateInput,
+  ): Promise<SalesDocument> {
     const created: SalesDocument = {
       id: `fake-doc-${documents.length + 1}`,
       document_type: input.document_type,
@@ -100,12 +128,21 @@ export class MockSalesDataSource implements SalesDataSource {
         discount_percent: line.discount_percent ?? "0.00",
         description: line.description,
       })),
-      totals: { subtotal: "0.00", discount_total: "0.00", taxable_value: "0.00", grand_total: "0.00" },
+      totals: {
+        subtotal: "0.00",
+        discount_total: "0.00",
+        taxable_value: "0.00",
+        grand_total: "0.00",
+      },
     };
     documents = [created, ...documents];
     return created;
   }
-  async update(_companyId: string, id: string, input: Partial<SalesCreateInput>): Promise<SalesDocument> {
+  async update(
+    _companyId: string,
+    id: string,
+    input: Partial<SalesCreateInput>,
+  ): Promise<SalesDocument> {
     const index = documents.findIndex((item) => item.id === id);
     if (index < 0) throw new Error("404");
     documents[index] = { ...documents[index], ...input };
@@ -117,10 +154,18 @@ export class MockSalesDataSource implements SalesDataSource {
   async issue(_companyId: string, id: string): Promise<SalesDocument> {
     const index = documents.findIndex((item) => item.id === id);
     if (index < 0) throw new Error("404");
-    documents[index] = { ...documents[index], status: "issued", document_number: `DOC-2026-27-${String(index + 1).padStart(6, "0")}` };
+    documents[index] = {
+      ...documents[index],
+      status: "issued",
+      document_number: `DOC-2026-27-${String(index + 1).padStart(6, "0")}`,
+    };
     return documents[index];
   }
-  async convert(_companyId: string, _id: string, input: Record<string, unknown>): Promise<SalesDocument> {
+  async convert(
+    _companyId: string,
+    _id: string,
+    input: Record<string, unknown>,
+  ): Promise<SalesDocument> {
     return this.create(_companyId, input as unknown as SalesCreateInput);
   }
   async cancel(_companyId: string, id: string): Promise<SalesDocument> {
@@ -130,16 +175,61 @@ export class MockSalesDataSource implements SalesDataSource {
     return documents[index];
   }
   async listOpenFinancialYears(): Promise<FinancialYear[]> {
-    return [{ id: "fake-fy-1", name: "2026-27", start_date: "2026-04-01", end_date: "2027-03-31", status: "open" }];
+    return [
+      {
+        id: "fake-fy-1",
+        name: "2026-27",
+        start_date: "2026-04-01",
+        end_date: "2027-03-31",
+        status: "open",
+      },
+    ];
   }
   async listWarehouses(): Promise<Warehouse[]> {
-    return [{ id: "fake-warehouse-1", name: "Main mock warehouse", code: "MAIN", is_active: true }];
+    return [
+      {
+        id: "fake-warehouse-1",
+        name: "Main mock warehouse",
+        code: "MAIN",
+        is_active: true,
+      },
+    ];
   }
   async listVariants(): Promise<SalesVariant[]> {
     return [
-      { id: "fake-variant-1", name: "Sample Consulting", sku: "SAMPLE-SVC", unit: "service", tracking_mode: "none", tax_rate_id: null, product_name: "Sample consulting service", is_active: true },
-      { id: "fake-variant-2", name: "Sample Notebook", sku: "SAMPLE-NB", unit: "pcs", tracking_mode: "none", tax_rate_id: "fake-tax-1", product_name: "Sample ledger notebook", is_active: true },
-      { id: "fake-variant-3", name: "Sample Batch Item", sku: "SAMPLE-BATCH", unit: "pcs", tracking_mode: "batch", tax_rate_id: "fake-tax-1", product_name: "Sample tracked item", is_active: true },
+      {
+        id: "fake-variant-1",
+        name: "Sample Consulting",
+        sku: "SAMPLE-SVC",
+        unit: "service",
+        product_type: "service",
+        tracking_mode: "none",
+        tax_rate_id: null,
+        product_name: "Sample consulting service",
+        is_active: true,
+      },
+      {
+        id: "fake-variant-2",
+        name: "Sample Notebook",
+        sku: "SAMPLE-NB",
+        unit: "pcs",
+        product_type: "product",
+        tracking_mode: "none",
+        tax_rate_id: "fake-tax-1",
+        product_name: "Sample ledger notebook",
+        is_active: true,
+      },
+      {
+        id: "fake-variant-3",
+        name: "Sample Batch Item",
+        sku: "SAMPLE-BATCH",
+        unit: "pcs",
+        product_type: "product",
+        tracking_mode: "batch",
+        tax_rate_id: "fake-tax-1",
+        product_name: "Sample tracked item",
+        is_active: true,
+      },
     ];
   }
   async downloadPdf(): Promise<Blob> {

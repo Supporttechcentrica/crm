@@ -1,4 +1,9 @@
-import { addMoney, multiplyMoney, percentageOfMoney, roundMoney } from "../../shared/lib/money";
+import {
+  addMoney,
+  multiplyMoney,
+  percentageOfMoney,
+  roundMoney,
+} from "../../shared/lib/money";
 
 export type SalesLineEstimate = {
   variant_id: string;
@@ -10,13 +15,11 @@ export type SalesLineEstimate = {
 export function createCursorStack(initialCursor: string | null = null) {
   let cursor = initialCursor;
   const previous: string[] = [];
-  const next: string[] = [];
   return {
     getCursor: () => cursor,
     pushNext(nextCursor: string) {
       if (cursor) previous.push(cursor);
       cursor = nextCursor;
-      next.push(nextCursor);
     },
     previousCursor() {
       if (previous.length === 0) return null;
@@ -31,8 +34,14 @@ export function estimateLines(lines: SalesLineEstimate[]) {
   let discount = "0.00";
   let taxable = "0.00";
   for (const line of lines) {
-    const lineSubtotal = multiplyMoney(line.unit_price || "0", line.quantity || "0");
-    const lineDiscount = percentageOfMoney(lineSubtotal, line.discount_percent || "0");
+    const lineSubtotal = multiplyMoney(
+      line.unit_price || "0",
+      line.quantity || "0",
+    );
+    const lineDiscount = percentageOfMoney(
+      lineSubtotal,
+      line.discount_percent || "0",
+    );
     const lineTaxable = roundMoney(addMoney(lineSubtotal, `-${lineDiscount}`));
     subtotal = addMoney(subtotal, lineSubtotal);
     discount = addMoney(discount, lineDiscount);
@@ -63,7 +72,8 @@ export function documentTypeLabel(type: string): string {
 
 export function allowedConversionTargets(type: string): string[] {
   if (type === "sales_quote") return ["sales_order"];
-  if (type === "sales_order" || type === "delivery_challan") return ["sales_invoice"];
+  if (type === "sales_order" || type === "delivery_challan")
+    return ["sales_invoice"];
   if (type === "sales_invoice") return ["sales_return", "sales_credit_note"];
   return [];
 }

@@ -1,122 +1,1063 @@
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
-import { SalesBuilderPage, SalesDetailPage, SalesListPage } from "../features/sales/SalesPages";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../shared/api/httpClient";
+import {
+  SalesBuilderPage,
+  SalesDetailPage,
+  SalesListPage,
+} from "../features/sales/SalesPages";
+import type { SalesDocument } from "../features/sales/salesDataSource";
+import type { ReactNode } from "react";
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  get: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  deleteDraft: vi.fn(),
+  issue: vi.fn(),
+  convert: vi.fn(),
+  cancel: vi.fn(),
+  listOpenFinancialYears: vi.fn(),
+  listWarehouses: vi.fn(),
+  listVariants: vi.fn(),
+  downloadPdf: vi.fn(),
+  shares: vi.fn(),
+  partyList: vi.fn(),
+  keyCounter: 0,
+}));
 
 vi.mock("../features/sales/salesDataSource", async () => {
-  const actual = await vi.importActual<typeof import("../features/sales/salesDataSource")>(
-    "../features/sales/salesDataSource",
-  );
+  const actual = await vi.importActual<
+    typeof import("../features/sales/salesDataSource")
+  >("../features/sales/salesDataSource");
   return {
     ...actual,
     getSalesDataSource: vi.fn(async () => ({
-      list: vi.fn(async () => ({
-        data: [{
-          id: "doc-1",
-          document_type: "sales_invoice",
-          status: "issued",
-          document_number: "SI-2026-27-000001",
-          document_date: "2026-11-23",
-          due_date: "2026-12-23",
-          party_id: "party-1",
-          party: { id: "party-1", display_name: "Sample customer" },
-          place_of_supply: "27",
-          supply_category: "domestic",
-          financial_year_id: "fy-1",
-          lines: [],
-          totals: { grand_total: "1180.00" },
-        }],
-        next_cursor: null,
-        prev_cursor: null,
-      })),
-      get: vi.fn(async () => ({
-        id: "doc-1",
-        document_type: "sales_invoice",
-        status: "issued",
-        document_number: "SI-2026-27-000001",
-        document_date: "2026-11-23",
-        due_date: "2026-12-23",
-        party_id: "party-1",
-        party: { id: "party-1", display_name: "Sample customer" },
-        place_of_supply: "27",
-        supply_category: "domestic",
-        financial_year_id: "fy-1",
-        lines: [],
-        totals: { subtotal: "1000.00", tax_total: "180.00", grand_total: "1180.00" },
-      })),
-      listOpenFinancialYears: vi.fn(async () => [{ id: "fy-1", name: "2026-27", status: "open" }]),
-      listWarehouses: vi.fn(async () => [{ id: "wh-1", name: "Main warehouse", is_active: true }]),
-      listVariants: vi.fn(async () => [
-        { id: "tracked", name: "Tracked item", tracking_mode: "batch", unit: "pcs", is_active: true },
-        { id: "service", name: "Sample service", tracking_mode: "none", unit: "service", is_active: true },
-      ]),
-      create: vi.fn(),
-      update: vi.fn(),
-      deleteDraft: vi.fn(),
-      issue: vi.fn(),
-      convert: vi.fn(),
-      cancel: vi.fn(),
-      downloadPdf: vi.fn(),
-      shares: vi.fn(),
+      list: mocks.list,
+      get: mocks.get,
+      create: mocks.create,
+      update: mocks.update,
+      deleteDraft: mocks.deleteDraft,
+      issue: mocks.issue,
+      convert: mocks.convert,
+      cancel: mocks.cancel,
+      listOpenFinancialYears: mocks.listOpenFinancialYears,
+      listWarehouses: mocks.listWarehouses,
+      listVariants: mocks.listVariants,
+      downloadPdf: mocks.downloadPdf,
+      shares: mocks.shares,
     })),
+    newIdempotencyKey: vi.fn(() => `key000000${++mocks.keyCounter}`),
   };
+});
+
+it("surfaces party lookup failures in the builder", async () => {
+  mocks.partyList.mockRejectedValueOnce(new Error("Party service unavailable"));
+  renderBuilder();
+  expect(await screen.findByText("Party service unavailable")).toBeVisible();
 });
 
 vi.mock("../features/masters/partyDataSource", () => ({
   getPartyDataSource: vi.fn(async () => ({
-    list: vi.fn(async () => ({
-      data: [{ id: "party-1", display_name: "Sample customer", type: "customer", state_code: "27", is_active: true, addresses: [] }],
-      current_page: 1,
-      last_page: 1,
-      per_page: 100,
-      total: 1,
-    })),
+    list: mocks.partyList,
   })),
 }));
 
+const issuedDocument: SalesDocument = {
+  id: "doc-1",
+  document_type: "sales_invoice",
+  status: "issued",
+  document_number: "SI-2026-27-000001",
+  document_date: "2026-11-23",
+  due_date: "2026-12-23",
+  party_id: "party-1",
+  party: { id: "party-1", display_name: "Sample customer" },
+  place_of_supply: "27",
+  supply_category: "domestic",
+  financial_year_id: "fy-1",
+  lines: [],
+  totals: { subtotal: "1000.00", tax_total: "180.00", grand_total: "1180.00" },
+};
+
+const draftDocument: SalesDocument = {
+  ...issuedDocument,
+  status: "draft",
+  document_number: null,
+};
+const previousCreateObjectURL = Object.getOwnPropertyDescriptor(
+  URL,
+  "createObjectURL",
+);
+const previousRevokeObjectURL = Object.getOwnPropertyDescriptor(
+  URL,
+  "revokeObjectURL",
+);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  if (previousCreateObjectURL)
+    Object.defineProperty(URL, "createObjectURL", previousCreateObjectURL);
+  else delete (URL as Partial<typeof URL>).createObjectURL;
+  if (previousRevokeObjectURL)
+    Object.defineProperty(URL, "revokeObjectURL", previousRevokeObjectURL);
+  else delete (URL as Partial<typeof URL>).revokeObjectURL;
+});
+
+function LocationOutput() {
+  const location = useLocation();
+  return (
+    <output aria-label="Current route">
+      {location.pathname}
+      {location.search}
+    </output>
+  );
+}
+
+function renderSales(initialEntry: string, page: ReactNode, companyId = "C-1") {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <LocationOutput />
+      <Routes>
+        <Route
+          path="/sales/documents"
+          element={
+            <SalesListPage
+              permissions={["sales.view", "sales.manage"]}
+              companyId={companyId}
+            />
+          }
+        />
+        <Route
+          path="/sales/documents/new"
+          element={
+            <SalesBuilderPage
+              permissions={["sales.manage"]}
+              companyId={companyId}
+            />
+          }
+        />
+        <Route
+          path="/sales/documents/:id/edit"
+          element={
+            <SalesBuilderPage
+              permissions={["sales.manage"]}
+              companyId={companyId}
+            />
+          }
+        />
+        <Route
+          path="/sales/documents/:id"
+          element={
+            <SalesDetailPage
+              permissions={["sales.view", "sales.manage", "output.view"]}
+              companyId={companyId}
+            />
+          }
+        />
+      </Routes>
+      {page}
+    </MemoryRouter>,
+  );
+}
+
+function renderBuilder(
+  initialEntry = "/sales/documents/new?type=sales_invoice",
+  companyId = "C-1",
+) {
+  return renderSales(initialEntry, null, companyId);
+}
+
+beforeEach(() => {
+  [
+    mocks.list,
+    mocks.get,
+    mocks.create,
+    mocks.update,
+    mocks.deleteDraft,
+    mocks.issue,
+    mocks.convert,
+    mocks.cancel,
+    mocks.listOpenFinancialYears,
+    mocks.listWarehouses,
+    mocks.listVariants,
+    mocks.downloadPdf,
+    mocks.shares,
+    mocks.partyList,
+  ].forEach((mock) => mock.mockReset());
+  mocks.keyCounter = 0;
+  mocks.list.mockResolvedValue({
+    data: [issuedDocument],
+    next_cursor: "cursor-2",
+    prev_cursor: null,
+  });
+  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.create.mockImplementation(
+    async (
+      _company: string,
+      input: { document_type: string; lines: unknown[] },
+      _key: string,
+    ) => ({
+      ...draftDocument,
+      document_type: input.document_type,
+      lines: input.lines,
+      totals: {
+        subtotal: "50.00",
+        discount_total: "0.00",
+        taxable_value: "50.00",
+        grand_total: "59.00",
+      },
+    }),
+  );
+  mocks.update.mockResolvedValue(draftDocument);
+  mocks.deleteDraft.mockResolvedValue(undefined);
+  mocks.issue.mockResolvedValue(issuedDocument);
+  mocks.convert.mockResolvedValue(draftDocument);
+  mocks.cancel.mockResolvedValue(issuedDocument);
+  mocks.listOpenFinancialYears.mockResolvedValue([
+    { id: "fy-1", name: "2026-27", status: "open" },
+  ]);
+  mocks.listWarehouses.mockResolvedValue([
+    { id: "wh-1", name: "Main warehouse", is_active: true },
+  ]);
+  mocks.listVariants.mockResolvedValue([
+    {
+      id: "product-1",
+      name: "Notebook",
+      sku: "NB-1",
+      product_type: "product",
+      tracking_mode: "none",
+      tax_rate_id: "gst-1",
+    },
+    {
+      id: "service-1",
+      name: "Consulting",
+      sku: "SVC-1",
+      product_type: "service",
+      tracking_mode: "none",
+    },
+    {
+      id: "tracked-1",
+      name: "Tracked item",
+      sku: "TR-1",
+      product_type: "product",
+      tracking_mode: "batch",
+    },
+  ]);
+  mocks.downloadPdf.mockResolvedValue(
+    new Blob(["pdf"], { type: "application/pdf" }),
+  );
+  mocks.shares.mockResolvedValue({
+    data: [],
+    next_cursor: null,
+    prev_cursor: null,
+  });
+  mocks.partyList.mockResolvedValue({
+    data: [
+      {
+        id: "party-1",
+        display_name: "Sample customer",
+        type: "customer",
+        state_code: "27",
+        is_active: true,
+        addresses: [],
+      },
+      {
+        id: "party-2",
+        display_name: "Sample vendor",
+        type: "vendor",
+        state_code: "29",
+        is_active: true,
+        addresses: [],
+      },
+    ],
+    current_page: 1,
+    last_page: 1,
+    per_page: 100,
+    total: 2,
+  });
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => true),
+  );
+});
+
 describe("sales screens", () => {
-  it("renders list and server totals", async () => {
-    render(
-      <MemoryRouter initialEntries={["/sales/documents"]}>
-        <SalesListPage permissions={["sales.view", "sales.manage"]} companyId="C-1" />
-      </MemoryRouter>,
-    );
+  it("renders list totals, filters, and cursor navigation", async () => {
+    renderBuilder("/sales/documents");
     expect(await screen.findByText("SI-2026-27-000001")).toBeVisible();
+    expect(screen.getByText("₹ 1,180.00")).toBeVisible();
     expect(screen.getAllByText("Issued").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "C-1",
+        expect.objectContaining({ cursor: "cursor-2" }),
+        expect.any(AbortSignal),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "C-1",
+        expect.objectContaining({ cursor: undefined }),
+        expect.any(AbortSignal),
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("Document type"), {
+      target: { value: "sales_invoice" },
+    });
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "issued" },
+    });
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    fireEvent.change(screen.getByLabelText("From date"), {
+      target: { value: "2026-11-01" },
+    });
+    fireEvent.change(screen.getByLabelText("To date"), {
+      target: { value: "2026-11-30" },
+    });
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "C-1",
+        expect.objectContaining({
+          document_type: "sales_invoice",
+          status: "issued",
+          party_id: "party-1",
+          from_date: "2026-11-01",
+          to_date: "2026-11-30",
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
   });
 
-  it("renders detail totals and a read-only status", async () => {
+  it("aborts pending list work when the company changes", async () => {
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/sales/documents"]}>
+        <SalesListPage permissions={["sales.view"]} companyId="C-1" />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(mocks.list).toHaveBeenCalled());
+    const firstSignal = mocks.list.mock.calls[0][2] as AbortSignal;
+    rerender(
+      <MemoryRouter initialEntries={["/sales/documents"]}>
+        <SalesListPage permissions={["sales.view"]} companyId="C-2" />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith(
+        "C-2",
+        expect.any(Object),
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(firstSignal.aborted).toBe(true);
+  });
+
+  it("aborts variant lookup when the builder company changes", async () => {
+    const { rerender } = renderBuilder();
+    await waitFor(() => expect(mocks.listVariants).toHaveBeenCalled());
+    const firstSignal = mocks.listVariants.mock.calls[0][2] as AbortSignal;
+    rerender(
+      <MemoryRouter
+        initialEntries={["/sales/documents/new?type=sales_invoice"]}
+      >
+        <Routes>
+          <Route
+            path="/sales/documents/new"
+            element={
+              <SalesBuilderPage
+                permissions={["sales.manage"]}
+                companyId="C-2"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(mocks.listVariants).toHaveBeenCalledWith(
+        "C-2",
+        "",
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(firstSignal.aborted).toBe(true);
+  });
+
+  it("renders server detail totals and offers draft-only controls", async () => {
+    mocks.get
+      .mockResolvedValueOnce(issuedDocument)
+      .mockResolvedValueOnce(draftDocument);
+    const firstRender = render(
+      <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+        <Routes>
+          <Route
+            path="/sales/documents/:id"
+            element={
+              <SalesDetailPage
+                permissions={["sales.view", "sales.manage", "output.view"]}
+                companyId="C-1"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText("Amounts are calculated by the server."),
+    ).toBeVisible();
+    expect(screen.getByText("₹ 1,180.00")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Edit draft" }),
+    ).not.toBeInTheDocument();
+    firstRender.unmount();
+    mocks.get.mockResolvedValue(draftDocument);
     render(
       <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
         <Routes>
-          <Route path="/sales/documents/:id" element={<SalesDetailPage permissions={["sales.view", "sales.manage", "output.view"]} companyId="C-1" />} />
+          <Route
+            path="/sales/documents/:id"
+            element={
+              <SalesDetailPage
+                permissions={["sales.view", "sales.manage"]}
+                companyId="C-1"
+              />
+            }
+          />
         </Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByText("Amounts are calculated by the server.")).toBeVisible();
-    expect(screen.getByText("₹ 1,180.00")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Edit draft" }),
+    ).toBeVisible();
   });
 
-  it("shows estimate and blocks tracked variants", async () => {
+  it("renders detail errors and request IDs from server failures", async () => {
+    mocks.get.mockRejectedValueOnce(
+      new ApiError({
+        status: 403,
+        message: "Forbidden",
+        requestId: "req-denied",
+      }),
+    );
     render(
-      <MemoryRouter initialEntries={["/sales/documents/new?type=sales_invoice"]}>
+      <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
         <Routes>
-          <Route path="/sales/documents/new" element={<SalesBuilderPage permissions={["sales.manage"]} companyId="C-1" />} />
+          <Route
+            path="/sales/documents/:id"
+            element={
+              <SalesDetailPage permissions={["sales.view"]} companyId="C-1" />
+            }
+          />
         </Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByText("Estimate before tax")).toBeVisible();
-    expect(screen.queryByText(/GST|CGST|SGST|IGST/)).not.toBeInTheDocument();
-    const variants = await screen.findAllByRole("option", { name: /Tracked item/ });
-    expect(variants.length).toBeGreaterThan(0);
+    expect(
+      await screen.findByText("Forbidden Request ID: req-denied"),
+    ).toBeVisible();
   });
 
-  it("fails closed for builder manage permission", () => {
+  it("renders empty and failed list states and retries", async () => {
+    mocks.list
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        data: [],
+        next_cursor: null,
+        prev_cursor: null,
+      });
     render(
-      <MemoryRouter initialEntries={["/sales/documents/new?type=sales_invoice"]}>
+      <MemoryRouter initialEntries={["/sales/documents"]}>
+        <SalesListPage permissions={["sales.view"]} companyId="C-1" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No sales documents")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "New document" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("explains when there is no open financial year", async () => {
+    mocks.listOpenFinancialYears.mockResolvedValue([]);
+    renderBuilder();
+    expect(
+      await screen.findByText(/No OPEN financial year is available/),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeVisible();
+  });
+
+  it("shows all available document statuses and a new-document action only with manage", async () => {
+    mocks.list.mockResolvedValue({
+      data: [
+        {
+          ...issuedDocument,
+          id: "doc-1",
+          status: "draft",
+          document_number: null,
+        },
+        {
+          ...issuedDocument,
+          id: "doc-2",
+          status: "cancelled",
+          document_number: "CN-1",
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    render(
+      <MemoryRouter initialEntries={["/sales/documents"]}>
+        <SalesListPage
+          permissions={["sales.view", "sales.manage"]}
+          companyId="C-1"
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Draft")).toBeVisible();
+    expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "New document" })).toBeVisible();
+  });
+
+  it("renders issued detail output and server-snapshot line values", async () => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      reference: "Order ref",
+      notes: "Delivery note",
+      lines: [
+        {
+          id: "line-1",
+          variant_id: "v-1",
+          variant: { id: "v-1", name: "Consulting", tracking_mode: "none" },
+          description: "Consulting hours",
+          quantity: "2.000",
+          unit_price: "500.00",
+          discount_percent: "0.00",
+          hsn_sac_code: "998313",
+          taxable_value: "1000.00",
+          cgst_amount: "90.00",
+          sgst_amount: "90.00",
+          igst_amount: "0.00",
+          cess_amount: "0.00",
+          line_total: "1180.00",
+        },
+      ],
+    });
+    const createUrl = vi.fn(() => "blob:test-sales-pdf");
+    const revokeUrl = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createUrl,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: revokeUrl,
+    });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    render(
+      <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+        <Routes>
+          <Route
+            path="/sales/documents/:id"
+            element={
+              <SalesDetailPage
+                permissions={["sales.view", "output.view"]}
+                companyId="C-1"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Consulting")).toBeVisible();
+    expect(screen.getByText("998313")).toBeVisible();
+    expect(screen.getByText("CGST")).toBeVisible();
+    expect(screen.getByText("Order ref")).toBeVisible();
+    expect(screen.getByText("Delivery note")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    await waitFor(() =>
+      expect(mocks.downloadPdf).toHaveBeenCalledWith("C-1", "doc-1"),
+    );
+    expect(createUrl).toHaveBeenCalled();
+    expect(click).toHaveBeenCalled();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:test-sales-pdf");
+  });
+
+  it("uses documented fallbacks for sparse detail fields and line values", async () => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      document_number: null,
+      number: null,
+      party: undefined,
+      due_date: undefined,
+      place_of_supply: undefined,
+      supply_category: undefined,
+      financial_year_id: undefined,
+      reference: undefined,
+      notes: undefined,
+      lines: [
+        {
+          id: "line-empty",
+          variant_id: undefined,
+          description: undefined,
+          quantity: undefined,
+          unit_price: undefined,
+          discount_percent: undefined,
+          hsn_sac_code: undefined,
+          taxable_value: undefined,
+          cgst_amount: undefined,
+          sgst_amount: undefined,
+          igst_amount: undefined,
+          cess_amount: undefined,
+          line_total: undefined,
+          total: undefined,
+        },
+        { id: "line-description", description: "Manual item" },
+        { id: "line-variant", variant_id: "variant-fallback" },
+        {
+          id: "line-total",
+          line_total: undefined,
+          total: "25.00",
+          unit: "each",
+        },
+      ],
+      totals: { subtotal: "12.30", tax_total: 1, missing: undefined },
+    });
+    renderBuilder("/sales/documents/doc-1");
+    expect(await screen.findByRole("heading", { name: "Draft" })).toBeVisible();
+    expect(screen.getByText("party-1")).toBeVisible();
+    expect(screen.getByText("Manual item")).toBeVisible();
+    expect(screen.getByText("variant-fallback")).toBeVisible();
+    expect(
+      screen.getAllByText("Line", { selector: "td" }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("—", { selector: "td" }).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getByText("25.00")).toBeVisible();
+    expect(screen.getByText("₹ 12.30")).toBeVisible();
+    expect(screen.getByText("tax total").parentElement).toHaveTextContent("1");
+    expect(screen.queryByText("Reference:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Notes:")).not.toBeInTheDocument();
+  });
+
+  it("renders the not-found detail fallback when no document is returned", async () => {
+    mocks.get.mockResolvedValue(null);
+    render(
+      <MemoryRouter initialEntries={["/sales/documents/missing"]}>
+        <Routes>
+          <Route
+            path="/sales/documents/:id"
+            element={
+              <SalesDetailPage permissions={["sales.view"]} companyId="C-1" />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText("404: The document was not found."),
+    ).toBeVisible();
+  });
+
+  it("renders the estimate without tax and replaces it with server totals after save", async () => {
+    renderBuilder();
+    expect(await screen.findByText("Estimate before tax")).toBeVisible();
+    expect(
+      screen.queryByText(/CGST|SGST|IGST|tax split/i),
+    ).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    fireEvent.change(screen.getByLabelText("Unit price"), {
+      target: { value: "50.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("Calculated by the server")).toBeVisible();
+    expect(screen.getAllByText("₹ 50.00").length).toBeGreaterThan(0);
+    expect(mocks.create).toHaveBeenCalledWith(
+      "C-1",
+      expect.objectContaining({ party_id: "party-1", place_of_supply: "27" }),
+      expect.stringMatching(/^key/),
+    );
+  });
+
+  it("adds, removes, duplicates lines, and enforces the 100-line cap", async () => {
+    renderBuilder();
+    await screen.findByText("Line 1");
+    fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Duplicate" })[1]);
+    expect(screen.getAllByText(/Line \d+/)).toHaveLength(3);
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    expect(screen.getAllByText(/Line \d+/)).toHaveLength(2);
+    act(() => {
+      for (let index = 0; index < 98; index += 1) {
+        const addButton = screen.getByRole("button", { name: "Add line" });
+        if (addButton.hasAttribute("disabled")) break;
+        fireEvent.click(addButton);
+      }
+    });
+    expect(screen.getAllByText(/Line \d+/)).toHaveLength(100);
+    expect(screen.getByRole("button", { name: "Add line" })).toBeDisabled();
+    expect(
+      screen
+        .getAllByRole("button", { name: "Duplicate" })
+        .every((button) => button.hasAttribute("disabled")),
+    ).toBe(true);
+  });
+
+  it("blocks tracked variants and requires a warehouse for product invoice lines only", async () => {
+    renderBuilder();
+    const variantPicker = await screen.findByLabelText("Variant");
+    await screen.findByRole("option", { name: /Tracked item/ });
+    fireEvent.change(variantPicker, { target: { value: "tracked-1" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Batch- or serial-tracked variants are not supported in the builder.",
+    );
+    expect(variantPicker).toHaveValue("");
+    fireEvent.change(variantPicker, { target: { value: "product-1" } });
+    const warehouse = await screen.findByLabelText("Warehouse");
+    expect(warehouse).toBeRequired();
+    fireEvent.change(variantPicker, { target: { value: "" } });
+    fireEvent.change(variantPicker, { target: { value: "service-1" } });
+    expect(screen.queryByLabelText("Warehouse")).not.toBeInTheDocument();
+  });
+
+  it("keeps a previously saved tracked line read-only", async () => {
+    mocks.get.mockResolvedValue({
+      ...draftDocument,
+      lines: [
+        {
+          id: "line-1",
+          variant_id: "tracked-1",
+          quantity: "1.000",
+          unit_price: "10.00",
+        },
+      ],
+    });
+    renderBuilder("/sales/documents/doc-1/edit");
+    const quantity = await screen.findByLabelText("Quantity");
+    await screen.findByText("Tracked line is read-only.");
+    expect(quantity).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(
+      await screen.findByText(
+        "Batch- or serial-tracked variants are not supported in the builder.",
+        { selector: "p" },
+      ),
+    ).toBeVisible();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("shows a required warehouse for product lines on a return", async () => {
+    renderBuilder("/sales/documents/new?type=sales_return");
+    const variantPicker = await screen.findByLabelText("Variant");
+    await screen.findByRole("option", { name: /Notebook/ });
+    fireEvent.change(variantPicker, { target: { value: "product-1" } });
+    expect(await screen.findByLabelText(/Warehouse/)).toBeRequired();
+  });
+
+  it("marks server totals stale after changing a saved draft", async () => {
+    mocks.get.mockResolvedValue(draftDocument);
+    mocks.update.mockResolvedValue({
+      ...draftDocument,
+      totals: {
+        subtotal: "100.00",
+        discount_total: "0.00",
+        taxable_value: "100.00",
+        grand_total: "109.00",
+      },
+    });
+    renderBuilder("/sales/documents/doc-1/edit");
+    await screen.findByRole("button", { name: "Save changes" });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Calculated by the server");
+    fireEvent.change(screen.getByLabelText(/Notes/), {
+      target: { value: "Updated note" },
+    });
+    expect(screen.getByText("Out of date. Save to recalculate.")).toBeVisible();
+  });
+
+  it("marks saved totals stale after edits and uses a new key when changed payload is retried", async () => {
+    mocks.create
+      .mockRejectedValueOnce(
+        new ApiError({ status: 0, kind: "network", message: "offline" }),
+      )
+      .mockRejectedValueOnce(
+        new ApiError({ status: 0, kind: "network", message: "offline" }),
+      )
+      .mockResolvedValueOnce(draftDocument);
+    renderBuilder();
+    await screen.findByText("Estimate before tax");
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("offline")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+    expect(mocks.create.mock.calls[0][2]).toBe(mocks.create.mock.calls[1][2]);
+    fireEvent.change(screen.getByLabelText("Notes"), {
+      target: { value: "Changed after retry" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(3));
+    expect(mocks.create.mock.calls[2][2]).not.toBe(
+      mocks.create.mock.calls[1][2],
+    );
+    expect(mocks.keyCounter).toBe(2);
+  });
+
+  it("maps dotted 422 errors and gives a new action after 409", async () => {
+    mocks.create
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 422,
+          message: "Invalid fields",
+          errors: {
+            financial_year_id: ["Financial year is required"],
+            party_id: ["Party is required"],
+            warehouse_id: ["Warehouse is required"],
+            lines: ["At least one line is required"],
+            "lines.0": ["Line is invalid"],
+            "lines.0.variant_id": ["Variant is required"],
+            "lines.0.description": ["Description is invalid"],
+            "lines.0.quantity": ["Quantity is invalid"],
+            "lines.0.unit_price": ["Price is invalid"],
+            "lines.0.discount_percent": ["Discount is invalid"],
+            "lines.0.tax_rate_id": ["Tax rate is invalid"],
+            "lines.0.cess_rate_id": ["Cess rate is invalid"],
+          },
+        }),
+      )
+      .mockRejectedValueOnce(new ApiError({ status: 409, message: "Conflict" }))
+      .mockResolvedValueOnce(draftDocument);
+    renderBuilder();
+    await screen.findByText("Estimate before tax");
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("Financial year is required")).toBeVisible();
+    expect(screen.getByText("Party is required")).toBeVisible();
+    expect(screen.getByText("At least one line is required")).toBeVisible();
+    expect(screen.getByText("Variant is required")).toBeVisible();
+    expect(screen.getByText("Line is invalid")).toBeVisible();
+    expect(screen.getByText("Description is invalid")).toBeVisible();
+    expect(await screen.findByText("Quantity is invalid")).toBeVisible();
+    expect(screen.getByText("Price is invalid")).toBeVisible();
+    expect(screen.getByText("Discount is invalid")).toBeVisible();
+    expect(screen.getByText("Tax rate is invalid")).toBeVisible();
+    expect(screen.getByText("Cess rate is invalid")).toBeVisible();
+    await screen.findByRole("option", { name: /Notebook/ });
+    fireEvent.change(screen.getByLabelText(/Variant/), {
+      target: { value: "product-1" },
+    });
+    expect(await screen.findByLabelText(/Warehouse/)).toBeRequired();
+    expect(screen.getByText("Warehouse is required")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText(/Start a new save/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(3));
+    expect(mocks.create.mock.calls[2][2]).not.toBe(
+      mocks.create.mock.calls[1][2],
+    );
+  });
+
+  it.each([
+    [403, "Permission denied"],
+    [429, "Too many requests"],
+  ])(
+    "keeps the draft and displays write failure %s",
+    async (status, message) => {
+      mocks.create.mockRejectedValueOnce(
+        new ApiError({
+          status,
+          message,
+          retryAfterSeconds: status === 429 ? 7 : undefined,
+        }),
+      );
+      renderBuilder();
+      await screen.findByText("Estimate before tax");
+      fireEvent.change(screen.getByLabelText(/Party/), {
+        target: { value: "party-1" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+    },
+  );
+
+  it("confirms issue and delete draft actions", async () => {
+    mocks.get.mockResolvedValue(draftDocument);
+    renderBuilder("/sales/documents/doc-1/edit");
+    expect(await screen.findByRole("button", { name: "Issue" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Issue" }));
+    expect(window.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("Issuing assigns a document number"),
+    );
+    await waitFor(() =>
+      expect(mocks.issue).toHaveBeenCalledWith("C-1", "doc-1"),
+    );
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the financial-year ID when a year has no display name", async () => {
+    mocks.listOpenFinancialYears.mockResolvedValueOnce([
+      { id: "fy-fallback", status: "open" },
+    ]);
+    renderBuilder();
+    expect(
+      await screen.findByRole("option", { name: "fy-fallback" }),
+    ).toBeVisible();
+  });
+
+  it("shows zero server totals when a saved draft has no totals", async () => {
+    mocks.get.mockResolvedValue({ ...draftDocument, totals: undefined });
+    renderBuilder("/sales/documents/doc-1/edit");
+    await screen.findByText("Calculated by the server");
+    expect(screen.getAllByText("₹ 0.00")).toHaveLength(3);
+  });
+
+  it("returns to the document list when cancelling the builder", async () => {
+    renderBuilder();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/sales/documents",
+    );
+  });
+
+  it("confirms and deletes a draft when the user approves", async () => {
+    mocks.get.mockResolvedValue(draftDocument);
+    renderBuilder("/sales/documents/doc-1/edit");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete draft" }),
+    );
+    expect(window.confirm).toHaveBeenCalledWith("Delete this draft?");
+    await waitFor(() =>
+      expect(mocks.deleteDraft).toHaveBeenCalledWith("C-1", "doc-1"),
+    );
+  });
+
+  it("cancels issue/delete when confirmation is declined", async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    mocks.get.mockResolvedValue(draftDocument);
+    renderBuilder("/sales/documents/doc-1/edit");
+    fireEvent.click(await screen.findByRole("button", { name: "Issue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete draft" }));
+    expect(mocks.issue).not.toHaveBeenCalled();
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it("shows a read-only state when a non-draft is opened through the edit URL", async () => {
+    mocks.get.mockResolvedValue(issuedDocument);
+    renderBuilder("/sales/documents/doc-1/edit");
+    expect(await screen.findByText(/not a draft.*read-only/i)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Save changes" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Party")).not.toBeInTheDocument();
+  });
+
+  it("fails closed for missing sales.manage permission", () => {
+    render(
+      <MemoryRouter
+        initialEntries={["/sales/documents/new?type=sales_invoice"]}
+      >
         <SalesBuilderPage permissions={["sales.view"]} companyId="C-1" />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("You do not have access");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You do not have access",
+    );
   });
+});
+
+it("uses list response fallbacks, removes cleared filters, and defaults new documents", async () => {
+  mocks.list.mockResolvedValueOnce({
+    data: [
+      {
+        ...issuedDocument,
+        document_number: null,
+        number: null,
+        party: undefined,
+        due_date: undefined,
+        totals: { grand_total: undefined, total: "0.00" },
+      },
+    ],
+    next: "cursor-fallback",
+    previous: "previous-fallback",
+  });
+  renderBuilder(
+    "/sales/documents?document_type=sales_order&status=issued&party_id=party-1&from_date=2026-01-01&to_date=2026-12-31",
+  );
+  expect(await screen.findByText("Draft")).toBeVisible();
+  expect(screen.getByText("Party party-1")).toBeVisible();
+  expect(screen.getByText("—")).toBeVisible();
+  expect(screen.getByText("₹ 0.00")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Document type"), {
+    target: { value: "all" },
+  });
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "all" },
+  });
+  fireEvent.change(screen.getByLabelText(/Party/), {
+    target: { value: "" },
+  });
+  fireEvent.change(screen.getByLabelText("From date"), {
+    target: { value: "" },
+  });
+  fireEvent.change(screen.getByLabelText("To date"), {
+    target: { value: "" },
+  });
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenLastCalledWith(
+      "C-1",
+      expect.objectContaining({
+        document_type: "all",
+        status: "all",
+        party_id: undefined,
+        from_date: undefined,
+        to_date: undefined,
+      }),
+      expect.any(AbortSignal),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "New document" }));
+  expect(screen.getByLabelText("Current route")).toHaveTextContent(
+    "/sales/documents/new?type=sales_invoice",
+  );
+});
+
+it("renders an empty list and retries a failed list request", async () => {
+  mocks.list
+    .mockRejectedValueOnce(new Error("Service unavailable"))
+    .mockResolvedValueOnce({
+      data: [],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+  renderBuilder("/sales/documents");
+  expect(
+    await screen.findByText("Documents could not be loaded"),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("No sales documents")).toBeVisible();
 });
