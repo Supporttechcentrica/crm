@@ -305,7 +305,7 @@ export async function apiUpload<T>(
     ...options,
     method: "POST",
     body: form,
-    signal,
+    signal: signal ?? options.signal,
   });
 }
 

@@ -3,6 +3,7 @@ import {
   ApiError,
   apiDownload,
   apiRequest,
+  apiUpload,
   newIdempotencyKey,
   parseRetryAfter,
   scrub,
@@ -174,6 +175,87 @@ describe("http client helpers", () => {
     );
   });
 
+  it("uploads multipart data with the file field and browser-managed content type", async () => {
+    const form = new FormData();
+    const file = new File(["csv contents"], "parties.csv", {
+      type: "text/csv",
+    });
+    form.append("file", file);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ imported: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      apiUpload("/api/v1/data-exchange/import/parties", form, {
+        scope: "company",
+        companyId: "C-101",
+      }),
+    ).resolves.toEqual({ imported: true });
+
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = new Headers(init.headers);
+    expect(path).toBe("/api/v1/data-exchange/import/parties");
+    expect(init.method).toBe("POST");
+    expect(headers.get("authorization")).toBe("Bearer test-bearer");
+    expect(headers.get("x-company-id")).toBe("C-101");
+    expect(headers.get("content-type")).toBeNull();
+    expect((init.body as FormData).get("file")).toBe(file);
+  });
+
+  it("honours an abort signal passed in multipart request options", async () => {
+    const form = new FormData();
+    const controller = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      ),
+    );
+    const request = apiUpload("/api/upload", form, {
+      scope: "company",
+      companyId: "C-101",
+      signal: controller.signal,
+    });
+    const expectation = expect(request).rejects.toMatchObject({
+      kind: "aborted",
+    });
+    controller.abort();
+    await expectation;
+  });
+
+  it.each([401, 403, 429])(
+    "surfaces multipart HTTP %i without retrying",
+    async (status) => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ message: "Upload rejected" }), {
+          status,
+          headers: {
+            "content-type": "application/json",
+            ...(status === 429 ? { "retry-after": "5" } : {}),
+          },
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(
+        apiUpload("/api/upload", new FormData()),
+      ).rejects.toMatchObject({
+        status,
+        message: "Upload rejected",
+        ...(status === 429 ? { retryAfterSeconds: 5 } : {}),
+      });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
   it.each([
     ["10", 10],
     ["Wed, 21 Oct 2015 07:28:00 GMT", 10],
@@ -269,35 +351,38 @@ describe("http client helpers", () => {
       expectedRequestId: "req-header",
       expectedErrors: { email: "Invalid address" },
     },
-  ])("$name and retains the server code", async ({
-    download,
-    headerRequestId,
-    expectedRequestId,
-    expectedErrors,
-  }) => {
-    respond(
-      422,
-      JSON.stringify({
+  ])(
+    "$name and retains the server code",
+    async ({
+      download,
+      headerRequestId,
+      expectedRequestId,
+      expectedErrors,
+    }) => {
+      respond(
+        422,
+        JSON.stringify({
+          message: "Something went wrong.",
+          errors: { email: "Invalid address" },
+          request_id: "req-body",
+          code: "validation_failed",
+        }),
+        {
+          "content-type": "application/json",
+          ...(headerRequestId ? { "x-request-id": headerRequestId } : {}),
+        },
+      );
+      const request = download
+        ? apiDownload("/api/file")
+        : apiRequest("/api/resource");
+      await expect(request).rejects.toMatchObject({
         message: "Something went wrong.",
-        errors: { email: "Invalid address" },
-        request_id: "req-body",
+        errors: expectedErrors,
+        requestId: expectedRequestId,
         code: "validation_failed",
-      }),
-      {
-        "content-type": "application/json",
-        ...(headerRequestId ? { "x-request-id": headerRequestId } : {}),
-      },
-    );
-    const request = download
-      ? apiDownload("/api/file")
-      : apiRequest("/api/resource");
-    await expect(request).rejects.toMatchObject({
-      message: "Something went wrong.",
-      errors: expectedErrors,
-      requestId: expectedRequestId,
-      code: "validation_failed",
-    });
-  });
+      });
+    },
+  );
 
   it("downloads blobs and parses malformed or missing error payloads", async () => {
     vi.stubGlobal(

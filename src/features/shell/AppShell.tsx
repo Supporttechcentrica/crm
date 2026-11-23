@@ -115,6 +115,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "▣",
         anyOf: ["product.view", "product.manage"],
       },
+      {
+        label: "Data exchange",
+        to: "/masters/data-exchange",
+        icon: "⇅",
+        anyOf: ["data_exchange.view", "data_exchange.manage"],
+      },
     ],
   },
 ];
@@ -142,6 +148,11 @@ const pageDetails: Record<
   "/masters/reference-data": {
     title: "Reference data",
     description: "Manage units, HSN/SAC codes, and company tax rates.",
+    group: "Masters",
+  },
+  "/masters/data-exchange": {
+    title: "Data exchange",
+    description: "Export and import company parties and items.",
     group: "Masters",
   },
   "/masters/items": {

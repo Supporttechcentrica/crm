@@ -65,6 +65,9 @@ const ReferenceDataPage = lazy(() =>
     default: module.ReferenceDataPage,
   })),
 );
+const DataExchangePage = lazy(
+  () => import("./features/masters/DataExchangePage"),
+);
 const ProductListPage = lazy(() =>
   import("./features/masters/ProductPages").then((module) => ({
     default: module.ProductListPage,
@@ -960,6 +963,21 @@ function AppContent() {
                   />
                 </Suspense>
               </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/data-exchange"
+            element={
+              <Suspense fallback={<RouteLoading />}>
+                <DataExchangePage
+                  permissions={effectivePermissions}
+                  companyId={companyId}
+                  companyName={
+                    companyOptions.find((company) => company.id === companyId)
+                      ?.label ?? ""
+                  }
+                />
+              </Suspense>
             }
           />
           <Route

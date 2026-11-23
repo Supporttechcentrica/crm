@@ -257,3 +257,86 @@
     align-items: flex-start;
   }
 }
+
+.exchange-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.exchange-card {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.exchange-section,
+.exchange-reference-panel {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.exchange-section h3,
+.exchange-reference-panel h3,
+.exchange-reference-panel h4 {
+  margin: 0;
+}
+
+.exchange-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.exchange-drop-zone {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.exchange-drop-zone p,
+.exchange-file-summary {
+  margin: 0;
+}
+
+.exchange-file-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.exchange-preview {
+  max-height: 18rem;
+}
+
+.exchange-validation-errors {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.exchange-reference-panel {
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.exchange-reference-panel ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.exchange-reference-panel li {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .exchange-grid {
+    grid-template-columns: 1fr;
+  }
+}
