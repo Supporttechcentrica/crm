@@ -17,10 +17,12 @@ export const salesStatusSchema = z.enum(["draft", "issued", "cancelled"]);
 export const salesLineSchema = z
   .object({
     id: id.optional(),
+    product_id: id.optional(),
     variant_id: id.optional(),
     variant: z
       .object({
         id: id.optional(),
+        product_id: id.optional(),
         name: z.string().optional(),
         sku: z.string().nullable().optional(),
         tracking_mode: z.enum(["none", "batch", "serial"]).optional(),
@@ -126,6 +128,7 @@ export const warehouseSchema = z
 export const salesVariantSchema = z
   .object({
     id,
+    product_id: id.optional(),
     name: z.string(),
     sku: z.string().nullable().optional(),
     unit: z.string().nullable().optional(),

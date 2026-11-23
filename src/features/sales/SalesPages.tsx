@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Link,
   useNavigate,
@@ -10,6 +10,10 @@ import { formatIndianRupees } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import { getPartyDataSource } from "../masters/partyDataSource";
+import {
+  getProductDataSource,
+  type Product,
+} from "../masters/productDataSource";
 import type { Party } from "../masters/types";
 import {
   getSalesDataSource,
@@ -27,6 +31,7 @@ import "./sales.css";
 
 type Props = { permissions: Permission[]; companyId: string };
 type LineDraft = {
+  product_id: string;
   variant_id: string;
   description: string;
   quantity: string;
@@ -37,6 +42,7 @@ type LineDraft = {
 };
 
 const emptyLine: LineDraft = {
+  product_id: "",
   variant_id: "",
   description: "",
   quantity: "1.000",
@@ -45,6 +51,9 @@ const emptyLine: LineDraft = {
   tax_rate_id: "",
   cess_rate_id: "",
 };
+
+const noProducts: Product[] = [];
+const noVariants: Record<string, SalesVariant[]> = {};
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -80,15 +89,38 @@ export function SalesListPage({ permissions, companyId }: Props) {
   const [cursor, setCursor] = useState("");
   const [previousCursors, setPreviousCursors] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
+    null,
+  );
+  const [requestError, setRequestError] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+  const [partyRequestError, setPartyRequestError] = useState<{
+    companyId: string;
+    message: string;
+  } | null>(null);
   const [reload, setReload] = useState(0);
   const manage = can("sales.manage", permissions);
+  const requestKey = JSON.stringify([
+    companyId,
+    cursor,
+    fromDate,
+    partyParam,
+    reload,
+    statusParam,
+    toDate,
+    typeParam,
+  ]);
+  const loading = settledRequestKey !== requestKey;
+  const error =
+    (requestError?.key === requestKey ? requestError.message : "") ||
+    (partyRequestError?.companyId === companyId
+      ? partyRequestError.message
+      : "");
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError("");
     void getSalesDataSource()
       .then((source) =>
         source.list(
@@ -112,10 +144,11 @@ export function SalesListPage({ permissions, companyId }: Props) {
         }
       })
       .catch((caught) => {
-        if (!controller.signal.aborted) setError(errorText(caught));
+        if (!controller.signal.aborted)
+          setRequestError({ key: requestKey, message: errorText(caught) });
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setSettledRequestKey(requestKey);
       });
     return () => controller.abort();
   }, [
@@ -127,6 +160,7 @@ export function SalesListPage({ permissions, companyId }: Props) {
     statusParam,
     toDate,
     typeParam,
+    requestKey,
   ]);
 
   useEffect(() => {
@@ -149,7 +183,8 @@ export function SalesListPage({ permissions, companyId }: Props) {
         }
       })
       .catch((caught) => {
-        if (!controller.signal.aborted) setError(errorText(caught));
+        if (!controller.signal.aborted)
+          setPartyRequestError({ companyId, message: errorText(caught) });
       });
     return () => controller.abort();
   }, [companyId]);
@@ -369,26 +404,34 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [document, setDocument] = useState<SalesDocument | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [requestError, setRequestError] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
+    null,
+  );
+  const requestKey = JSON.stringify([companyId, id ?? null]);
+  const error = requestError?.key === requestKey ? requestError.message : "";
+  const loading = settledRequestKey !== requestKey;
 
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
-    setLoading(true);
     void getSalesDataSource()
       .then((source) => source.get(companyId, id, controller.signal))
       .then((result) => {
         if (!controller.signal.aborted) setDocument(result);
       })
       .catch((caught) => {
-        if (!controller.signal.aborted) setError(errorText(caught));
+        if (!controller.signal.aborted)
+          setRequestError({ key: requestKey, message: errorText(caught) });
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setSettledRequestKey(requestKey);
       });
     return () => controller.abort();
-  }, [companyId, id]);
+  }, [companyId, id, requestKey]);
 
   if (loading)
     return (
@@ -609,7 +652,20 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
   const [warehouses, setWarehouses] = useState<
     Array<{ id: string; name: string }>
   >([]);
-  const [variants, setVariants] = useState<SalesVariant[]>([]);
+  const [productCatalog, setProductCatalog] = useState<{
+    companyId: string;
+    products: Product[];
+  }>({ companyId: "", products: [] });
+  const products =
+    productCatalog.companyId === companyId
+      ? productCatalog.products
+      : noProducts;
+  const [variantCache, setVariantCache] = useState<{
+    companyId: string;
+    products: Record<string, SalesVariant[]>;
+  }>({ companyId: "", products: {} });
+  const variantsByProduct =
+    variantCache.companyId === companyId ? variantCache.products : noVariants;
   const [lines, setLines] = useState<LineDraft[]>([{ ...emptyLine }]);
   const [savedDocument, setSavedDocument] = useState<SalesDocument | null>(
     null,
@@ -623,6 +679,27 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     key: string;
   } | null>(null);
   const [readOnly, setReadOnly] = useState(false);
+  const selectedProducts = useMemo(() => {
+    const selectedIds = new Set(
+      lines.map((line) => line.product_id).filter(Boolean),
+    );
+    return products.filter((product) => selectedIds.has(product.id));
+  }, [lines, products]);
+  const variants = Object.entries(variantsByProduct).flatMap(
+    ([productId, productVariants]) => {
+      const product = products.find((candidate) => candidate.id === productId);
+      if (!product) return [];
+      return productVariants.map((variant) => ({
+        ...variant,
+        product_id: product.id,
+        product_name: product.name,
+        product_type: product.type,
+        type: product.type,
+        tracking_mode: variant.tracking_mode ?? product.tracking_mode ?? "none",
+        tax_rate_id: variant.tax_rate_id ?? product.tax_rate_id,
+      }));
+    },
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -692,6 +769,7 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         setFinancialYearId(row.financial_year_id ?? "");
         setLines(
           (row.lines ?? []).map((line) => ({
+            product_id: line.product_id ?? line.variant?.product_id ?? "",
             variant_id: line.variant_id ?? "",
             description: line.description ?? "",
             quantity: line.quantity ?? "1.000",
@@ -710,19 +788,67 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void getSalesDataSource()
-        .then((source) => source.listVariants(companyId, "", controller.signal))
-        .then(setVariants)
-        .catch((caught) => {
-          if (!controller.signal.aborted) setError(errorText(caught));
-        });
-    }, 200);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
+    void getProductDataSource()
+      .then(async (source) => {
+        const allProducts: Product[] = [];
+        let page = 1;
+        while (true) {
+          const result = await source.list(
+            companyId,
+            { is_active: true, per_page: 100, page },
+            controller.signal,
+          );
+          allProducts.push(...result.data);
+          if (page >= result.last_page) break;
+          page += 1;
+          if (controller.signal.aborted) break;
+        }
+        return allProducts;
+      })
+      .then((result) => {
+        if (!controller.signal.aborted)
+          setProductCatalog({ companyId, products: result });
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted) setError(errorText(caught));
+      });
+    return () => controller.abort();
   }, [companyId]);
+
+  useEffect(() => {
+    const uncachedProducts = selectedProducts.filter(
+      (product) => !Object.hasOwn(variantsByProduct, product.id),
+    );
+    if (uncachedProducts.length === 0) return undefined;
+    const controller = new AbortController();
+    void getSalesDataSource()
+      .then(async (source) => {
+        const loadedVariants: Record<string, SalesVariant[]> = {};
+        await Promise.all(
+          uncachedProducts.map(async (product) => {
+            const productVariants = await source.listVariants(
+              companyId,
+              product.id,
+              controller.signal,
+            );
+            loadedVariants[product.id] = productVariants;
+          }),
+        );
+        if (!controller.signal.aborted) {
+          setVariantCache((current) => ({
+            companyId,
+            products: {
+              ...(current.companyId === companyId ? current.products : {}),
+              ...loadedVariants,
+            },
+          }));
+        }
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted) setError(errorText(caught));
+      });
+    return () => controller.abort();
+  }, [companyId, selectedProducts, variantsByProduct]);
 
   if (!can("sales.manage", permissions))
     return (
@@ -1102,6 +1228,9 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
             </button>
           </div>
           {lines.map((line, index) => {
+            const productVariants = variants.filter(
+              (variant) => variant.product_id === line.product_id,
+            );
             const trackedLine = variants.some(
               (variant) =>
                 line.variant_id === variant.id &&
@@ -1119,11 +1248,35 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
                   <p role="status">Tracked line is read-only.</p>
                 ) : null}
                 <label>
+                  <span>Product</span>
+                  <select
+                    value={line.product_id}
+                    onChange={(event) => {
+                      setError("");
+                      updateLine(index, {
+                        product_id: event.target.value,
+                        variant_id: "",
+                        tax_rate_id: "",
+                      });
+                    }}
+                  >
+                    <option value="">Select product</option>
+                    {products.map((product) => (
+                      <option key={product.id} value={product.id}>
+                        {product.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
                   <span>Variant</span>
                   <select
                     value={line.variant_id}
+                    disabled={
+                      !line.product_id || !variantsByProduct[line.product_id]
+                    }
                     onChange={(event) => {
-                      const selected = variants.find(
+                      const selected = productVariants.find(
                         (variant) => variant.id === event.target.value,
                       );
                       if (
@@ -1143,7 +1296,7 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
                     }}
                   >
                     <option value="">Select variant</option>
-                    {variants.map((variant) => (
+                    {productVariants.map((variant) => (
                       <option key={variant.id} value={variant.id}>
                         {variant.name}
                         {variant.sku ? ` · ${variant.sku}` : ""}

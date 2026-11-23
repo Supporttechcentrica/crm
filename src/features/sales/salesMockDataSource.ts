@@ -195,10 +195,15 @@ export class MockSalesDataSource implements SalesDataSource {
       },
     ];
   }
-  async listVariants(): Promise<SalesVariant[]> {
-    return [
+  async listVariants(
+    _companyId: string,
+    productId: string,
+  ): Promise<SalesVariant[]> {
+    void _companyId;
+    const variants: SalesVariant[] = [
       {
         id: "fake-variant-1",
+        product_id: "fake-item-2",
         name: "Sample Consulting",
         sku: "SAMPLE-SVC",
         unit: "service",
@@ -210,6 +215,7 @@ export class MockSalesDataSource implements SalesDataSource {
       },
       {
         id: "fake-variant-2",
+        product_id: "fake-item-1",
         name: "Sample Notebook",
         sku: "SAMPLE-NB",
         unit: "pcs",
@@ -221,6 +227,7 @@ export class MockSalesDataSource implements SalesDataSource {
       },
       {
         id: "fake-variant-3",
+        product_id: "fake-item-3",
         name: "Sample Batch Item",
         sku: "SAMPLE-BATCH",
         unit: "pcs",
@@ -231,6 +238,7 @@ export class MockSalesDataSource implements SalesDataSource {
         is_active: true,
       },
     ];
+    return variants.filter((variant) => variant.product_id === productId);
   }
   async downloadPdf(): Promise<Blob> {
     return new Blob(["%PDF mock"], { type: "application/pdf" });

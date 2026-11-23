@@ -74,7 +74,7 @@ export class RealPartyDataSource implements PartyDataSource {
     if (params.q) search.set("q", params.q);
     if (params.type) search.set("type", params.type);
     if (params.is_active !== undefined)
-      search.set("is_active", String(params.is_active));
+      search.set("is_active", params.is_active ? "1" : "0");
     search.set("per_page", String(params.per_page));
     search.set("page", String(params.page));
     const response = await apiRequest<unknown>(`/api/v1/parties?${search}`, {

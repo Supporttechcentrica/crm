@@ -63,12 +63,36 @@ describe("RealPartyDataSource", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe(
-      "/api/v1/parties?q=ZZ&type=customer&is_active=true&per_page=25&page=2",
+      "/api/v1/parties?q=ZZ&type=customer&is_active=1&per_page=25&page=2",
     );
     expect(init?.method).toBeUndefined();
     const headers = init?.headers as Headers;
     expect(headers.get("Authorization")).toBe("Bearer fake-token");
     expect(headers.get("X-Company-ID")).toBe("C-101");
+  });
+
+  it("serializes an inactive party filter as a boolean-compatible query value", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi.fn<
+      (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+    >(async () =>
+      jsonResponse(200, {
+        data: [],
+        current_page: 1,
+        last_page: 1,
+        per_page: 25,
+        total: 0,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await new RealPartyDataSource().list("C-101", {
+      is_active: false,
+      per_page: 25,
+      page: 1,
+    });
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      "/api/v1/parties?is_active=0&per_page=25&page=1",
+    );
   });
 
   it("unwraps bare and wrapped party detail/create responses", async () => {

@@ -89,7 +89,7 @@ export interface SalesDataSource {
   listWarehouses(companyId: string, signal?: AbortSignal): Promise<Warehouse[]>;
   listVariants(
     companyId: string,
-    query: string,
+    productId: string,
     signal?: AbortSignal,
   ): Promise<SalesVariant[]>;
   downloadPdf(companyId: string, id: string): Promise<Blob>;
@@ -275,7 +275,7 @@ export class RealSalesDataSource implements SalesDataSource {
   }
   async listWarehouses(companyId: string, signal?: AbortSignal) {
     const response = await apiRequest<unknown>(
-      "/api/v1/warehouses?is_active=true&per_page=100",
+      "/api/v1/warehouses?is_active=1&per_page=100",
       { scope: "company", companyId, signal },
     );
     const envelope = z
@@ -286,18 +286,29 @@ export class RealSalesDataSource implements SalesDataSource {
     if (direct.success) return direct.data;
     throw contractError("The server returned a malformed warehouse response.");
   }
-  async listVariants(companyId: string, query: string, signal?: AbortSignal) {
-    const search = new URLSearchParams({ q: query, per_page: "25" });
+  async listVariants(
+    companyId: string,
+    productId: string,
+    signal?: AbortSignal,
+  ) {
     const response = await apiRequest<unknown>(
-      `/api/v1/products/variants?${search}`,
+      `/api/v1/products/${encodeURIComponent(productId)}/variants`,
       { scope: "company", companyId, signal },
     );
     const array = z.array(salesVariantSchema).safeParse(response);
-    if (array.success) return array.data;
+    if (array.success)
+      return array.data.map((variant) => ({
+        ...variant,
+        product_id: productId,
+      }));
     if (response && typeof response === "object" && "data" in response) {
       const data = (response as { data: unknown }).data;
       const nested = z.array(salesVariantSchema).safeParse(data);
-      if (nested.success) return nested.data;
+      if (nested.success)
+        return nested.data.map((variant) => ({
+          ...variant,
+          product_id: productId,
+        }));
     }
     throw contractError("The server returned a malformed variant response.");
   }

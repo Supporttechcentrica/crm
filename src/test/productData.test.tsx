@@ -288,7 +288,7 @@ describe("RealProductDataSource", () => {
     ).resolves.toMatchObject({ data: [product] });
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe(
-      "/api/v1/products?q=ZZ&type=product&is_active=true&per_page=25&page=2",
+      "/api/v1/products?q=ZZ&type=product&is_active=1&per_page=25&page=2",
     );
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       "Bearer test-token",
@@ -313,7 +313,7 @@ describe("RealProductDataSource", () => {
       "/api/v1/products?per_page=25&page=1",
     );
     expect(String(fetchMock.mock.calls[1][0])).toBe(
-      "/api/v1/products?is_active=false&per_page=50&page=3",
+      "/api/v1/products?is_active=0&per_page=50&page=3",
     );
   });
 
@@ -580,7 +580,7 @@ describe("MockProductDataSource", () => {
           page: 90,
         })
       ).current_page,
-    ).toBe(1);
+    ).toBe(2);
     expect(
       (
         await source.list("company-1", {
@@ -713,9 +713,12 @@ describe("Product screens", () => {
     const user = userEvent.setup();
     renderList();
     expect(await screen.findByText("Sample ledger notebook")).toBeVisible();
-    expect(screen.getByText("Pieces")).toBeVisible();
-    expect(screen.getByText("8471")).toBeVisible();
-    expect(screen.getByText("GST 18%")).toBeVisible();
+    const notebookRow = screen.getByRole("row", {
+      name: /Sample ledger notebook/,
+    });
+    expect(within(notebookRow).getByText("Pieces")).toBeVisible();
+    expect(within(notebookRow).getByText("8471")).toBeVisible();
+    expect(within(notebookRow).getByText("GST 18%")).toBeVisible();
     await user.type(screen.getByLabelText("Search by item name or SKU"), "S");
     expect(
       screen.getByText("Enter at least 2 characters to search."),

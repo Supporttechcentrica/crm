@@ -160,7 +160,13 @@ const pageDetails: Record<
   },
   "/sales/documents": {
     title: "Sales documents",
-    description: "Review quotes, orders, challans, invoices, returns, and credit notes.",
+    description:
+      "Review quotes, orders, challans, invoices, returns, and credit notes.",
+    group: "Sales",
+  },
+  "/sales/documents/new": {
+    title: "New sales document",
+    description: "Create a sales document draft.",
     group: "Sales",
   },
   "/masters/parties": {
@@ -307,17 +313,26 @@ export function AppShell({
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
   const page =
     pageDetails[location.pathname] ??
-    (location.pathname.startsWith("/masters/items/")
+    (location.pathname.startsWith("/sales/documents/")
       ? {
-          title: "Item",
-          description: "View and manage an item and its variants.",
-          group: "Masters",
+          title: location.pathname.endsWith("/edit")
+            ? "Edit sales document"
+            : "Sales document",
+          description: "Review or update a sales document.",
+          group: "Sales",
         }
-      : {
-          title: "Page not found",
-          description: "We could not find this page in the finance workspace.",
-          group: "Workspace",
-        });
+      : location.pathname.startsWith("/masters/items/")
+        ? {
+            title: "Item",
+            description: "View and manage an item and its variants.",
+            group: "Masters",
+          }
+        : {
+            title: "Page not found",
+            description:
+              "We could not find this page in the finance workspace.",
+            group: "Workspace",
+          });
   const prototypePage =
     location.pathname === "/dashboard" ||
     location.pathname === "/invoices" ||

@@ -100,7 +100,7 @@ export class RealProductDataSource implements ProductDataSource {
     if (params.q) query.set("q", params.q);
     if (params.type) query.set("type", params.type);
     if (params.is_active !== undefined) {
-      query.set("is_active", String(params.is_active));
+      query.set("is_active", params.is_active ? "1" : "0");
     }
     query.set("per_page", String(params.per_page));
     query.set("page", String(params.page));

@@ -28,6 +28,23 @@ describe("ui foundations", () => {
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
 
+  it.each([
+    ["/sales/documents/new?type=sales_invoice", "New sales document"],
+    ["/sales/documents/doc-1", "Sales document"],
+    ["/sales/documents/doc-1/edit", "Edit sales document"],
+  ])("shows sales shell metadata for %s", (path, title) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole("navigation", { name: "Breadcrumbs" }),
+    ).toHaveTextContent(`Sales/${title}`);
+    expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
+  });
+
   it("uses a stable avatar fallback for an empty display name", () => {
     render(
       <MemoryRouter>

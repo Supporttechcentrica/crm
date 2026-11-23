@@ -38,6 +38,18 @@ const initialProducts: Product[] = [
     tracking_mode: "none",
     variants_count: 0,
   },
+  {
+    id: "fake-item-3",
+    type: "product",
+    name: "Sample tracked item",
+    sku: "SAMPLE-BATCH",
+    unit_id: "mock-unit-1",
+    hsn_sac_code_id: "mock-code-1",
+    tax_rate_id: "mock-rate-1",
+    is_active: true,
+    tracking_mode: "batch",
+    variants_count: 1,
+  },
 ];
 
 const initialVariants: Record<string, ProductVariant[]> = {

@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   listOpenFinancialYears: vi.fn(),
   listWarehouses: vi.fn(),
+  listProducts: vi.fn(),
   listVariants: vi.fn(),
   downloadPdf: vi.fn(),
   shares: vi.fn(),
@@ -68,6 +69,12 @@ it("surfaces party lookup failures in the builder", async () => {
 vi.mock("../features/masters/partyDataSource", () => ({
   getPartyDataSource: vi.fn(async () => ({
     list: mocks.partyList,
+  })),
+}));
+
+vi.mock("../features/masters/productDataSource", () => ({
+  getProductDataSource: vi.fn(async () => ({
+    list: mocks.listProducts,
   })),
 }));
 
@@ -188,6 +195,7 @@ beforeEach(() => {
     mocks.cancel,
     mocks.listOpenFinancialYears,
     mocks.listWarehouses,
+    mocks.listProducts,
     mocks.listVariants,
     mocks.downloadPdf,
     mocks.shares,
@@ -204,7 +212,6 @@ beforeEach(() => {
     async (
       _company: string,
       input: { document_type: string; lines: unknown[] },
-      _key: string,
     ) => ({
       ...draftDocument,
       document_type: input.document_type,
@@ -228,30 +235,74 @@ beforeEach(() => {
   mocks.listWarehouses.mockResolvedValue([
     { id: "wh-1", name: "Main warehouse", is_active: true },
   ]);
-  mocks.listVariants.mockResolvedValue([
-    {
-      id: "product-1",
-      name: "Notebook",
-      sku: "NB-1",
-      product_type: "product",
-      tracking_mode: "none",
-      tax_rate_id: "gst-1",
+  mocks.listProducts.mockResolvedValue({
+    data: [
+      {
+        id: "product-id-1",
+        type: "product",
+        name: "Notebook product",
+        sku: "NB-P",
+        unit_id: "unit-1",
+        hsn_sac_code_id: "hsn-1",
+        tax_rate_id: "gst-1",
+        tracking_mode: "none",
+        is_active: true,
+      },
+      {
+        id: "service-id-1",
+        type: "service",
+        name: "Consulting service",
+        sku: "SVC-P",
+        unit_id: "unit-1",
+        hsn_sac_code_id: "sac-1",
+        tax_rate_id: null,
+        tracking_mode: "none",
+        is_active: true,
+      },
+      {
+        id: "tracked-product-id",
+        type: "product",
+        name: "Tracked product",
+        sku: "TR-P",
+        unit_id: "unit-1",
+        hsn_sac_code_id: "hsn-1",
+        tax_rate_id: "gst-1",
+        tracking_mode: "batch",
+        is_active: true,
+      },
+    ],
+    current_page: 1,
+    last_page: 1,
+    per_page: 100,
+    total: 3,
+  });
+  mocks.listVariants.mockImplementation(
+    async (_companyId: string, productId: string) => {
+      void _companyId;
+      const byProduct: Record<string, Array<Record<string, unknown>>> = {
+        "product-id-1": [
+          { id: "product-1", name: "Notebook", sku: "NB-1", is_active: true },
+        ],
+        "service-id-1": [
+          {
+            id: "service-1",
+            name: "Consulting",
+            sku: "SVC-1",
+            is_active: true,
+          },
+        ],
+        "tracked-product-id": [
+          {
+            id: "tracked-1",
+            name: "Tracked item",
+            sku: "TR-1",
+            is_active: true,
+          },
+        ],
+      };
+      return byProduct[productId] ?? [];
     },
-    {
-      id: "service-1",
-      name: "Consulting",
-      sku: "SVC-1",
-      product_type: "service",
-      tracking_mode: "none",
-    },
-    {
-      id: "tracked-1",
-      name: "Tracked item",
-      sku: "TR-1",
-      product_type: "product",
-      tracking_mode: "batch",
-    },
-  ]);
+  );
   mocks.downloadPdf.mockResolvedValue(
     new Blob(["pdf"], { type: "application/pdf" }),
   );
@@ -367,10 +418,7 @@ describe("sales screens", () => {
   });
 
   it("aborts variant lookup when the builder company changes", async () => {
-    const { rerender } = renderBuilder();
-    await waitFor(() => expect(mocks.listVariants).toHaveBeenCalled());
-    const firstSignal = mocks.listVariants.mock.calls[0][2] as AbortSignal;
-    rerender(
+    const renderForCompany = (companyId: string) => (
       <MemoryRouter
         initialEntries={["/sales/documents/new?type=sales_invoice"]}
       >
@@ -380,17 +428,31 @@ describe("sales screens", () => {
             element={
               <SalesBuilderPage
                 permissions={["sales.manage"]}
-                companyId="C-2"
+                companyId={companyId}
               />
             }
           />
         </Routes>
-      </MemoryRouter>,
+      </MemoryRouter>
     );
+    const { rerender } = render(renderForCompany("C-1"));
+    await screen.findByRole("option", { name: "Notebook product" });
+    fireEvent.change(screen.getByLabelText("Product"), {
+      target: { value: "product-id-1" },
+    });
+    await waitFor(() =>
+      expect(mocks.listVariants).toHaveBeenCalledWith(
+        "C-1",
+        "product-id-1",
+        expect.any(AbortSignal),
+      ),
+    );
+    const firstSignal = mocks.listVariants.mock.calls[0][2] as AbortSignal;
+    rerender(renderForCompany("C-2"));
     await waitFor(() =>
       expect(mocks.listVariants).toHaveBeenCalledWith(
         "C-2",
-        "",
+        "product-id-1",
         expect.any(AbortSignal),
       ),
     );
@@ -723,17 +785,25 @@ describe("sales screens", () => {
 
   it("blocks tracked variants and requires a warehouse for product invoice lines only", async () => {
     renderBuilder();
-    const variantPicker = await screen.findByLabelText("Variant");
+    const productPicker = await screen.findByLabelText("Product");
+    await screen.findByRole("option", { name: "Tracked product" });
+    fireEvent.change(productPicker, {
+      target: { value: "tracked-product-id" },
+    });
+    const variantPicker = screen.getByLabelText("Variant");
     await screen.findByRole("option", { name: /Tracked item/ });
     fireEvent.change(variantPicker, { target: { value: "tracked-1" } });
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Batch- or serial-tracked variants are not supported in the builder.",
     );
     expect(variantPicker).toHaveValue("");
+    fireEvent.change(productPicker, { target: { value: "product-id-1" } });
+    await screen.findByRole("option", { name: "Notebook · NB-1" });
     fireEvent.change(variantPicker, { target: { value: "product-1" } });
     const warehouse = await screen.findByLabelText("Warehouse");
     expect(warehouse).toBeRequired();
-    fireEvent.change(variantPicker, { target: { value: "" } });
+    fireEvent.change(productPicker, { target: { value: "service-id-1" } });
+    await screen.findByRole("option", { name: /Consulting/ });
     fireEvent.change(variantPicker, { target: { value: "service-1" } });
     expect(screen.queryByLabelText("Warehouse")).not.toBeInTheDocument();
   });
@@ -745,6 +815,7 @@ describe("sales screens", () => {
         {
           id: "line-1",
           variant_id: "tracked-1",
+          variant: { product_id: "tracked-product-id" },
           quantity: "1.000",
           unit_price: "10.00",
         },
@@ -767,8 +838,13 @@ describe("sales screens", () => {
 
   it("shows a required warehouse for product lines on a return", async () => {
     renderBuilder("/sales/documents/new?type=sales_return");
+    const productPicker = await screen.findByLabelText("Product");
+    await screen.findByRole("option", { name: "Notebook product" });
+    fireEvent.change(productPicker, {
+      target: { value: "product-id-1" },
+    });
     const variantPicker = await screen.findByLabelText("Variant");
-    await screen.findByRole("option", { name: /Notebook/ });
+    await screen.findByRole("option", { name: "Notebook · NB-1" });
     fireEvent.change(variantPicker, { target: { value: "product-1" } });
     expect(await screen.findByLabelText(/Warehouse/)).toBeRequired();
   });
@@ -866,7 +942,12 @@ describe("sales screens", () => {
     expect(screen.getByText("Discount is invalid")).toBeVisible();
     expect(screen.getByText("Tax rate is invalid")).toBeVisible();
     expect(screen.getByText("Cess rate is invalid")).toBeVisible();
-    await screen.findByRole("option", { name: /Notebook/ });
+    const productPicker = screen.getByLabelText("Product");
+    await screen.findByRole("option", { name: "Notebook product" });
+    fireEvent.change(productPicker, {
+      target: { value: "product-id-1" },
+    });
+    await screen.findByRole("option", { name: "Notebook · NB-1" });
     fireEvent.change(screen.getByLabelText(/Variant/), {
       target: { value: "product-1" },
     });

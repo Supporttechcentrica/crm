@@ -443,7 +443,7 @@ describe("real sales data source", () => {
       { id: "wh-1" },
     ]);
     expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(
-      "/api/v1/warehouses?is_active=true&per_page=100",
+      "/api/v1/warehouses?is_active=1&per_page=100",
     );
     respond(200, [{ id: "fy-2", name: "2027-28", status: "open" }]);
     await expect(source.listOpenFinancialYears("C-7")).resolves.toMatchObject([
@@ -454,19 +454,18 @@ describe("real sales data source", () => {
       { id: "wh-2" },
     ]);
     respond(200, [{ id: "v-2", name: "Service", type: "service" }]);
-    await expect(source.listVariants("C-7", "")).resolves.toMatchObject([
-      { id: "v-2" },
-    ]);
+    await expect(
+      source.listVariants("C-7", "product-123"),
+    ).resolves.toMatchObject([{ id: "v-2", product_id: "product-123" }]);
     respond(200, { data: [{ id: "v-1", name: "Item", type: "product" }] });
-    await expect(source.listVariants("C-7", "Item")).resolves.toMatchObject([
-      { id: "v-1" },
-    ]);
+    await expect(
+      source.listVariants("C-7", "product-123"),
+    ).resolves.toMatchObject([{ id: "v-1", product_id: "product-123" }]);
     const [variantUrl] = vi.mocked(fetch).mock.calls[0] as [RequestInfo | URL];
-    expect(parsedUrl(variantUrl).pathname).toBe("/api/v1/products/variants");
-    expect(Object.fromEntries(parsedUrl(variantUrl).searchParams)).toEqual({
-      q: "Item",
-      per_page: "25",
-    });
+    expect(parsedUrl(variantUrl).pathname).toBe(
+      "/api/v1/products/product-123/variants",
+    );
+    expect(Object.fromEntries(parsedUrl(variantUrl).searchParams)).toEqual({});
     respond(200, {
       data: [{ id: "share-1", status: "queued" }],
       next_cursor: "next",
@@ -589,9 +588,9 @@ describe("real sales data source", () => {
       kind: "contract",
     });
     respond(200, { data: [{ id: "v" }] });
-    await expect(source.listVariants("C-7", "")).rejects.toMatchObject({
-      kind: "contract",
-    });
+    await expect(
+      source.listVariants("C-7", "product-123"),
+    ).rejects.toMatchObject({ kind: "contract" });
     respond(200, { data: [{ id: "share", status: "unknown" }] });
     await expect(source.shares("C-7", "doc-1")).rejects.toMatchObject({
       kind: "contract",
@@ -703,7 +702,7 @@ describe("mock sales data source", () => {
     expect((await source.listOpenFinancialYears())[0].status).toBe("open");
     expect((await source.listWarehouses())[0].name).toContain("warehouse");
     expect(
-      (await source.listVariants()).some(
+      (await source.listVariants("C-7", "fake-item-3")).some(
         (variant) => variant.tracking_mode === "batch",
       ),
     ).toBe(true);
