@@ -164,32 +164,40 @@ describe("data exchange source selection", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses mock data only when development mock mode is enabled", async () => {
-    vi.stubEnv("DEV", true);
-    vi.stubEnv("VITE_USE_MOCK_API", "true");
-    await expect(getDataExchangeDataSource()).resolves.toBeInstanceOf(
-      MockDataExchangeDataSource,
-    );
-
-    vi.stubEnv("DEV", false);
-    await expect(getDataExchangeDataSource()).resolves.toBeInstanceOf(
-      RealDataExchangeDataSource,
-    );
-  });
+  it.each([
+    ["development mock mode", true, "true", MockDataExchangeDataSource],
+    ["development real mode", true, "false", RealDataExchangeDataSource],
+    ["production with mock flag", false, "true", RealDataExchangeDataSource],
+  ])(
+    "selects the correct source in %s",
+    async (_label, dev, mock, expected) => {
+      vi.stubEnv("DEV", dev);
+      vi.stubEnv("VITE_USE_MOCK_API", mock);
+      await expect(getDataExchangeDataSource()).resolves.toBeInstanceOf(
+        expected,
+      );
+    },
+  );
 });
 
 describe("mock data exchange source", () => {
   const source = new MockDataExchangeDataSource();
 
-  it("returns a local blob and confirms a local import", async () => {
+  it.each([
+    ["csv", "text/csv"],
+    ["xlsx", "application/octet-stream"],
+  ] as const)("returns a local %s export blob", async (format, type) => {
     await expect(
       source.exportFile(
         "C-101",
         "parties",
-        "csv",
+        format,
         new AbortController().signal,
       ),
-    ).resolves.toMatchObject({ size: 19, type: "text/csv" });
+    ).resolves.toMatchObject({ size: 19, type });
+  });
+
+  it("confirms a local import", async () => {
     await expect(
       source.importFile(
         "C-101",

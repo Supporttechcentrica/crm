@@ -115,6 +115,16 @@ function stubDownloads() {
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("Data Exchange page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -165,6 +175,13 @@ describe("Data Exchange page", () => {
   it.each([
     ["view only", ["data_exchange.view"], true, false],
     ["manage only", ["data_exchange.manage"], false, true],
+    [
+      "both data permissions without reference access",
+      ["data_exchange.view", "data_exchange.manage"],
+      true,
+      true,
+    ],
+    ["reference access only", ["master.view"], false, false],
     ["neither permission", [], false, false],
   ] as const)(
     "keeps export and import permission gates independent for %s",
@@ -234,9 +251,16 @@ describe("Data Exchange page", () => {
     exchangeMocks.getDataExchangeDataSource.mockRejectedValue(
       new Error("Data source unavailable"),
     );
-    renderPage(["data_exchange.view"]);
+    const unavailableView = renderPage(["data_exchange.view"]);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Data source unavailable",
+    );
+    unavailableView.unmount();
+    vi.clearAllMocks();
+    exchangeMocks.getDataExchangeDataSource.mockRejectedValue("unstructured");
+    renderPage(["data_exchange.view"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The import request failed.",
     );
   });
 
@@ -297,6 +321,16 @@ describe("Data Exchange page", () => {
     );
   });
 
+  it("shows a clear error when reference data cannot be loaded", async () => {
+    exchangeMocks.getReferenceDataSource.mockRejectedValue(
+      new Error("Reference data unavailable"),
+    );
+    renderPage(["master.view"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Reference data unavailable",
+    );
+  });
+
   it("previews CSV rows with masked email and phone values", async () => {
     const file = new File(
       [
@@ -313,6 +347,23 @@ describe("Data Exchange page", () => {
     expect(
       within(region).queryByText("person@example.test"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows plural row counts and blank cells for short preview rows", async () => {
+    const region = chooseFile(
+      "parties",
+      "import",
+      new File(
+        [
+          `${partiesHeader}\ncustomer,Short row\nvendor,Complete,Complete,27AAAAA0000A1Z5,vendor@example.test,1234567890,27`,
+        ],
+        "short-rows.csv",
+      ),
+    );
+    expect(await within(region).findByText("2 data rows")).toBeVisible();
+    const rows = within(region).getAllByRole("row");
+    const emptyCells = within(rows[1]).getAllByRole("cell");
+    expect(emptyCells[6]).toHaveTextContent("");
   });
 
   it.each([
@@ -339,6 +390,83 @@ describe("Data Exchange page", () => {
     expect(within(region).getByText("6 B")).toBeVisible();
     expect(within(region).queryByRole("table")).not.toBeInTheDocument();
   });
+
+  it("falls back to FileReader when File.text is unavailable", async () => {
+    const file = new File(
+      [
+        `${partiesHeader}\ncustomer,Example,Legal,27AAAAA0000A1Z5,a@example.test,1234567890,27`,
+      ],
+      "reader-fallback.csv",
+    );
+    Object.defineProperty(file, "text", {
+      configurable: true,
+      value: undefined,
+    });
+    const region = chooseFile("parties", "import", file);
+    expect(await within(region).findByText("1 data row")).toBeVisible();
+  });
+
+  it.each([
+    [
+      "non-string reader result",
+      "load",
+      null,
+      "The selected CSV file could not be read.",
+    ],
+    [
+      "reader error",
+      "error",
+      new DOMException("read failed"),
+      "The selected file could not be read.",
+    ],
+    [
+      "reader error without detail",
+      "error",
+      null,
+      "The selected CSV file could not be read.",
+    ],
+  ] as const)(
+    "reports a %s instead of uploading",
+    async (_label, eventType, readerError, message) => {
+      vi.spyOn(FileReader.prototype, "readAsText").mockImplementation(function (
+        this: FileReader,
+        _file: Blob,
+        _encoding?: string,
+      ) {
+        void _file;
+        void _encoding;
+        if (eventType === "load") {
+          Object.defineProperty(this, "result", {
+            configurable: true,
+            value: new ArrayBuffer(1),
+          });
+          this.onload?.call(
+            this,
+            new ProgressEvent("load") as ProgressEvent<FileReader>,
+          );
+          return;
+        }
+        Object.defineProperty(this, "error", {
+          configurable: true,
+          value: readerError,
+        });
+        this.onerror?.call(
+          this,
+          new ProgressEvent("error") as ProgressEvent<FileReader>,
+        );
+      });
+      const file = new File(["csv"], "unreadable.csv");
+      Object.defineProperty(file, "text", {
+        configurable: true,
+        value: undefined,
+      });
+      const region = chooseFile("parties", "import", file);
+      expect(await within(region).findByRole("alert")).toHaveTextContent(
+        message,
+      );
+      expect(exchangeMocks.importFile).not.toHaveBeenCalled();
+    },
+  );
 
   it("downloads the exact CSV template from the import card", async () => {
     const downloads = stubDownloads();
@@ -400,6 +528,63 @@ describe("Data Exchange page", () => {
     expect(await within(region).findByText("dropped.csv")).toBeVisible();
   });
 
+  it.each(["resolves", "rejects"] as const)(
+    "keeps the most recently selected file when an earlier read %s",
+    async (outcome) => {
+      let resolveOldRead!: (value: string) => void;
+      let rejectOldRead!: (reason: Error) => void;
+      const oldFile = new File(["old"], "old.csv");
+      Object.defineProperty(oldFile, "text", {
+        configurable: true,
+        value: () =>
+          new Promise<string>((resolve, reject) => {
+            resolveOldRead = resolve;
+            rejectOldRead = reject;
+          }),
+      });
+      const newFile = new File(
+        [
+          `${partiesHeader}\ncustomer,Latest,Latest,27AAAAA0000A1Z5,new@example.test,1234567890,27`,
+        ],
+        "latest.csv",
+      );
+      const region = chooseFile("parties", "import", oldFile);
+      fireEvent.change(
+        within(region).getByLabelText("Choose a .csv or .xlsx file"),
+        { target: { files: [newFile] } },
+      );
+      expect(await within(region).findByText("latest.csv")).toBeVisible();
+
+      if (outcome === "resolves") {
+        resolveOldRead(
+          `${partiesHeader}\ncustomer,Old,Old,27AAAAA0000A1Z5,old@example.test,1234567890,27`,
+        );
+      } else {
+        rejectOldRead(new Error("Old file read failed"));
+      }
+      await waitFor(() => {
+        expect(within(region).getByText("latest.csv")).toBeVisible();
+        expect(within(region).queryByText("old.csv")).toBeNull();
+      });
+    },
+  );
+
+  it("ignores file input and drop events without a file", () => {
+    renderPage();
+    const region = getSection("parties", "import");
+    fireEvent.change(
+      within(region).getByLabelText("Choose a .csv or .xlsx file"),
+      { target: { files: [] } },
+    );
+    fireEvent.drop(
+      within(region).getByLabelText("Choose or drop a parties file"),
+      { dataTransfer: { files: [] } },
+    );
+    expect(
+      within(region).queryByRole("button", { name: "Review and upload" }),
+    ).toBeNull();
+  });
+
   it("aborts an in-flight company request when the selected company changes", async () => {
     let requestSignal: AbortSignal | undefined;
     exchangeMocks.exportFile.mockImplementation(
@@ -428,7 +613,13 @@ describe("Data Exchange page", () => {
         name: "Export CSV",
       }),
     );
+    fireEvent.click(
+      within(getSection("parties", "export")).getByRole("button", {
+        name: "Export CSV",
+      }),
+    );
     await waitFor(() => expect(requestSignal).toBeDefined());
+    expect(exchangeMocks.exportFile).toHaveBeenCalledOnce();
     const previousSignal = requestSignal;
 
     view.rerender(
@@ -443,28 +634,124 @@ describe("Data Exchange page", () => {
     await waitFor(() => expect(previousSignal?.aborted).toBe(true));
   });
 
-  it("shows an explicit export retry countdown without retrying", async () => {
-    exchangeMocks.exportFile.mockRejectedValue(
-      new ApiError({
-        status: 429,
-        message: "Too many requests",
-        retryAfterSeconds: 1,
-      }),
-    );
-    renderPage(["data_exchange.view"]);
-    const region = getSection("parties", "export");
-    fireEvent.click(
-      await within(region).findByRole("button", { name: "Export CSV" }),
-    );
-    expect(
-      await within(region).findByText("Try exporting again in 1 second."),
-    ).toBeVisible();
-    await new Promise((resolve) => window.setTimeout(resolve, 1100));
-    await waitFor(() =>
-      expect(within(region).queryByText(/Try exporting again/)).toBeNull(),
-    );
-    expect(exchangeMocks.exportFile).toHaveBeenCalledOnce();
-  });
+  it.each([
+    ["late success", "resolve", "resolve"],
+    ["late failures", "reject", "reject"],
+  ] as const)(
+    "ignores %s from the previous company",
+    async (_label, sourceOutcome, referenceOutcome) => {
+      const oldSource = deferred<{
+        exportFile: typeof exchangeMocks.exportFile;
+        importFile: typeof exchangeMocks.importFile;
+      }>();
+      const oldUnits = deferred<{
+        data: { id: string; name: string }[];
+        current_page: number;
+        last_page: number;
+        per_page: number;
+        total: number;
+      }>();
+      const oldCodes = deferred<{
+        data: { id: string; code: string }[];
+        current_page: number;
+        last_page: number;
+        per_page: number;
+        total: number;
+      }>();
+      exchangeMocks.getDataExchangeDataSource.mockImplementationOnce(
+        () => oldSource.promise,
+      );
+      exchangeMocks.listUnits.mockImplementationOnce(() => oldUnits.promise);
+      exchangeMocks.listHsnSacCodes.mockImplementationOnce(
+        () => oldCodes.promise,
+      );
+      const view = renderPage();
+      await waitFor(() =>
+        expect(exchangeMocks.listUnits).toHaveBeenCalledOnce(),
+      );
+
+      view.rerender(
+        <MemoryRouter>
+          <DataExchangePage
+            permissions={fullPermissions}
+            companyId="C-102"
+            companyName="Second Company"
+          />
+        </MemoryRouter>,
+      );
+      expect(await screen.findByText("Metre — ID unit-1")).toBeVisible();
+
+      if (referenceOutcome === "resolve") {
+        oldUnits.resolve({
+          data: [{ id: "stale-unit", name: "Stale unit" }],
+          current_page: 1,
+          last_page: 1,
+          per_page: 100,
+          total: 1,
+        });
+        oldCodes.resolve({
+          data: [{ id: "stale-code", code: "STALE" }],
+          current_page: 1,
+          last_page: 1,
+          per_page: 100,
+          total: 1,
+        });
+      } else {
+        oldUnits.reject(new Error("Previous company request failed"));
+      }
+
+      if (sourceOutcome === "resolve") {
+        oldSource.resolve({
+          exportFile: exchangeMocks.exportFile,
+          importFile: exchangeMocks.importFile,
+        });
+      } else {
+        oldSource.reject(new Error("Previous company source failed"));
+      }
+      await waitFor(() => {
+        expect(
+          within(getSection("parties", "export")).getByRole("button", {
+            name: "Export CSV",
+          }),
+        ).toBeEnabled();
+      });
+      expect(screen.queryByText("Stale unit — ID stale-unit")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["missing Retry-After", undefined, "1 second", true],
+    ["multiple seconds", 2, "2 seconds", false],
+  ] as const)(
+    "shows an explicit export countdown for %s",
+    async (_label, retryAfterSeconds, expectedText, waitForExpiry) => {
+      exchangeMocks.exportFile.mockRejectedValue(
+        new ApiError({
+          status: 429,
+          message: "Too many requests",
+          retryAfterSeconds,
+        }),
+      );
+      renderPage(["data_exchange.view"]);
+      const region = getSection("parties", "export");
+      fireEvent.click(
+        await within(region).findByRole("button", { name: "Export CSV" }),
+      );
+      expect(
+        await within(region).findByText(
+          `Try exporting again in ${expectedText}.`,
+        ),
+      ).toBeVisible();
+      if (waitForExpiry) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1100));
+        await waitFor(() =>
+          expect(within(region).queryByText(/Try exporting again/)).toBeNull(),
+        );
+      }
+      expect(exchangeMocks.exportFile).toHaveBeenCalledOnce();
+    },
+  );
 
   it("requires confirmation before one upload and shows the returned result", async () => {
     const region = chooseFile(
@@ -639,6 +926,11 @@ describe("Data Exchange page", () => {
       "Permission denied",
     ],
     [
+      "403 without a server message",
+      new ApiError({ status: 403, message: "" }),
+      "You do not have permission to export.",
+    ],
+    [
       "network",
       new ApiError({
         status: 0,
@@ -662,38 +954,50 @@ describe("Data Exchange page", () => {
     },
   );
 
-  it("counts down after 429 and never retries the failed upload automatically", async () => {
-    exchangeMocks.importFile.mockRejectedValue(
-      new ApiError({
-        status: 429,
-        message: "Too many requests",
-        retryAfterSeconds: 1,
-      }),
-    );
-    const region = chooseFile(
-      "parties",
-      "import",
-      new File(["xlsx"], "parties.xlsx"),
-    );
-    fireEvent.click(
-      await within(region).findByRole("button", { name: "Review and upload" }),
-    );
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Confirm and upload",
-      }),
-    );
+  it.each([
+    ["missing Retry-After", undefined, "1 second", true],
+    ["multiple seconds", 2, "2 seconds", false],
+  ] as const)(
+    "counts down after a 429 with %s and never auto-retries",
+    async (_label, retryAfterSeconds, expectedText, waitForExpiry) => {
+      exchangeMocks.importFile.mockRejectedValue(
+        new ApiError({
+          status: 429,
+          message: "Too many requests",
+          retryAfterSeconds,
+        }),
+      );
+      const region = chooseFile(
+        "parties",
+        "import",
+        new File(["xlsx"], "parties.xlsx"),
+      );
+      fireEvent.click(
+        await within(region).findByRole("button", {
+          name: "Review and upload",
+        }),
+      );
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Confirm and upload",
+        }),
+      );
 
-    expect(
-      await within(region).findByText("Try importing again in 1 second."),
-    ).toBeVisible();
-    await new Promise((resolve) => window.setTimeout(resolve, 1100));
-    await waitFor(() =>
-      expect(within(region).queryByText(/Try importing again/)).toBeNull(),
-    );
-    expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
-    expect(within(region).getByText("parties.xlsx")).toBeVisible();
-  });
+      expect(
+        await within(region).findByText(
+          `Try importing again in ${expectedText}.`,
+        ),
+      ).toBeVisible();
+      if (waitForExpiry) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1100));
+        await waitFor(() =>
+          expect(within(region).queryByText(/Try importing again/)).toBeNull(),
+        );
+      }
+      expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
+      expect(within(region).getByText("parties.xlsx")).toBeVisible();
+    },
+  );
 
   it("reports invalid local files without sending a request", async () => {
     const region = chooseFile(

@@ -49,8 +49,57 @@ describe("CSV parsing", () => {
   });
 
   it.each([
+    ["quoted empty row", '""', [[""]]],
+    [
+      "quoted final field with CRLF",
+      'customer,Example,Legal,27AAAAA0000A1Z5,a@example.test,1234567890,"27"\r\n',
+      [
+        [
+          "customer",
+          "Example",
+          "Legal",
+          "27AAAAA0000A1Z5",
+          "a@example.test",
+          "1234567890",
+          "27",
+        ],
+      ],
+    ],
+    [
+      "whitespace-only lines",
+      " \t \r\ncustomer,Example,Legal,27AAAAA0000A1Z5,a@example.test,1234567890,27",
+      [
+        [
+          "customer",
+          "Example",
+          "Legal",
+          "27AAAAA0000A1Z5",
+          "a@example.test",
+          "1234567890",
+          "27",
+        ],
+      ],
+    ],
+  ])("parses %s records", (_label, data, expectedRows) => {
+    const header = DATA_EXCHANGE_HEADERS.parties.join(",");
+    expect(parseCsvContent(`${header}\n${data}`, "parties").rows).toEqual(
+      expectedRows,
+    );
+  });
+
+  it.each([
     ["wrong header", "name,sku\nitem,1", "header must exactly match"],
+    [
+      "a header with the wrong column name",
+      "type,display_name,legal_name,gstin,email,phone,state",
+      "header must exactly match",
+    ],
     ["empty file", " \r\n", "file is empty"],
+    [
+      "a quote inside an unquoted field",
+      `${DATA_EXCHANGE_HEADERS.parties.join(",")}\nname"suffix`,
+      "unexpected quote",
+    ],
     [
       "unclosed quote",
       `${DATA_EXCHANGE_HEADERS.parties.join(",")}\n"open`,
@@ -89,6 +138,7 @@ describe("file selection and preview masking", () => {
 
   it.each([
     ["products.xls", 10, "Choose a .csv or .xlsx"],
+    ["no-extension", 10, "Choose a .csv or .xlsx"],
     ["products.csv", 0, "file is empty"],
     ["products.csv", 2 * 1024 * 1024 + 1, "no larger than 2 MB"],
   ])("rejects %s with invalid file metadata", (name, size, message) => {
@@ -112,6 +162,9 @@ describe("file selection and preview masking", () => {
     expect(
       maskPreviewRows(headers, [["Bad address", "not-an-email", "12"]]),
     ).toEqual([["Bad address", "n***", "**"]]);
+    expect(
+      maskPreviewRows(headers, [["No email", "@example.test", ""]]),
+    ).toEqual([["No email", "***@example.test", ""]]);
   });
 });
 
@@ -141,6 +194,38 @@ describe("import error parsing and reports", () => {
       { message: "Import rejected", errors: "The file could not be processed" },
       [{ row: "—", field: "—", message: "The file could not be processed" }],
     ],
+    [
+      "nested row-keyed errors",
+      {
+        message: "Nested failures",
+        errors: {
+          rows: {
+            3: { email: ["Invalid email"] },
+            row7: { phone: "Invalid phone" },
+          },
+        },
+      },
+      [
+        { row: "3", field: "rows.3.email", message: "Invalid email" },
+        { row: "7", field: "rows.row7.phone", message: "Invalid phone" },
+      ],
+    ],
+    [
+      "array-shaped errors",
+      {
+        message: "File errors",
+        errors: ["Bad format", { file: "Unsupported" }],
+      },
+      [
+        { row: "—", field: "—", message: "Bad format" },
+        { row: "—", field: "file", message: "Unsupported" },
+      ],
+    ],
+    [
+      "blank error messages",
+      { message: "No errors", errors: { file: "  " } },
+      [],
+    ],
     ["empty errors", { message: "No rows imported", errors: {} }, []],
   ])(
     "parses %s while retaining the top-level message",
@@ -154,6 +239,10 @@ describe("import error parsing and reports", () => {
 
   it("provides a fallback message for an empty payload", () => {
     expect(parseImportErrors(null)).toEqual({
+      message: "The import failed.",
+      rows: [],
+    });
+    expect(parseImportErrors([])).toEqual({
       message: "The import failed.",
       rows: [],
     });
@@ -177,4 +266,12 @@ it("creates a dated export name with a sanitised company name", () => {
       new Date("2025-02-03T12:00:00Z"),
     ),
   ).toBe("parties-munchen-co-finance-2025-02-03.csv");
+  expect(
+    createExportFileName(
+      "products",
+      " & ",
+      "xlsx",
+      new Date("2025-02-03T12:00:00Z"),
+    ),
+  ).toBe("products-company-2025-02-03.xlsx");
 });
