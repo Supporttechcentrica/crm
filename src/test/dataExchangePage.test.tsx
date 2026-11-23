@@ -132,7 +132,7 @@ describe("Data Exchange page", () => {
     exchangeMocks.exportFile.mockResolvedValue(new Blob(["export"]));
     exchangeMocks.importFile.mockResolvedValue({
       message: "Import completed",
-      created_count: 1,
+      imported_count: 1,
     });
     exchangeMocks.getDataExchangeDataSource.mockResolvedValue({
       exportFile: exchangeMocks.exportFile,
@@ -753,11 +753,17 @@ describe("Data Exchange page", () => {
     },
   );
 
-  it("requires confirmation before one upload and shows the returned result", async () => {
+  it.each([
+    ["parties", "2 parties imported", "/masters/parties"],
+    ["products", "3 items imported", "/masters/items"],
+  ] as const)(
+    "requires confirmation before importing %s and links to its records",
+    async (kind, message, href) => {
+      exchangeMocks.importFile.mockResolvedValue({ imported_count: kind === "parties" ? 2 : 3 });
     const region = chooseFile(
-      "parties",
+      kind,
       "import",
-      new File(["csv"], "parties.xlsx"),
+      new File(["csv"], `${kind}.xlsx`),
     );
     fireEvent.click(
       await within(region).findByRole("button", { name: "Review and upload" }),
@@ -771,12 +777,16 @@ describe("Data Exchange page", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Confirm and upload" }),
     );
-    expect(await within(region).findByText(/created_count: 1/)).toBeVisible();
+    await waitFor(() =>
+      expect(within(region).getByRole("status")).toHaveTextContent(message),
+    );
+    expect(within(region).queryByText(/imported_count/)).toBeNull();
     expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
     expect(
       within(region).getByRole("link", { name: "view records" }),
-    ).toHaveAttribute("href", "/masters/parties");
-  });
+    ).toHaveAttribute("href", href);
+    },
+  );
 
   it("uses the import-completed fallback when the server returns no result", async () => {
     exchangeMocks.importFile.mockResolvedValue(null);
@@ -822,12 +832,17 @@ describe("Data Exchange page", () => {
     expect(within(region).getByText("items.xlsx")).toBeVisible();
   });
 
-  it("renders tolerant 422 errors and always includes the top-level message", async () => {
+  it.each([
+    ["rows.2.email", "rows.2.email", false],
+    ["rows.3", "Row 3", true],
+  ])(
+    "renders tolerant 422 row key %s and its row-only guidance",
+    async (errorKey, fieldName, showsRowNote) => {
     exchangeMocks.importFile.mockRejectedValue(
       new ApiError({
         status: 422,
         message: "Some rows are invalid",
-        errors: { "rows.2.email": ["Invalid email address"] },
+        errors: { [errorKey]: ["Invalid email address"] },
       }),
     );
     const region = chooseFile(
@@ -847,16 +862,22 @@ describe("Data Exchange page", () => {
     expect(await within(region).findByRole("alert")).toHaveTextContent(
       "Some rows are invalid",
     );
-    expect(within(region).getByText("2")).toBeVisible();
-    expect(within(region).getByText("rows.2.email")).toBeVisible();
+    expect(within(region).getByText(errorKey === "rows.3" ? "3" : "2")).toBeVisible();
+    expect(within(region).getByText(fieldName)).toBeVisible();
     expect(within(region).getByText("Invalid email address")).toBeVisible();
+    const rowNote = within(region).queryByText(
+      "Row numbers match the lines in your file; the header is row 1.",
+    );
+    if (showsRowNote) expect(rowNote).toBeVisible();
+    else expect(rowNote).toBeNull();
     expect(
       within(region).getByRole("button", {
         name: "Download error report (CSV)",
       }),
     ).toBeVisible();
     expect(within(region).getByText("parties.xlsx")).toBeVisible();
-  });
+    },
+  );
 
   it("downloads the CSV report for returned row errors", async () => {
     const downloads = stubDownloads();

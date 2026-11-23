@@ -185,6 +185,30 @@ describe("import error parsing and reports", () => {
       ],
     ],
     [
+      "row-only errors",
+      {
+        message: "Invalid rows",
+        errors: {
+          "rows.3": ["This row is invalid"],
+          "rows[4]": ["Another invalid row"],
+        },
+      },
+      [
+        {
+          row: "3",
+          field: "Row 3",
+          message: "This row is invalid",
+          rowOnly: true,
+        },
+        {
+          row: "4",
+          field: "Row 4",
+          message: "Another invalid row",
+          rowOnly: true,
+        },
+      ],
+    ],
+    [
       "non-row keys",
       { message: "Invalid upload", errors: { file: ["Unsupported format"] } },
       [{ row: "—", field: "file", message: "Unsupported format" }],

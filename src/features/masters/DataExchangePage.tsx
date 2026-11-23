@@ -460,21 +460,11 @@ function ImportControls({
     setSuccess("");
     try {
       const result = await importFile(kind, file);
-      const responseMessage =
-        result && typeof result.message === "string" && result.message.trim()
-          ? result.message
-          : "Import completed";
-      const counts =
-        result &&
-        Object.entries(result).filter(
-          ([key, value]) =>
-            typeof value === "number" &&
-            /^(created|imported|processed|total|count)(_count)?$/i.test(key),
-        );
+      const importedCount = result?.imported_count;
       setSuccess(
-        counts && counts.length > 0
-          ? `${responseMessage} (${counts.map(([key, value]) => `${key}: ${value}`).join(", ")})`
-          : responseMessage,
+        typeof importedCount === "number" && Number.isFinite(importedCount)
+          ? `${importedCount} ${kind === "parties" ? "parties" : "items"} imported`
+          : "Import completed",
       );
       setFile(null);
       setParsed(null);
@@ -591,6 +581,11 @@ function ImportControls({
       {validationErrors && (
         <div className="exchange-validation-errors">
           <p role="alert">{validationErrors.message}</p>
+          {validationErrors.rows.some((row) => row.rowOnly) && (
+            <p>
+              Row numbers match the lines in your file; the header is row 1.
+            </p>
+          )}
           <div className="table-scroll">
             <table>
               <thead>

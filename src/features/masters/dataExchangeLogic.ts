@@ -23,7 +23,12 @@ export const DATA_EXCHANGE_HEADERS = {
 export type ExchangeKind = keyof typeof DATA_EXCHANGE_HEADERS;
 export type ExchangeFormat = "csv" | "xlsx";
 export type ParsedCsv = { headers: string[]; rows: string[][] };
-export type ImportErrorRow = { row: string; field: string; message: string };
+export type ImportErrorRow = {
+  row: string;
+  field: string;
+  message: string;
+  rowOnly?: boolean;
+};
 export type ParsedImportErrors = {
   message: string;
   rows: ImportErrorRow[];
@@ -245,10 +250,15 @@ function collectErrorRows(
 ): void {
   if (typeof value === "string") {
     if (value.trim()) {
+      const row = extractRowNumber(key);
+      const rowOnly =
+        row !== undefined &&
+        /^(?:rows?\.\d+|rows?\[\d+\]|row[_-]?\d+)$/i.test(key);
       rows.push({
-        row: extractRowNumber(key) ?? "—",
-        field: key || "—",
+        row: row ?? "—",
+        field: rowOnly ? `Row ${row}` : key || "—",
         message: value,
+        ...(rowOnly ? { rowOnly: true } : {}),
       });
     }
     return;
