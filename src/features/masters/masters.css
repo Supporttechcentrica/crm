@@ -116,6 +116,20 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+.reference-data-form .form-grid,
+.item-form .form-grid,
+.variant-form .form-grid,
+.variant-draft {
+  align-items: start;
+}
+.reference-data-form input:not([type="checkbox"]):not([type="radio"]),
+.reference-data-form select,
+.item-form input:not([type="checkbox"]):not([type="radio"]),
+.item-form select,
+.variant-form input:not([type="checkbox"]):not([type="radio"]),
+.variant-draft input:not([type="checkbox"]):not([type="radio"]) {
+  height: 38px;
+}
 .address-grid {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

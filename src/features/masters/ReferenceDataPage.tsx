@@ -363,7 +363,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
       </div>
       {creating || editing ? (
         <form
-          className="panel master-form"
+          className="panel master-form reference-data-form"
           noValidate
           onSubmit={(event) => void submit(event)}
         >

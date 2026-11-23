@@ -676,7 +676,7 @@ export function ProductFormPage({ permissions, companyId }: Props) {
       ) : null}
       {!isLoading && !visibleError && !referencesMissing && references ? (
         <form
-          className="panel master-form"
+          className="panel master-form item-form"
           noValidate
           onSubmit={(event) => void submit(event)}
         >
