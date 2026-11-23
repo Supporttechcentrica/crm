@@ -1,0 +1,50 @@
+.team-table {
+  min-width: 760px;
+}
+.team-you-marker {
+  margin-left: 8px;
+  border-radius: 999px;
+  background: var(--color-accent-tint);
+  color: var(--color-accent-strong);
+  padding: 2px 7px;
+  font-size: 12px;
+}
+.team-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.team-actions button,
+.pagination button {
+  min-height: 36px;
+}
+.team-dialog label,
+.team-search {
+  display: grid;
+  gap: 6px;
+}
+.team-dialog input,
+.team-dialog select,
+.team-search input {
+  min-height: 38px;
+  width: 100%;
+}
+.team-role-list {
+  display: grid;
+  gap: 16px;
+}
+.team-role-card h2 {
+  margin-top: 0;
+}
+.team-role-card h3 {
+  text-transform: capitalize;
+}
+.team-role-card ul {
+  margin: 0;
+  padding-left: 20px;
+}
+@media (max-width: 700px) {
+  .team-actions {
+    display: grid;
+  }
+}

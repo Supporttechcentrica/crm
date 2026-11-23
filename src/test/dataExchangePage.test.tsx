@@ -759,32 +759,36 @@ describe("Data Exchange page", () => {
   ] as const)(
     "requires confirmation before importing %s and links to its records",
     async (kind, message, href) => {
-      exchangeMocks.importFile.mockResolvedValue({ imported_count: kind === "parties" ? 2 : 3 });
-    const region = chooseFile(
-      kind,
-      "import",
-      new File(["csv"], `${kind}.xlsx`),
-    );
-    fireEvent.click(
-      await within(region).findByRole("button", { name: "Review and upload" }),
-    );
-    const dialog = screen.getByRole("dialog", { name: "Confirm import" });
-    expect(dialog).toHaveTextContent(
-      "This creates new records only. Existing records are not updated or merged. If any row is invalid, nothing is imported.",
-    );
-    expect(exchangeMocks.importFile).not.toHaveBeenCalled();
+      exchangeMocks.importFile.mockResolvedValue({
+        imported_count: kind === "parties" ? 2 : 3,
+      });
+      const region = chooseFile(
+        kind,
+        "import",
+        new File(["csv"], `${kind}.xlsx`),
+      );
+      fireEvent.click(
+        await within(region).findByRole("button", {
+          name: "Review and upload",
+        }),
+      );
+      const dialog = screen.getByRole("dialog", { name: "Confirm import" });
+      expect(dialog).toHaveTextContent(
+        "This creates new records only. Existing records are not updated or merged. If any row is invalid, nothing is imported.",
+      );
+      expect(exchangeMocks.importFile).not.toHaveBeenCalled();
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Confirm and upload" }),
-    );
-    await waitFor(() =>
-      expect(within(region).getByRole("status")).toHaveTextContent(message),
-    );
-    expect(within(region).queryByText(/imported_count/)).toBeNull();
-    expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
-    expect(
-      within(region).getByRole("link", { name: "view records" }),
-    ).toHaveAttribute("href", href);
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Confirm and upload" }),
+      );
+      await waitFor(() =>
+        expect(within(region).getByRole("status")).toHaveTextContent(message),
+      );
+      expect(within(region).queryByText(/imported_count/)).toBeNull();
+      expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
+      expect(
+        within(region).getByRole("link", { name: "view records" }),
+      ).toHaveAttribute("href", href);
     },
   );
 
@@ -838,44 +842,48 @@ describe("Data Exchange page", () => {
   ])(
     "renders tolerant 422 row key %s and its row-only guidance",
     async (errorKey, fieldName, showsRowNote) => {
-    exchangeMocks.importFile.mockRejectedValue(
-      new ApiError({
-        status: 422,
-        message: "Some rows are invalid",
-        errors: { [errorKey]: ["Invalid email address"] },
-      }),
-    );
-    const region = chooseFile(
-      "parties",
-      "import",
-      new File(["xlsx"], "parties.xlsx"),
-    );
-    fireEvent.click(
-      await within(region).findByRole("button", { name: "Review and upload" }),
-    );
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Confirm and upload",
-      }),
-    );
+      exchangeMocks.importFile.mockRejectedValue(
+        new ApiError({
+          status: 422,
+          message: "Some rows are invalid",
+          errors: { [errorKey]: ["Invalid email address"] },
+        }),
+      );
+      const region = chooseFile(
+        "parties",
+        "import",
+        new File(["xlsx"], "parties.xlsx"),
+      );
+      fireEvent.click(
+        await within(region).findByRole("button", {
+          name: "Review and upload",
+        }),
+      );
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Confirm and upload",
+        }),
+      );
 
-    expect(await within(region).findByRole("alert")).toHaveTextContent(
-      "Some rows are invalid",
-    );
-    expect(within(region).getByText(errorKey === "rows.3" ? "3" : "2")).toBeVisible();
-    expect(within(region).getByText(fieldName)).toBeVisible();
-    expect(within(region).getByText("Invalid email address")).toBeVisible();
-    const rowNote = within(region).queryByText(
-      "Row numbers match the lines in your file; the header is row 1.",
-    );
-    if (showsRowNote) expect(rowNote).toBeVisible();
-    else expect(rowNote).toBeNull();
-    expect(
-      within(region).getByRole("button", {
-        name: "Download error report (CSV)",
-      }),
-    ).toBeVisible();
-    expect(within(region).getByText("parties.xlsx")).toBeVisible();
+      expect(await within(region).findByRole("alert")).toHaveTextContent(
+        "Some rows are invalid",
+      );
+      expect(
+        within(region).getByText(errorKey === "rows.3" ? "3" : "2"),
+      ).toBeVisible();
+      expect(within(region).getByText(fieldName)).toBeVisible();
+      expect(within(region).getByText("Invalid email address")).toBeVisible();
+      const rowNote = within(region).queryByText(
+        "Row numbers match the lines in your file; the header is row 1.",
+      );
+      if (showsRowNote) expect(rowNote).toBeVisible();
+      else expect(rowNote).toBeNull();
+      expect(
+        within(region).getByRole("button", {
+          name: "Download error report (CSV)",
+        }),
+      ).toBeVisible();
+      expect(within(region).getByText("parties.xlsx")).toBeVisible();
     },
   );
 

@@ -167,21 +167,42 @@ describe("application flows", () => {
     expect(authMocks.logout).toHaveBeenCalledOnce();
   });
 
-  it.each(["/admin/team", "/admin/roles", "/accounting"])(
-    "renders the normal 404 for the unwired %s route",
-    async (path) => {
+  it("/accounting still renders the normal 404", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
+
+    window.history.pushState({}, "", "/accounting");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(
+      await screen.findByText(
+        "This route is not available in the production application.",
+      ),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ["/admin/team", "Team"],
+    ["/admin/roles", "Roles"],
+  ])(
+    "wires %s through the permission-gated application shell",
+    async (path, title) => {
       authMocks.login.mockResolvedValue(authenticated);
+      vi.stubEnv("VITE_USE_MOCK_API", "true");
       render(<App />);
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByRole("heading", { name: "Dashboard" });
-
+      fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: "C-101" },
+      });
+      await waitFor(() =>
+        expect(screen.getByRole("combobox")).toHaveValue("C-101"),
+      );
       window.history.pushState({}, "", path);
       fireEvent(window, new PopStateEvent("popstate"));
-      expect(
-        await screen.findByText(
-          "This route is not available in the production application.",
-        ),
-      ).toBeVisible();
+      expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+      expect(screen.getByRole("link", { name: title })).toBeVisible();
     },
   );
 

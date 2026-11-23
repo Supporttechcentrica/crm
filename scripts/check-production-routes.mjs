@@ -12,11 +12,13 @@ async function collectFiles(directory) {
   return files;
 }
 
-const forbiddenRoutes = ["/admin/team", "/admin/roles", "/accounting"];
+const forbiddenRoutes = ["/accounting"];
 const requiredRoutes = [
   "/masters/items",
   "/masters/reference-data",
   "/masters/data-exchange",
+  "/admin/team",
+  "/admin/roles",
 ];
 
 const files = await collectFiles("dist");
@@ -42,5 +44,5 @@ if (
 }
 
 process.stdout.write(
-  "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange. Unfinished routes are absent; normal 404 state is present.\n",
+  "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/roles. Unfinished routes are absent; normal 404 state is present.\n",
 );

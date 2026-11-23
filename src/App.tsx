@@ -68,6 +68,16 @@ const ReferenceDataPage = lazy(() =>
 const DataExchangePage = lazy(
   () => import("./features/masters/DataExchangePage"),
 );
+const TeamPage = lazy(() =>
+  import("./features/admin/TeamRolesPage").then((module) => ({
+    default: module.TeamPage,
+  })),
+);
+const RolesPage = lazy(() =>
+  import("./features/admin/TeamRolesPage").then((module) => ({
+    default: module.RolesPage,
+  })),
+);
 const ProductListPage = lazy(() =>
   import("./features/masters/ProductPages").then((module) => ({
     default: module.ProductListPage,
@@ -819,7 +829,8 @@ function AppContent() {
               onRetryPermissions={handlePermissionRetry}
               showPermissionRetry={
                 location.pathname === "/members" ||
-                location.pathname === "/audit"
+                location.pathname === "/audit" ||
+                location.pathname.startsWith("/admin/")
               }
               onChangePassword={() => navigate("/account/password")}
             />
@@ -978,6 +989,41 @@ function AppContent() {
                   }
                 />
               </Suspense>
+            }
+          />
+          <Route
+            path="admin/team"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="members.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <TeamPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    currentUserId={user?.id ?? ""}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="admin/roles"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                required="members.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <RolesPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
             }
           />
           <Route

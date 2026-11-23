@@ -123,6 +123,23 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       },
     ],
   },
+  {
+    label: "Admin",
+    items: [
+      {
+        label: "Team",
+        to: "/admin/team",
+        icon: "♙",
+        permission: "members.view",
+      },
+      {
+        label: "Roles",
+        to: "/admin/roles",
+        icon: "⌘",
+        permission: "members.view",
+      },
+    ],
+  },
 ];
 
 const pageDetails: Record<
@@ -159,6 +176,16 @@ const pageDetails: Record<
     title: "Items",
     description: "Search and manage products and services.",
     group: "Masters",
+  },
+  "/admin/team": {
+    title: "Team",
+    description: "Manage access to this company.",
+    group: "Admin",
+  },
+  "/admin/roles": {
+    title: "Roles",
+    description: "Review role permissions for this company.",
+    group: "Admin",
   },
   "/masters/items/new": {
     title: "New item",

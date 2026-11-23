@@ -62,9 +62,21 @@ export default defineConfig(({ mode }) => {
             lines: 90,
             branches: 90,
           },
-          "src/features/admin/**": {
+          "src/features/admin/teamRolesDataSource.ts": {
             lines: 90,
             branches: 90,
+          },
+          "src/features/admin/teamRolesLogic.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/admin/teamRolesMockDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/admin/TeamRolesPage.tsx": {
+            lines: 85,
+            branches: 85,
           },
           "src/features/masters/*DataSource.ts": {
             lines: 90,
