@@ -42,6 +42,7 @@ export type RequestOptions = RequestInit & {
   timeoutMs?: number;
   signal?: AbortSignal;
   parseJson?: boolean;
+  parseBlob?: boolean;
   onResponse?: (response: Response) => void;
 };
 
@@ -144,6 +145,7 @@ export async function apiRequest<T>(
     timeoutMs = 30000,
     signal,
     parseJson = true,
+    parseBlob = false,
     onResponse,
     ...rest
   } = options;
@@ -186,6 +188,19 @@ export async function apiRequest<T>(
 
     if (response.status === 204 || response.status === 304) {
       return undefined as T;
+    }
+
+    if (parseBlob) {
+      if (!response.ok) {
+        throw new ApiError({
+          status: response.status,
+          kind: "http",
+          message: "The PDF could not be downloaded.",
+          isRetryable: response.status >= 500,
+          requestId: response.headers.get("x-request-id") ?? undefined,
+        });
+      }
+      return (await response.blob()) as T;
     }
 
     const contentType = response.headers.get("content-type") ?? "";

@@ -48,6 +48,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "Sales",
     items: [
       {
+        label: "All documents",
+        to: "/sales/documents",
+        icon: "▤",
+        permission: "sales.view",
+      },
+      {
         label: "Invoices",
         to: "/prototypes/invoices",
         icon: "▤",
@@ -151,6 +157,11 @@ const pageDetails: Record<
     description:
       "A sample overview of finance activity and items needing attention.",
     group: "Overview",
+  },
+  "/sales/documents": {
+    title: "Sales documents",
+    description: "Review quotes, orders, challans, invoices, returns, and credit notes.",
+    group: "Sales",
   },
   "/masters/parties": {
     title: "Customers and vendors",

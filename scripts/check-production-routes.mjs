@@ -14,6 +14,7 @@ async function collectFiles(directory) {
 
 const forbiddenRoutes = ["/accounting"];
 const requiredRoutes = [
+  "/sales/documents",
   "/masters/items",
   "/masters/reference-data",
   "/masters/data-exchange",

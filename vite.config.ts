@@ -102,6 +102,26 @@ export default defineConfig(({ mode }) => {
             lines: 90,
             branches: 90,
           },
+          "src/features/sales/salesDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/sales/salesSchemas.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/sales/salesLogic.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/sales/salesMockDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/sales/SalesPages.tsx": {
+            lines: 85,
+            branches: 85,
+          },
           "src/features/masters/DataExchangePage.tsx": {
             lines: 85,
             branches: 85,

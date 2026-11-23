@@ -1,0 +1,195 @@
+import { z, type ZodType } from "zod";
+import { ApiError, apiRequest, newIdempotencyKey } from "../../shared/api/httpClient";
+import {
+  openFinancialYearSchema,
+  salesCursorSchema,
+  salesDocumentSchema,
+  shareCursorSchema,
+  warehouseSchema,
+  salesVariantSchema,
+} from "./salesSchemas";
+
+export type SalesDocument = z.infer<typeof salesDocumentSchema>;
+export type SalesCursor = z.infer<typeof salesCursorSchema>;
+export type FinancialYear = z.infer<typeof openFinancialYearSchema>;
+export type Warehouse = z.infer<typeof warehouseSchema>;
+export type SalesVariant = z.infer<typeof salesVariantSchema>;
+export type SalesShareCursor = z.infer<typeof shareCursorSchema>;
+
+export type SalesListParams = {
+  document_type?: SalesDocument["document_type"] | "all";
+  status?: SalesDocument["status"] | "all";
+  party_id?: string;
+  from_date?: string;
+  to_date?: string;
+  per_page?: number;
+  cursor?: string;
+};
+
+export type SalesCreateInput = {
+  financial_year_id: string;
+  document_type: SalesDocument["document_type"];
+  document_date: string;
+  due_date?: string;
+  party_id: string;
+  place_of_supply: string;
+  supply_category: "domestic" | "export" | "sez";
+  warehouse_id?: string;
+  reference?: string;
+  notes?: string;
+  lines: Array<{
+    variant_id: string;
+    quantity: string;
+    unit_price: string;
+    description?: string;
+    discount_percent?: string;
+    tax_rate_id?: string;
+    cess_rate_id?: string;
+  }>;
+};
+
+export interface SalesDataSource {
+  list(companyId: string, params: SalesListParams, signal?: AbortSignal): Promise<SalesCursor>;
+  get(companyId: string, id: string, signal?: AbortSignal): Promise<SalesDocument>;
+  create(companyId: string, input: SalesCreateInput, idempotencyKey: string): Promise<SalesDocument>;
+  update(companyId: string, id: string, input: Partial<SalesCreateInput>): Promise<SalesDocument>;
+  deleteDraft(companyId: string, id: string): Promise<void>;
+  issue(companyId: string, id: string): Promise<SalesDocument>;
+  convert(companyId: string, id: string, input: Record<string, unknown>, idempotencyKey: string): Promise<SalesDocument>;
+  cancel(companyId: string, id: string): Promise<SalesDocument>;
+  listOpenFinancialYears(companyId: string, signal?: AbortSignal): Promise<FinancialYear[]>;
+  listWarehouses(companyId: string, signal?: AbortSignal): Promise<Warehouse[]>;
+  listVariants(companyId: string, query: string, signal?: AbortSignal): Promise<SalesVariant[]>;
+  downloadPdf(companyId: string, id: string): Promise<Blob>;
+  shares(companyId: string, id: string, cursor?: string, signal?: AbortSignal): Promise<SalesShareCursor>;
+}
+
+function contractError(message: string): ApiError {
+  return new ApiError({ status: 502, kind: "contract", message });
+}
+
+function unwrap<T>(schema: ZodType<T>, value: unknown, message: string): T {
+  const direct = schema.safeParse(value);
+  if (direct.success) return direct.data;
+  if (value && typeof value === "object" && "data" in value) {
+    const wrapped = schema.safeParse((value as { data: unknown }).data);
+    if (wrapped.success) return wrapped.data;
+  }
+  throw contractError(message);
+}
+
+function cursorPayload<T>(schema: ZodType<T>, value: unknown, message: string): T {
+  const direct = schema.safeParse(value);
+  if (direct.success) return direct.data;
+  if (value && typeof value === "object" && "data" in value) {
+    const nested = (value as { data: unknown }).data;
+    const wrapped = schema.safeParse(nested);
+    if (wrapped.success) return wrapped.data;
+  }
+  throw contractError(message);
+}
+
+export class RealSalesDataSource implements SalesDataSource {
+  async list(companyId: string, params: SalesListParams, signal?: AbortSignal) {
+    const query = new URLSearchParams();
+    if (params.document_type && params.document_type !== "all") query.set("document_type", params.document_type);
+    if (params.status && params.status !== "all") query.set("status", params.status);
+    if (params.party_id) query.set("party_id", params.party_id);
+    if (params.from_date) query.set("from_date", params.from_date);
+    if (params.to_date) query.set("to_date", params.to_date);
+    query.set("per_page", String(params.per_page ?? 25));
+    if (params.cursor) query.set("cursor", params.cursor);
+    const response = await apiRequest<unknown>(`/api/v1/sales/documents?${query}`, { scope: "company", companyId, signal });
+    return cursorPayload(salesCursorSchema, response, "The server returned a malformed sales document list.");
+  }
+  async get(companyId: string, id: string, signal?: AbortSignal) {
+    const response = await apiRequest<unknown>(`/api/v1/sales/documents/${encodeURIComponent(id)}`, { scope: "company", companyId, signal });
+    return unwrap(salesDocumentSchema, response, "The server returned a malformed sales document.");
+  }
+  async create(companyId: string, input: SalesCreateInput, idempotencyKey: string) {
+    const response = await apiRequest<unknown>("/api/v1/sales/documents", {
+      scope: "company", companyId, method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(input),
+    });
+    return unwrap(salesDocumentSchema, response, "The server returned a malformed sales document.");
+  }
+  async update(companyId: string, id: string, input: Partial<SalesCreateInput>) {
+    const response = await apiRequest<unknown>(`/api/v1/sales/documents/${encodeURIComponent(id)}`, {
+      scope: "company", companyId, method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    return unwrap(salesDocumentSchema, response, "The server returned a malformed sales document.");
+  }
+  async deleteDraft(companyId: string, id: string) {
+    await apiRequest<void>(`/api/v1/sales/documents/${encodeURIComponent(id)}`, { scope: "company", companyId, method: "DELETE" });
+  }
+  async issue(companyId: string, id: string) {
+    const response = await apiRequest<unknown>(`/api/v1/sales/documents/${encodeURIComponent(id)}/issue`, { scope: "company", companyId, method: "POST" });
+    return unwrap(salesDocumentSchema, response, "The server returned a malformed issued document.");
+  }
+  async convert(companyId: string, id: string, input: Record<string, unknown>, idempotencyKey: string) {
+    const response = await apiRequest<unknown>(`/api/v1/sales/documents/${encodeURIComponent(id)}/convert`, {
+      scope: "company", companyId, method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(input),
+    });
+    return unwrap(salesDocumentSchema, response, "The server returned a malformed converted document.");
+  }
+  async cancel(companyId: string, id: string) {
+    const response = await apiRequest<unknown>(`/api/v1/sales/documents/${encodeURIComponent(id)}/cancel`, { scope: "company", companyId, method: "POST" });
+    return unwrap(salesDocumentSchema, response, "The server returned a malformed cancelled document.");
+  }
+  async listOpenFinancialYears(companyId: string, signal?: AbortSignal) {
+    const response = await apiRequest<unknown>("/api/v1/financial-years?status=open", { scope: "company", companyId, signal });
+    const envelope = z.object({ data: z.array(openFinancialYearSchema) }).safeParse(response);
+    if (envelope.success) return envelope.data.data;
+    const direct = z.array(openFinancialYearSchema).safeParse(response);
+    if (direct.success) return direct.data;
+    throw contractError("The server returned a malformed financial-year response.");
+  }
+  async listWarehouses(companyId: string, signal?: AbortSignal) {
+    const response = await apiRequest<unknown>("/api/v1/warehouses?is_active=true&per_page=100", { scope: "company", companyId, signal });
+    const envelope = z.object({ data: z.array(warehouseSchema) }).safeParse(response);
+    if (envelope.success) return envelope.data.data;
+    const direct = z.array(warehouseSchema).safeParse(response);
+    if (direct.success) return direct.data;
+    throw contractError("The server returned a malformed warehouse response.");
+  }
+  async listVariants(companyId: string, query: string, signal?: AbortSignal) {
+    const search = new URLSearchParams({ q: query, per_page: "25" });
+    const response = await apiRequest<unknown>(`/api/v1/products/variants?${search}`, { scope: "company", companyId, signal });
+    const array = z.array(salesVariantSchema).safeParse(response);
+    if (array.success) return array.data;
+    if (response && typeof response === "object" && "data" in response) {
+      const data = (response as { data: unknown }).data;
+      const nested = z.array(salesVariantSchema).safeParse(data);
+      if (nested.success) return nested.data;
+    }
+    throw contractError("The server returned a malformed variant response.");
+  }
+  async downloadPdf(companyId: string, id: string) {
+    return apiRequest<Blob>(`/api/v1/sales/documents/${encodeURIComponent(id)}/pdf`, {
+      scope: "company", companyId, parseJson: false, parseBlob: true,
+    });
+  }
+  async shares(companyId: string, id: string, cursor?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ per_page: "25" });
+    if (cursor) query.set("cursor", cursor);
+    const response = await apiRequest<unknown>(`/api/v1/sales/documents/${encodeURIComponent(id)}/shares?${query}`, { scope: "company", companyId, signal });
+    return cursorPayload(shareCursorSchema, response, "The server returned a malformed shares response.");
+  }
+}
+
+export function isSalesMockMode(): boolean {
+  return !import.meta.env.PROD && import.meta.env.VITE_USE_MOCK_API === "true";
+}
+
+export async function getSalesDataSource(): Promise<SalesDataSource> {
+  if (!import.meta.env.DEV || !isSalesMockMode()) return new RealSalesDataSource();
+  const module = await import("./salesMockDataSource");
+  return new module.MockSalesDataSource();
+}
+
+export { newIdempotencyKey };

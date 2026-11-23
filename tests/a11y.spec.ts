@@ -81,6 +81,9 @@ async function preparePage(page: Page, theme: Theme, authenticate: boolean) {
 const routes = [
   "/login",
   "/dashboard",
+  "/sales/documents",
+  "/sales/documents/new",
+  "/sales/documents/fake-doc-1",
   "/accounting",
   "/masters/parties",
   "/masters/parties/new",

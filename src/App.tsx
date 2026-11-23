@@ -103,6 +103,21 @@ const AccountingPage = accountingPreviewEnabled
       })),
     )
   : null;
+const SalesListPage = lazy(() =>
+  import("./features/sales/SalesPages").then((module) => ({
+    default: module.SalesListPage,
+  })),
+);
+const SalesDetailPage = lazy(() =>
+  import("./features/sales/SalesPages").then((module) => ({
+    default: module.SalesDetailPage,
+  })),
+);
+const SalesBuilderPage = lazy(() =>
+  import("./features/sales/SalesPages").then((module) => ({
+    default: module.SalesBuilderPage,
+  })),
+);
 
 const InvoiceListPage = lazy(() =>
   import("./features/prototypes/InvoicePages").then((module) => ({
@@ -158,10 +173,13 @@ function Normal404Page() {
 }
 
 const storage = new SessionStorageAdapter();
-const permissionSource = import.meta.env.PROD
-  ? new ServerPermissionSource()
-  : new MockPermissionSource();
 const authAdapter = createAuthAdapter();
+
+function getPermissionSource() {
+  return import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true"
+    ? new MockPermissionSource()
+    : new ServerPermissionSource();
+}
 
 function LoginScreen({
   onLogin,
@@ -637,7 +655,7 @@ function AppContent() {
 
     let active = true;
     const requestedCompanyId = companyId;
-    void permissionSource
+    void getPermissionSource()
       .getEffectivePermissions(requestedCompanyId, companies)
       .then((result) => {
         if (!active) {
@@ -838,6 +856,38 @@ function AppContent() {
         >
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route
+            path="sales/documents"
+            element={
+              <PermissionGate permissions={effectivePermissions} required="sales.view">
+                <Suspense fallback={<RouteLoading />}><SalesListPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="sales/documents/new"
+            element={
+              <PermissionGate permissions={effectivePermissions} required="sales.manage">
+                <Suspense fallback={<RouteLoading />}><SalesBuilderPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="sales/documents/:id/edit"
+            element={
+              <PermissionGate permissions={effectivePermissions} required="sales.manage">
+                <Suspense fallback={<RouteLoading />}><SalesBuilderPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="sales/documents/:id"
+            element={
+              <PermissionGate permissions={effectivePermissions} required="sales.view">
+                <Suspense fallback={<RouteLoading />}><SalesDetailPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+              </PermissionGate>
+            }
+          />
           <Route
             path="prototypes/invoices"
             element={
