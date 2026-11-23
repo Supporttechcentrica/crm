@@ -8,6 +8,7 @@ import {
   openFinancialYearSchema,
   salesCursorSchema,
   salesDocumentSchema,
+  shareSchema,
   shareCursorSchema,
   warehouseSchema,
   salesVariantSchema,
@@ -19,6 +20,7 @@ export type FinancialYear = z.infer<typeof openFinancialYearSchema>;
 export type Warehouse = z.infer<typeof warehouseSchema>;
 export type SalesVariant = z.infer<typeof salesVariantSchema>;
 export type SalesShareCursor = z.infer<typeof shareCursorSchema>;
+export type SalesShare = z.infer<typeof shareCursorSchema>["data"][number];
 
 export type SalesListParams = {
   document_type?: SalesDocument["document_type"] | "all";
@@ -93,6 +95,18 @@ export interface SalesDataSource {
     signal?: AbortSignal,
   ): Promise<SalesVariant[]>;
   downloadPdf(companyId: string, id: string): Promise<Blob>;
+  email(
+    companyId: string,
+    id: string,
+    input: { email?: string },
+    idempotencyKey: string,
+  ): Promise<SalesShare>;
+  whatsapp(
+    companyId: string,
+    id: string,
+    phone?: string,
+    signal?: AbortSignal,
+  ): Promise<{ url: string }>;
   shares(
     companyId: string,
     id: string,
@@ -321,6 +335,51 @@ export class RealSalesDataSource implements SalesDataSource {
         parseJson: false,
         parseBlob: true,
       },
+    );
+  }
+  async email(
+    companyId: string,
+    id: string,
+    input: { email?: string },
+    idempotencyKey: string,
+  ) {
+    const response = await apiRequest<unknown>(
+      `/api/v1/sales/documents/${encodeURIComponent(id)}/email`,
+      {
+        scope: "company",
+        companyId,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
+        body: JSON.stringify(input),
+      },
+    );
+    return unwrap(
+      shareSchema,
+      response,
+      "The server returned a malformed queued delivery.",
+    );
+  }
+  async whatsapp(
+    companyId: string,
+    id: string,
+    phone?: string,
+    signal?: AbortSignal,
+  ) {
+    const query = new URLSearchParams();
+    if (phone) query.set("phone", phone);
+    const suffix = query.size > 0 ? `?${query}` : "";
+    const response = await apiRequest<unknown>(
+      `/api/v1/sales/documents/${encodeURIComponent(id)}/whatsapp-share${suffix}`,
+      { scope: "company", companyId, signal },
+    );
+    const schema = z.object({ url: z.string() }).passthrough();
+    return unwrap(
+      schema,
+      response,
+      "The server returned a malformed WhatsApp share response.",
     );
   }
   async shares(

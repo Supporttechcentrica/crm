@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Link,
   useNavigate,
@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 import { ApiError } from "../../shared/api/httpClient";
 import { formatIndianRupees } from "../../shared/lib/money";
+import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import { getPartyDataSource } from "../masters/partyDataSource";
@@ -20,6 +21,7 @@ import {
   newIdempotencyKey,
   type SalesCreateInput,
   type SalesDocument,
+  type SalesShare,
   type SalesVariant,
 } from "./salesDataSource";
 import {
@@ -27,6 +29,12 @@ import {
   documentTypeLabel,
   estimateLines,
 } from "./salesLogic";
+import {
+  isValidEmail,
+  isValidPhone,
+  isValidWhatsAppUrl,
+  maskOutputRecipient,
+} from "./salesOutputLogic";
 import "./sales.css";
 
 type Props = { permissions: Permission[]; companyId: string };
@@ -400,10 +408,405 @@ export function SalesListPage({ permissions, companyId }: Props) {
   );
 }
 
+function StatusIcon({ status }: { status: SalesShare["status"] }) {
+  const icons = { queued: "◷", sent: "✓", failed: "!", read: "✓✓" };
+  return <span aria-hidden="true">{icons[status]}</span>;
+}
+
+function SharesList({
+  companyId,
+  documentId,
+  onClose,
+}: {
+  companyId: string;
+  documentId: string;
+  onClose?: () => void;
+}) {
+  const [rows, setRows] = useState<SalesShare[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [previous, setPrevious] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<string | undefined>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<{ message: string; requestId?: string }>();
+  const retryRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    retryRef.current = () => {
+      setLoading(true);
+      setError(undefined);
+      void load(cursor);
+    };
+    async function load(activeCursor?: string) {
+      try {
+        const source = await getSalesDataSource();
+        const result = await source.shares(
+          companyId,
+          documentId,
+          activeCursor,
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setRows(result.data);
+          setNext(result.next_cursor ?? result.next ?? null);
+          setPrevious(result.prev_cursor ?? result.previous ?? null);
+        }
+      } catch (caught) {
+        if (!controller.signal.aborted) {
+          const apiError = caught instanceof ApiError ? caught : null;
+          setError({
+            message: apiError?.message ?? "Could not load shares.",
+            requestId: apiError?.requestId,
+          });
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void load(cursor);
+    return () => controller.abort();
+  }, [companyId, documentId, cursor]);
+
+  return (
+    <div className="panel sales-shares-panel">
+      <div className="sales-lines-heading">
+        <h2>Shares</h2>
+        {onClose ? (
+          <button type="button" className="secondary-button" onClick={onClose}>
+            Close
+          </button>
+        ) : null}
+      </div>
+      {loading ? <p role="status">Loading shares…</p> : null}
+      {error ? (
+        <div role="alert" className="error-summary">
+          <p>{error.message}</p>
+          {error.requestId ? <p>Request ID: {error.requestId}</p> : null}
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => retryRef.current()}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+      {!loading && !error && rows.length === 0 ? <p>No shares yet.</p> : null}
+      {!loading && rows.length > 0 ? (
+        <>
+          <div className="table-scroll">
+            <table className="sales-table">
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Recipient</th>
+                  <th>Status</th>
+                  <th>Created</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const channel = row.channel ?? "share";
+                  const recipient =
+                    row.recipient_masked ??
+                    row.recipient ??
+                    row.email ??
+                    row.phone ??
+                    "—";
+                  const masked =
+                    recipient === "—"
+                      ? recipient
+                      : (row.recipient_masked ??
+                        maskOutputRecipient(recipient, channel));
+                  return (
+                    <tr key={row.id}>
+                      <td>{channel}</td>
+                      <td>{masked}</td>
+                      <td>
+                        <span className={`sales-status is-${row.status}`}>
+                          <StatusIcon status={row.status} />
+                          {row.status}
+                        </span>
+                      </td>
+                      <td>
+                        {row.created_at
+                          ? (formatFinanceDateTime(row.created_at) ??
+                            row.created_at)
+                          : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="sales-pagination">
+            {previous ? (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setLoading(true);
+                  setError(undefined);
+                  setCursor(previous);
+                }}
+              >
+                Previous
+              </button>
+            ) : null}
+            {next ? (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setLoading(true);
+                  setError(undefined);
+                  setCursor(next);
+                }}
+              >
+                Next
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function EmailDialog({
+  companyId,
+  documentId,
+  defaultEmail,
+  onClose,
+}: {
+  companyId: string;
+  documentId: string;
+  defaultEmail?: string | null;
+  onClose: () => void;
+}) {
+  const [override, setOverride] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [serverErrors, setServerErrors] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const [queued, setQueued] = useState<SalesShare | null>(null);
+  const [conflict, setConflict] = useState("");
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const keyRef = useRef<string | null>(null);
+  const addressRef = useRef<string>(override);
+
+  const effectiveAddress = override.trim() || defaultEmail || "";
+  const hint =
+    effectiveAddress && !isValidEmail(effectiveAddress)
+      ? "Enter an address in name@example.com format."
+      : "";
+
+  useEffect(() => {
+    if (countdown === null || countdown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCountdown((value) => (value !== null && value > 0 ? value - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [countdown]);
+
+  const queuedId = queued?.id;
+  useEffect(() => {
+    if (!queuedId) return;
+    let elapsed = 0;
+    let stopped = false;
+    const controller = new AbortController();
+
+    const poll = async () => {
+      if (stopped) return;
+      try {
+        const source = await getSalesDataSource();
+        const result = await source.shares(
+          companyId,
+          documentId,
+          undefined,
+          controller.signal,
+        );
+        if (controller.signal.aborted || stopped) return;
+        const latest =
+          result.data.find((row) => row.id === queuedId) ?? result.data[0];
+        if (latest && latest.status !== "queued") {
+          setQueued(latest);
+          stopped = true;
+        }
+      } catch {
+        // Keep the polling cadence; a later poll can recover.
+      }
+    };
+
+    const schedule = window.setInterval(() => {
+      elapsed += 10;
+      if (elapsed >= 300) {
+        stopped = true;
+        window.clearInterval(schedule);
+        setMessage("Polling stopped after 5 minutes.");
+        return;
+      }
+      void poll();
+    }, 10000);
+
+    const cleanup = () => {
+      stopped = true;
+      window.clearInterval(schedule);
+      controller.abort();
+    };
+    return cleanup;
+  }, [companyId, documentId, queuedId]);
+
+  const submit = async () => {
+    if (busy) return;
+    setServerErrors([]);
+    setConflict("");
+    setMessage("");
+    if (override.trim() !== addressRef.current) {
+      addressRef.current = override.trim();
+      keyRef.current = null;
+    }
+    if (!keyRef.current) keyRef.current = newIdempotencyKey();
+
+    setBusy(true);
+    try {
+      const source = await getSalesDataSource();
+      const result = await source.email(
+        companyId,
+        documentId,
+        effectiveAddress ? { email: effectiveAddress } : {},
+        keyRef.current,
+      );
+      setQueued(result);
+      setMessage("Email queued.");
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        if (caught.status === 409) {
+          setConflict(caught.message);
+          setMessage("");
+        } else if (caught.status === 422) {
+          setServerErrors(
+            caught.errors.email ?? Object.values(caught.errors)[0] ?? [],
+          );
+        } else if (caught.status === 429) {
+          setCountdown(caught.retryAfterSeconds ?? 0);
+          setMessage("Too many requests. Retry later.");
+        } else {
+          setMessage(caught.message);
+        }
+        if (
+          caught.status !== 429 &&
+          caught.kind !== "network" &&
+          caught.kind !== "timeout"
+        ) {
+          keyRef.current = null;
+        }
+      } else {
+        setMessage(caught instanceof Error ? caught.message : "Email failed.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tryAgain = () => {
+    keyRef.current = newIdempotencyKey();
+    setQueued(null);
+    setMessage("");
+    void submit();
+  };
+
+  return (
+    <div className="system-dialog-backdrop" role="presentation">
+      <div
+        className="system-dialog"
+        role="dialog"
+        aria-labelledby="email-title"
+      >
+        <h2 id="email-title">Email document</h2>
+        <p>
+          Default address: <strong>{defaultEmail || "No party email"}</strong>
+        </p>
+        <p>{hint || "The server is authoritative for address validation."}</p>
+        <label>
+          <span>Email override</span>
+          <input
+            type="email"
+            value={override}
+            onChange={(event) => {
+              setOverride(event.target.value);
+              keyRef.current = null;
+            }}
+          />
+        </label>
+        {serverErrors.map((item) => (
+          <p className="field-error" role="alert" key={item}>
+            {item}
+          </p>
+        ))}
+        {conflict ? (
+          <div role="alert" className="error-summary">
+            <p>{conflict}</p>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                keyRef.current = newIdempotencyKey();
+                setConflict("");
+              }}
+            >
+              Start a new send
+            </button>
+          </div>
+        ) : null}
+        {message ? <p role="status">{message}</p> : null}
+        {countdown !== null && countdown > 0 ? (
+          <p role="status">Retry available in {countdown} seconds.</p>
+        ) : null}
+        {queued ? (
+          <p>
+            Queued delivery: {queued.channel ?? "email"} — {queued.status}
+          </p>
+        ) : null}
+        {queued?.status === "failed" ? (
+          <div>
+            <p>The email delivery failed.</p>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={tryAgain}
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
+        <div className="system-dialog-actions">
+          <button type="button" className="secondary-button" onClick={onClose}>
+            Close
+          </button>
+          {conflict ? null : (
+            <button
+              type="button"
+              className="primary-button"
+              disabled={busy || (countdown !== null && countdown > 0)}
+              onClick={() => void submit()}
+            >
+              Send email
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SalesDetailPage({ permissions, companyId }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [document, setDocument] = useState<SalesDocument | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [whatsappPhone, setWhatsappPhone] = useState("");
+  const [whatsappError, setWhatsappError] = useState("");
   const [requestError, setRequestError] = useState<{
     key: string;
     message: string;
@@ -457,6 +860,7 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
   const downloadable =
     document.status === "issued" && can("output.view", permissions);
   const canManage = can("sales.manage", permissions);
+  const canEmail = can("output.manage", permissions);
   const targets =
     document.status === "issued"
       ? allowedConversionTargets(document.document_type)
@@ -472,6 +876,26 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
     URL.revokeObjectURL(url);
   };
 
+  const shareViaWhatsApp = async () => {
+    if (!id || !isValidPhone(whatsappPhone)) return;
+    setWhatsappError("");
+    try {
+      const source = await getSalesDataSource();
+      const result = await source.whatsapp(
+        companyId,
+        id,
+        whatsappPhone.trim() || undefined,
+      );
+      if (!isValidWhatsAppUrl(result.url)) {
+        setWhatsappError("The server returned an invalid WhatsApp link.");
+        return;
+      }
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    } catch (caught) {
+      setWhatsappError(errorText(caught));
+    }
+  };
+
   return (
     <section className="sales-page">
       <header className="page-header sales-header">
@@ -482,14 +906,56 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
           </h1>
         </div>
         <div className="sales-actions">
-          {downloadable ? (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => void download()}
-            >
-              Download PDF
-            </button>
+          {document.status === "issued" && (downloadable || canEmail) ? (
+            <details className="sales-share-menu">
+              <summary className="secondary-button">Share</summary>
+              <div className="sales-share-menu-content">
+                {downloadable ? (
+                  <button type="button" onClick={() => void download()}>
+                    Download PDF
+                  </button>
+                ) : null}
+                {canEmail ? (
+                  <button type="button" onClick={() => setEmailOpen(true)}>
+                    Email document
+                  </button>
+                ) : null}
+                {downloadable ? (
+                  <>
+                    <label>
+                      <span>WhatsApp phone override</span>
+                      <input
+                        value={whatsappPhone}
+                        onChange={(event) =>
+                          setWhatsappPhone(event.target.value)
+                        }
+                      />
+                    </label>
+                    {!isValidPhone(whatsappPhone) ? (
+                      <p className="field-error" role="alert">
+                        Use digits and an optional leading + only.
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={!isValidPhone(whatsappPhone)}
+                      onClick={() => void shareViaWhatsApp()}
+                    >
+                      Share via WhatsApp
+                    </button>
+                    <p>
+                      This only opens WhatsApp. Nothing is sent until you send
+                      it there.
+                    </p>
+                    {whatsappError ? (
+                      <p className="field-error" role="alert">
+                        {whatsappError}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            </details>
           ) : null}
           {canManage && document.status === "draft" ? (
             <button
@@ -540,6 +1006,9 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
           </div>
         ) : null}
       </div>
+      {document.status === "issued" && downloadable ? (
+        <SharesList companyId={companyId} documentId={document.id} />
+      ) : null}
       <div className="panel sales-lines-panel">
         <h2>Lines</h2>
         <div className="table-scroll">
@@ -615,6 +1084,14 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
         <p>
           <strong>Notes:</strong> {document.notes}
         </p>
+      ) : null}
+      {emailOpen ? (
+        <EmailDialog
+          companyId={companyId}
+          documentId={document.id}
+          defaultEmail={document.party?.email}
+          onClose={() => setEmailOpen(false)}
+        />
       ) : null}
     </section>
   );

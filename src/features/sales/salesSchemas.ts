@@ -146,7 +146,11 @@ export const shareSchema = z
   .object({
     id: id,
     channel: z.string().optional(),
-    status: z.enum(["queued", "sent", "failed"]),
+    recipient: z.string().nullable().optional(),
+    recipient_masked: z.string().nullable().optional(),
+    email: z.string().nullable().optional(),
+    phone: z.string().nullable().optional(),
+    status: z.enum(["queued", "sent", "failed", "read"]),
     created_at: z.string().optional(),
     updated_at: z.string().optional(),
   })

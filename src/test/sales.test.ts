@@ -646,6 +646,118 @@ describe("real sales data source", () => {
   });
 });
 
+describe("sales output data source", () => {
+  it("posts email with company and idempotency headers and accepts both shapes", async () => {
+    const source = new RealSalesDataSource();
+    respond(202, {
+      data: { id: "share-1", channel: "email", status: "queued" },
+    });
+    await expect(
+      source.email(
+        "C-7",
+        "doc-1",
+        { email: "person@example.com" },
+        "send-key-123",
+      ),
+    ).resolves.toMatchObject({ id: "share-1", status: "queued" });
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe("/api/v1/sales/documents/doc-1/email");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(JSON.stringify({ email: "person@example.com" }));
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer test-token");
+    expect(headers.get("X-Company-ID")).toBe("C-7");
+    expect(headers.get("Idempotency-Key")).toBe("send-key-123");
+
+    respond(202, { id: "share-2", channel: "email", status: "sent" });
+    await expect(
+      source.email("C-7", "doc-1", {}, "send-key-456"),
+    ).resolves.toMatchObject({ id: "share-2", status: "sent" });
+  });
+
+  it("maps email 422, 409, 403 and 429 responses", async () => {
+    const source = new RealSalesDataSource();
+    respond(422, {
+      message: "Invalid email",
+      errors: { email: ["Enter a valid address"] },
+      request_id: "req-422",
+    });
+    await expect(
+      source.email("C-7", "doc-1", { email: "bad" }, "key-422"),
+    ).rejects.toMatchObject({
+      status: 422,
+      errors: { email: ["Enter a valid address"] },
+    });
+    respond(409, { message: "This send was already queued" });
+    await expect(
+      source.email("C-7", "doc-1", {}, "key-409"),
+    ).rejects.toMatchObject({ status: 409 });
+    respond(403, { message: "Email permission denied" });
+    await expect(
+      source.email("C-7", "doc-1", {}, "key-403"),
+    ).rejects.toMatchObject({ status: 403 });
+    respond(
+      429,
+      { message: "Slow down" },
+      {
+        "content-type": "application/json",
+        "Retry-After": "12",
+      },
+    );
+    await expect(
+      source.email("C-7", "doc-1", {}, "key-429"),
+    ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 12 });
+  });
+
+  it("gets WhatsApp links and accepts wrapped shares", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, { data: { url: "https://wa.me/919876543210" } });
+    await expect(
+      source.whatsapp("C-7", "doc-1", "+919876543210"),
+    ).resolves.toEqual({ url: "https://wa.me/919876543210" });
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe(
+      "/api/v1/sales/documents/doc-1/whatsapp-share",
+    );
+    expect(parsedUrl(url).searchParams.get("phone")).toBe("+919876543210");
+    expect(new Headers(init.headers).get("X-Company-ID")).toBe("C-7");
+  });
+
+  it("rejects malformed output responses and aborts on company switch", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, { unexpected: true });
+    await expect(
+      source.email("C-7", "doc-1", {}, "key-malformed"),
+    ).rejects.toMatchObject({ kind: "contract" });
+    respond(200, { unexpected: true });
+    await expect(source.whatsapp("C-7", "doc-1")).rejects.toMatchObject({
+      kind: "contract",
+    });
+    const controller = new AbortController();
+    controller.abort();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.signal?.aborted)
+          throw new DOMException("Aborted", "AbortError");
+        return new Response(
+          JSON.stringify({ url: "https://wa.me/919876543210" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+    await expect(
+      source.whatsapp("C-7", "doc-1", undefined, controller.signal),
+    ).rejects.toMatchObject({ kind: "aborted" });
+  });
+});
+
 describe("mock sales data source", () => {
   it("filters, mutates, returns reference records, and reports missing records", async () => {
     resetSalesMockData();

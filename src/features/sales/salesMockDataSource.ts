@@ -78,9 +78,11 @@ const initialDocuments: SalesDocument[] = [
 ];
 
 let documents: SalesDocument[] = initialDocuments.map((item) => ({ ...item }));
+const mockShares: import("./salesDataSource").SalesShare[] = [];
 
 export function resetSalesMockData(): void {
   documents = initialDocuments.map((item) => ({ ...item }));
+  mockShares.length = 0;
 }
 
 export class MockSalesDataSource implements SalesDataSource {
@@ -243,7 +245,31 @@ export class MockSalesDataSource implements SalesDataSource {
   async downloadPdf(): Promise<Blob> {
     return new Blob(["%PDF mock"], { type: "application/pdf" });
   }
+  async email(
+    _companyId: string,
+    id: string,
+    input: { email?: string },
+  ): Promise<import("./salesDataSource").SalesShare> {
+    const share = {
+      id: `mock-share-${id}`,
+      channel: "email",
+      recipient: input.email ?? null,
+      status: "queued",
+      created_at: new Date().toISOString(),
+    } as import("./salesDataSource").SalesShare;
+    mockShares.unshift(share);
+    return share;
+  }
+  async whatsapp(
+    _companyId: string,
+    _id: string,
+    phone?: string,
+  ): Promise<{ url: string }> {
+    return {
+      url: `https://wa.me/${(phone ?? "").replace(/[^\d]/g, "") || "919999999999"}`,
+    };
+  }
   async shares(): Promise<SalesShareCursor> {
-    return { data: [], next_cursor: null, prev_cursor: null };
+    return { data: [...mockShares], next_cursor: null, prev_cursor: null };
   }
 }

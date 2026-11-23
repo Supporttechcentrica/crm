@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   listVariants: vi.fn(),
   downloadPdf: vi.fn(),
   shares: vi.fn(),
+  email: vi.fn(),
+  whatsapp: vi.fn(),
   partyList: vi.fn(),
   keyCounter: 0,
 }));
@@ -55,6 +57,8 @@ vi.mock("../features/sales/salesDataSource", async () => {
       listVariants: mocks.listVariants,
       downloadPdf: mocks.downloadPdf,
       shares: mocks.shares,
+      email: mocks.email,
+      whatsapp: mocks.whatsapp,
     })),
     newIdempotencyKey: vi.fn(() => `key000000${++mocks.keyCounter}`),
   };
@@ -199,6 +203,8 @@ beforeEach(() => {
     mocks.listVariants,
     mocks.downloadPdf,
     mocks.shares,
+    mocks.email,
+    mocks.whatsapp,
     mocks.partyList,
   ].forEach((mock) => mock.mockReset());
   mocks.keyCounter = 0;
@@ -208,6 +214,19 @@ beforeEach(() => {
     prev_cursor: null,
   });
   mocks.get.mockResolvedValue(issuedDocument);
+  mocks.shares.mockResolvedValue({
+    data: [],
+    next_cursor: null,
+    prev_cursor: null,
+  });
+  mocks.email.mockResolvedValue({
+    id: "share-1",
+    channel: "email",
+    status: "queued",
+  });
+  mocks.whatsapp.mockResolvedValue({
+    url: "https://wa.me/919999999999",
+  });
   mocks.create.mockImplementation(
     async (
       _company: string,
@@ -767,11 +786,11 @@ describe("sales screens", () => {
     expect(screen.getAllByText(/Line \d+/)).toHaveLength(3);
     fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
     expect(screen.getAllByText(/Line \d+/)).toHaveLength(2);
+    const addLineButton = screen.getByRole("button", { name: "Add line" });
     act(() => {
       for (let index = 0; index < 98; index += 1) {
-        const addButton = screen.getByRole("button", { name: "Add line" });
-        if (addButton.hasAttribute("disabled")) break;
-        fireEvent.click(addButton);
+        if (addLineButton.hasAttribute("disabled")) break;
+        fireEvent.click(addLineButton);
       }
     });
     expect(screen.getAllByText(/Line \d+/)).toHaveLength(100);
@@ -1141,4 +1160,212 @@ it("renders an empty list and retries a failed list request", async () => {
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("No sales documents")).toBeVisible();
+});
+
+function renderDetail(
+  permissions: Parameters<typeof SalesDetailPage>[0]["permissions"],
+) {
+  return render(
+    <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+      <Routes>
+        <Route
+          path="/sales/documents/:id"
+          element={
+            <SalesDetailPage permissions={permissions} companyId="C-1" />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+it("shows email and WhatsApp output actions only for issued documents", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    party: {
+      id: "party-1",
+      display_name: "Customer",
+      email: "owner@example.com",
+    },
+  });
+  const issued = renderDetail(["output.view", "output.manage"]);
+  await screen.findByText("SI-2026-27-000001");
+  fireEvent.click(screen.getByText("Share"));
+  expect(screen.getByRole("button", { name: "Email document" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Share via WhatsApp" }),
+  ).toBeVisible();
+
+  issued.unmount();
+  mocks.get.mockResolvedValue(draftDocument);
+  renderDetail(["output.view", "output.manage"]);
+  expect(await screen.findByRole("heading", { name: "Draft" })).toBeVisible();
+  expect(screen.queryByText("Share")).not.toBeInTheDocument();
+});
+
+it("emails with default and override addresses and blocks double submit", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    party: {
+      id: "party-1",
+      display_name: "Customer",
+      email: "owner@example.com",
+    },
+  });
+  let resolveEmail: ((value: unknown) => void) | undefined;
+  mocks.email.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveEmail = resolve;
+      }),
+  );
+  renderDetail(["output.manage"]);
+  await screen.findByText("SI-2026-27-000001");
+  fireEvent.click(screen.getByText("Share"));
+  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+  expect(screen.getByText("owner@example.com")).toBeVisible();
+  const override = screen.getByLabelText("Email override");
+  fireEvent.change(override, { target: { value: "override@" } });
+  expect(
+    screen.getByText("Enter an address in name@example.com format."),
+  ).toBeVisible();
+  fireEvent.change(override, { target: { value: "new@example.com" } });
+  const send = screen.getByRole("button", { name: "Send email" });
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await waitFor(() => expect(mocks.email).toHaveBeenCalledTimes(1));
+  expect(mocks.email.mock.calls[0][2]).toEqual({ email: "new@example.com" });
+  resolveEmail?.({ id: "share-1", channel: "email", status: "queued" });
+  expect(await screen.findByText(/Queued delivery/)).toBeVisible();
+});
+
+it("shows email 409 and 429 paths without auto replay", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    party: {
+      id: "party-1",
+      display_name: "Customer",
+      email: "owner@example.com",
+    },
+  });
+  mocks.email.mockRejectedValueOnce(
+    new ApiError({ status: 409, message: "This send was already queued" }),
+  );
+  renderDetail(["output.manage"]);
+  await screen.findByText("SI-2026-27-000001");
+  fireEvent.click(screen.getByText("Share"));
+  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send email" }));
+  expect(await screen.findByText("This send was already queued")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Start a new send" }));
+  mocks.email.mockRejectedValueOnce(
+    new ApiError({ status: 429, message: "Slow down", retryAfterSeconds: 7 }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Send email" }));
+  expect(
+    await screen.findByText("Retry available in 7 seconds."),
+  ).toBeVisible();
+  expect(mocks.email).toHaveBeenCalledTimes(2);
+});
+
+it("polls shares every 10 seconds and stops on sent", async () => {
+  vi.useFakeTimers();
+  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.email.mockResolvedValue({
+    id: "share-1",
+    channel: "email",
+    status: "queued",
+  });
+  mocks.shares.mockResolvedValue({
+    data: [{ id: "share-1", channel: "email", status: "sent" }],
+    next_cursor: null,
+    prev_cursor: null,
+  });
+  renderDetail(["output.manage"]);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  mocks.shares.mockClear();
+  fireEvent.click(screen.getByText("Share"));
+  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send email" }));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  act(() => vi.advanceTimersByTime(9999));
+  expect(mocks.shares).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(mocks.shares).toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(30000));
+  expect(mocks.shares).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
+});
+
+it("validates WhatsApp links before opening", async () => {
+  mocks.get.mockResolvedValue(issuedDocument);
+  const open = vi.spyOn(window, "open").mockImplementation(() => null);
+  renderDetail(["output.view"]);
+  await screen.findByText("SI-2026-27-000001");
+  fireEvent.click(screen.getByText("Share"));
+  mocks.whatsapp.mockResolvedValueOnce({ url: "https://evil.example/" });
+  fireEvent.click(screen.getByRole("button", { name: "Share via WhatsApp" }));
+  expect(
+    await screen.findByText("The server returned an invalid WhatsApp link."),
+  ).toBeVisible();
+  expect(open).not.toHaveBeenCalled();
+  mocks.whatsapp.mockResolvedValueOnce({ url: "https://wa.me/919876543210" });
+  fireEvent.click(screen.getByRole("button", { name: "Share via WhatsApp" }));
+  await waitFor(() =>
+    expect(open).toHaveBeenCalledWith(
+      "https://wa.me/919876543210",
+      "_blank",
+      "noopener,noreferrer",
+    ),
+  );
+  open.mockRestore();
+});
+
+it("shows masked cursor-paginated shares and permission matrix", async () => {
+  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.shares.mockResolvedValueOnce({
+    data: [
+      {
+        id: "s-1",
+        channel: "email",
+        recipient: "person@example.com",
+        status: "sent",
+        created_at: "2026-11-23T10:00:00Z",
+      },
+      {
+        id: "s-2",
+        channel: "whatsapp",
+        phone: "919876543210",
+        status: "queued",
+        created_at: "2026-11-23T10:01:00Z",
+      },
+    ],
+    next_cursor: "next-2",
+    prev_cursor: null,
+  });
+  const view = renderDetail(["output.view"]);
+  expect(await screen.findByText("p***@example.com")).toBeVisible();
+  expect(screen.getByText("***10")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await waitFor(() =>
+    expect(mocks.shares).toHaveBeenLastCalledWith(
+      "C-1",
+      "doc-1",
+      "next-2",
+      expect.any(AbortSignal),
+    ),
+  );
+
+  view.unmount();
+  renderDetail(["sales.view"]);
+  await screen.findByText("SI-2026-27-000001");
+  expect(screen.queryByText("Shares")).not.toBeInTheDocument();
+  expect(screen.queryByText("Share")).not.toBeInTheDocument();
 });
