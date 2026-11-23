@@ -166,6 +166,7 @@ export const gstValidateResponseSchema: ZodType<{
   verification: "format_only";
 }>;
 export const productSchema: ZodType<Product>;
+export const productDetailSchema: ZodType<Product>;
 export const productEnvelopeSchema: ZodType<{ data: Product }>;
 export const productPaginatorSchema: ZodType<{
   data: Product[];

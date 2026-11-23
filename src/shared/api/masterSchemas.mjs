@@ -82,7 +82,7 @@ export const taxRateSchema = z.object({
   is_active: z.boolean(),
 });
 
-export const productSchema = z.object({
+const productBaseShape = {
   id: z.union([z.string(), z.number()]).transform(String),
   type: z.enum(["product", "service"]),
   name: z.string(),
@@ -99,11 +99,17 @@ export const productSchema = z.object({
   tracking_mode: z.enum(["none", "batch", "serial"]).optional(),
   variants_count: z.number().int().min(0).optional(),
   description: z.string().nullable().optional(),
+};
+
+export const productSchema = z.object({
+  ...productBaseShape,
   unit: referenceUnitSchema.optional(),
   hsnSacCode: hsnSacCodeSchema.optional(),
   taxRate: taxRateSchema.optional(),
   variants: z.array(productVariantSchema).optional(),
 });
+
+export const productDetailSchema = z.object(productBaseShape);
 
 export const productPaginatorSchema = paginatorSchema.extend({
   data: z.array(productSchema),

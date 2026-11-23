@@ -4,6 +4,7 @@ import { ApiError, apiRequest } from "../../shared/api/httpClient";
 import {
   productInputSchema,
   productPaginatorSchema,
+  productDetailSchema,
   productSchema,
   productVariantInputSchema,
   productVariantSchema,
@@ -55,13 +56,6 @@ export interface ProductDataSource {
     variantId: string,
   ): Promise<void>;
 }
-
-const productDetailSchema = productSchema.omit({
-  variants: true,
-  unit: true,
-  hsnSacCode: true,
-  taxRate: true,
-});
 
 function contractError(): ApiError {
   return new ApiError({
