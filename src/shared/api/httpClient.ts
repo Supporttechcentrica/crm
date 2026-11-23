@@ -367,7 +367,12 @@ export async function apiDownload(
           payload && typeof payload.errors === "object" && payload.errors
             ? (payload.errors as Record<string, string[]>)
             : {},
-        requestId: response.headers.get("x-request-id") ?? undefined,
+        requestId:
+          response.headers.get("x-request-id") ??
+          (typeof payload?.request_id === "string"
+            ? payload.request_id
+            : undefined),
+        code: typeof payload?.code === "string" ? payload.code : undefined,
         retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
         kind: "http",
         isRetryable: response.status === 429 || response.status >= 500,

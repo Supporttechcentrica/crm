@@ -240,19 +240,61 @@ describe("http client helpers", () => {
     });
   });
 
-  it("normalizes string validation details and error-body fallbacks", async () => {
+  it.each([
+    {
+      name: "API request falls back to the body request ID",
+      download: false,
+      headerRequestId: null,
+      expectedRequestId: "req-body",
+      expectedErrors: { email: ["Invalid address"] },
+    },
+    {
+      name: "API request prefers the request ID header",
+      download: false,
+      headerRequestId: "req-header",
+      expectedRequestId: "req-header",
+      expectedErrors: { email: ["Invalid address"] },
+    },
+    {
+      name: "download falls back to the body request ID",
+      download: true,
+      headerRequestId: null,
+      expectedRequestId: "req-body",
+      expectedErrors: { email: "Invalid address" },
+    },
+    {
+      name: "download prefers the request ID header",
+      download: true,
+      headerRequestId: "req-header",
+      expectedRequestId: "req-header",
+      expectedErrors: { email: "Invalid address" },
+    },
+  ])("$name and retains the server code", async ({
+    download,
+    headerRequestId,
+    expectedRequestId,
+    expectedErrors,
+  }) => {
     respond(
       422,
       JSON.stringify({
+        message: "Something went wrong.",
         errors: { email: "Invalid address" },
         request_id: "req-body",
         code: "validation_failed",
       }),
+      {
+        "content-type": "application/json",
+        ...(headerRequestId ? { "x-request-id": headerRequestId } : {}),
+      },
     );
-    await expect(apiRequest("/api/resource")).rejects.toMatchObject({
+    const request = download
+      ? apiDownload("/api/file")
+      : apiRequest("/api/resource");
+    await expect(request).rejects.toMatchObject({
       message: "Something went wrong.",
-      errors: { email: ["Invalid address"] },
-      requestId: "req-body",
+      errors: expectedErrors,
+      requestId: expectedRequestId,
       code: "validation_failed",
     });
   });
