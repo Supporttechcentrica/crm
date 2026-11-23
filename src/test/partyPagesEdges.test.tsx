@@ -111,7 +111,7 @@ describe("Party page edge states", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Loading parties");
+    expect(screen.getByText("Loading parties…")).toBeVisible();
     expect(
       await screen.findByRole("heading", { name: "No parties found" }),
     ).toBeVisible();

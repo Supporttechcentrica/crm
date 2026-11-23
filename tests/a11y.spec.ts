@@ -70,6 +70,7 @@ test("login and every application route are accessible in light and dark themes"
     "/masters/items",
     "/masters/items/new",
     "/masters/items/fake-item-1",
+    "/masters/items/fake-item-1/edit",
     "/masters/reference-data",
     "/masters/data-exchange",
     "/admin/team",

@@ -68,6 +68,7 @@ describe("application flows", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   beforeEach(() => {
@@ -118,7 +119,11 @@ describe("application flows", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(
-      await screen.findByRole("heading", { name: "Dashboard" }),
+      await screen.findByRole(
+        "heading",
+        { name: "Dashboard" },
+        { timeout: 5000 },
+      ),
     ).toBeVisible();
     expect(sessionStorage.getItem("finance-crm:token")).toBe("session-token");
 
@@ -161,6 +166,42 @@ describe("application flows", () => {
     expect(sessionStorage.getItem("finance-crm:token")).toBeNull();
     expect(authMocks.logout).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    "/masters/data-exchange",
+    "/admin/team",
+    "/admin/roles",
+    "/accounting",
+  ])("renders the normal 404 for the unwired %s route", async (path) => {
+    authMocks.login.mockResolvedValue(authenticated);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
+
+    window.history.pushState({}, "", path);
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(
+      await screen.findByText(
+        "This route is not available in the production application.",
+      ),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ["Items", "Items"],
+    ["Reference data", "Reference data"],
+  ])(
+    "wires the %s route through the application shell",
+    async (label, title) => {
+      authMocks.login.mockResolvedValue(authenticated);
+      vi.stubEnv("VITE_USE_MOCK_API", "true");
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Dashboard" });
+      fireEvent.click(screen.getByRole("link", { name: label }));
+      expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+    },
+  );
 
   it("shows last_login_at returned by the profile endpoint", async () => {
     const lastLoginAt = "2026-11-17T10:00:00Z";

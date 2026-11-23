@@ -108,7 +108,7 @@ export class RealReferenceDataSource implements ReferenceDataSource {
     signal?: AbortSignal,
   ): Promise<ReferencePage<T>> {
     etagCache.switchTo(companyId);
-    const key = `${resource}`;
+    const key = `${resource}:${params.per_page}:${params.page}`;
     const cached = etagCache.get<CacheEntry>(companyId, key);
     const headers = new Headers();
     if (cached?.etag) headers.set("If-None-Match", cached.etag);

@@ -51,30 +51,6 @@ export const productVariantSchema = z.object({
   is_active: z.boolean(),
 });
 
-export const productSchema = z.object({
-  id: z.union([z.string(), z.number()]).transform(String),
-  type: z.enum(["product", "service"]),
-  name: z.string(),
-  sku: z.string(),
-  unit_id: z.union([z.string(), z.number()]).transform(String),
-  hsn_sac_code_id: z.union([z.string(), z.number()]).transform(String),
-  tax_rate_id: z
-    .union([z.string(), z.number(), z.null()])
-    .transform((value) => (value === null ? null : String(value))),
-  is_active: z.boolean(),
-  tracking_mode: z.enum(["none", "batch", "serial"]).optional(),
-  variants_count: z.number().int().min(0).optional(),
-  description: z.string().nullable().optional(),
-  unit: z.unknown().optional(),
-  hsnSacCode: z.unknown().optional(),
-  taxRate: z.unknown().optional(),
-  variants: z.array(productVariantSchema).optional(),
-});
-
-export const productPaginatorSchema = paginatorSchema.extend({
-  data: z.array(productSchema),
-});
-
 export const referenceUnitSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   code: z.string(),
@@ -100,6 +76,89 @@ export const taxRateSchema = z.object({
   effective_to: z.string().nullable().optional(),
   is_active: z.boolean(),
 });
+
+export const productSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  type: z.enum(["product", "service"]),
+  name: z.string(),
+  sku: z.string(),
+  unit_id: z.union([z.string(), z.number()]).transform(String),
+  hsn_sac_code_id: z.union([z.string(), z.number()]).transform(String),
+  tax_rate_id: z
+    .union([z.string(), z.number(), z.null()])
+    .optional()
+    .transform((value) =>
+      value === null || value === undefined ? null : String(value),
+    ),
+  is_active: z.boolean(),
+  tracking_mode: z.enum(["none", "batch", "serial"]).optional(),
+  variants_count: z.number().int().min(0).optional(),
+  description: z.string().nullable().optional(),
+  unit: referenceUnitSchema.optional(),
+  hsnSacCode: hsnSacCodeSchema.optional(),
+  taxRate: taxRateSchema.optional(),
+  variants: z.array(productVariantSchema).optional(),
+});
+
+export const productPaginatorSchema = paginatorSchema.extend({
+  data: z.array(productSchema),
+});
+
+export const productVariantInputSchema = z.object({
+  name: z.string().trim().min(1),
+  sku: z.string().trim().nullable().optional(),
+  barcode: z.string().trim().nullable().optional(),
+  attributes: z.record(z.string(), z.string()).default({}),
+  is_default: z.boolean().default(false),
+  is_active: z.boolean().default(true),
+});
+
+export const productInputSchema = z
+  .object({
+    type: z.enum(["product", "service"]),
+    name: z.string().trim().min(1),
+    sku: z.string().trim().min(1),
+    unit_id: z.union([z.string().trim().min(1), z.number()]).transform(String),
+    hsn_sac_code_id: z
+      .union([z.string().trim().min(1), z.number()])
+      .transform(String),
+    tax_rate_id: z
+      .union([z.string().trim().min(1), z.number(), z.null()])
+      .optional()
+      .transform((value) =>
+        value === null || value === undefined ? null : String(value),
+      ),
+    description: z.string().trim().nullable().optional(),
+    is_active: z.boolean().optional(),
+    tracking_mode: z.enum(["none", "batch", "serial"]).optional(),
+    variants: z.array(productVariantInputSchema).optional(),
+  })
+  .superRefine((value, context) => {
+    if (
+      value.type === "service" &&
+      value.tracking_mode !== undefined &&
+      value.tracking_mode !== "none"
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["tracking_mode"],
+        message: "Services must use tracking mode none.",
+      });
+    }
+    if (
+      value.variants &&
+      value.variants.length > 0 &&
+      value.variants.filter((variant) => variant.is_default).length !== 1
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["variants"],
+        message: "Choose exactly one default variant.",
+      });
+    }
+  });
+
+export const productEnvelopeSchema = z.object({ data: productSchema });
 
 export const unitInputSchema = z.object({
   code: z.string().trim().min(1),

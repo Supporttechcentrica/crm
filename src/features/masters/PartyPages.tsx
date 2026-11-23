@@ -12,6 +12,7 @@ import {
   getStates,
   type StateOption,
 } from "./partyDataSource";
+import { MockModeBanner } from "./MockModeBanner";
 import type { Party, PartyType } from "./types";
 import "./masters.css";
 
@@ -136,6 +137,7 @@ export function PartyListPage({ permissions, companyId }: Props) {
           </button>
         ) : null}
       </header>
+      <MockModeBanner />
       <div className="filter-bar" aria-label="Party filters">
         <label className="search-field">
           <span>Search by display name</span>
@@ -397,9 +399,12 @@ export function PartyFormPage({ permissions, companyId }: Props) {
 
   if (!manage)
     return (
-      <div className="notice-box" role="alert">
-        This page is read-only because you do not have party.manage.
-      </div>
+      <>
+        <MockModeBanner />
+        <div className="notice-box" role="alert">
+          This page is read-only because you do not have party.manage.
+        </div>
+      </>
     );
 
   const submit = async (event: FormEvent) => {
@@ -454,6 +459,7 @@ export function PartyFormPage({ permissions, companyId }: Props) {
         <p className="eyebrow">Masters</p>
         <h1 tabIndex={-1}>{id ? "Edit party" : "New party"}</h1>
       </header>
+      <MockModeBanner />
       {error ? (
         <div className="error-box" role="alert">
           {error}
@@ -748,6 +754,7 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
           </div>
         ) : null}
       </header>
+      <MockModeBanner />
       <div className="panel detail-grid">
         <dl>
           <dt>GSTIN</dt>

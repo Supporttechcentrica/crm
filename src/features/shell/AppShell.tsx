@@ -36,6 +36,7 @@ type NavItem = {
   icon: string;
   prototype?: boolean;
   permission?: Permission;
+  anyOf?: Permission[];
 };
 
 const navGroups: Array<{ label: string; items: NavItem[] }> = [
@@ -106,7 +107,13 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         label: "Reference data",
         to: "/masters/reference-data",
         icon: "⌘",
-        permission: "master.view",
+        anyOf: ["master.view", "master.manage"],
+      },
+      {
+        label: "Items",
+        to: "/masters/items",
+        icon: "▣",
+        anyOf: ["product.view", "product.manage"],
       },
     ],
   },
@@ -135,6 +142,16 @@ const pageDetails: Record<
   "/masters/reference-data": {
     title: "Reference data",
     description: "Manage units, HSN/SAC codes, and company tax rates.",
+    group: "Masters",
+  },
+  "/masters/items": {
+    title: "Items",
+    description: "Search and manage products and services.",
+    group: "Masters",
+  },
+  "/masters/items/new": {
+    title: "New item",
+    description: "Create a product or service using configured reference data.",
     group: "Masters",
   },
   "/prototypes/invoices": {
@@ -239,11 +256,19 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [dashboardState, setDashboardState] = useState<DashboardState>("ready");
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-  const page = pageDetails[location.pathname] ?? {
-    title: "Page not found",
-    description: "We could not find this page in the finance workspace.",
-    group: "Workspace",
-  };
+  const page =
+    pageDetails[location.pathname] ??
+    (location.pathname.startsWith("/masters/items/")
+      ? {
+          title: "Item",
+          description: "View and manage an item and its variants.",
+          group: "Masters",
+        }
+      : {
+          title: "Page not found",
+          description: "We could not find this page in the finance workspace.",
+          group: "Workspace",
+        });
   const prototypePage =
     location.pathname === "/dashboard" ||
     location.pathname === "/invoices" ||
@@ -323,7 +348,12 @@ export function AppShell({
             .map((group) => ({
               ...group,
               items: group.items.filter(
-                (item) => !item.permission || can(item.permission, permissions),
+                (item) =>
+                  (!item.permission || can(item.permission, permissions)) &&
+                  (!item.anyOf ||
+                    item.anyOf.some((permission) =>
+                      can(permission, permissions),
+                    )),
               ),
             }))
             .filter((group) => group.items.length > 0)

@@ -13,12 +13,12 @@ async function collectFiles(directory) {
 }
 
 const forbiddenRoutes = [
-  "/masters/items",
   "/masters/data-exchange",
   "/admin/team",
   "/admin/roles",
   "/accounting",
 ];
+const requiredRoutes = ["/masters/items", "/masters/reference-data"];
 
 const files = await collectFiles("dist");
 let combined = "";
@@ -28,7 +28,20 @@ const found = forbiddenRoutes.filter((route) => combined.includes(route));
 if (found.length > 0) {
   throw new Error(`Production route strings found: ${found.join(", ")}`);
 }
+const missing = requiredRoutes.filter(
+  (route) => !combined.includes(route.slice(1)),
+);
+if (missing.length > 0) {
+  throw new Error(`Production route strings missing: ${missing.join(", ")}`);
+}
+if (
+  !combined.includes(
+    "This route is not available in the production application.",
+  )
+) {
+  throw new Error("Production 404 state is missing.");
+}
 
 process.stdout.write(
-  "Production route scan OK; non-Party preview routes are absent.\n",
+  "Production routes present: /masters/items, /masters/reference-data. Unfinished routes are absent; normal 404 state is present.\n",
 );

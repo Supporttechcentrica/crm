@@ -17,6 +17,7 @@ import {
   type TaxRateInput,
   type UnitInput,
 } from "./referenceDataSource";
+import { MockModeBanner } from "./MockModeBanner";
 import "./masters.css";
 
 type Props = { permissions: Permission[]; companyId: string };
@@ -66,7 +67,7 @@ function recordId(row: RecordRow): string {
 }
 
 function isActive(row: RecordRow): boolean {
-  return row.is_active;
+  return row.is_active !== false;
 }
 
 function errorText(error: unknown): string {
@@ -175,6 +176,8 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [sourceRetry, setSourceRetry] = useState(0);
+  const [sourceError, setSourceError] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
   const [editing, setEditing] = useState<RecordRow | null>(null);
   const [creating, setCreating] = useState(false);
@@ -188,13 +191,25 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
 
   useEffect(() => {
     let active = true;
-    void getReferenceDataSource().then((result) => {
-      if (active) setSource(result);
-    });
+    void getReferenceDataSource()
+      .then((result) => {
+        if (active) {
+          setSource(result);
+          setSourceError("");
+        }
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setSourceError(errorText(caught));
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [sourceRetry]);
 
   useEffect(() => {
     if (!source) return;
@@ -220,7 +235,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
   }, [companyId, contextKey, reload, source, tab]);
 
   const visibleRows = loadedKey === contextKey ? rows : [];
-  const visibleError = errorKey === contextKey ? error : "";
+  const visibleError = sourceError || (errorKey === contextKey ? error : "");
   const isLoading = loading || (!visibleError && loadedKey !== contextKey);
 
   const openForm = (row?: RecordRow) => {
@@ -275,6 +290,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
       setReload((count) => count + 1);
     } catch (caught: unknown) {
       setError(errorText(caught));
+      setErrorKey(contextKey);
     }
   };
 
@@ -302,11 +318,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
           <span className="master-type-chip">Read-only</span>
         )}
       </header>
-      {import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true" ? (
-        <div className="notice-box" role="status">
-          Development mock data is enabled. Changes are not sent to the server.
-        </div>
-      ) : null}
+      <MockModeBanner />
       <div
         className="detail-tabs"
         role="tablist"
@@ -532,7 +544,11 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
             <button
               type="button"
               className="secondary-button"
-              onClick={() => setReload((count) => count + 1)}
+              onClick={() => {
+                setLoading(true);
+                if (source) setReload((count) => count + 1);
+                else setSourceRetry((count) => count + 1);
+              }}
             >
               Retry
             </button>

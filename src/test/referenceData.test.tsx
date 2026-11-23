@@ -2,6 +2,7 @@ import { MemoryRouter } from "react-router-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAllCompanyCaches } from "../shared/api/companyCache";
 import {
   hsnSacInputSchema,
   taxRateInputSchema,
@@ -9,6 +10,7 @@ import {
 } from "../shared/api/masterSchemas.mjs";
 import {
   clearReferenceDataCache,
+  getReferenceDataSource,
   RealReferenceDataSource,
 } from "../features/masters/referenceDataSource";
 import {
@@ -16,6 +18,7 @@ import {
   resetReferenceMockData,
 } from "../features/masters/referenceMockDataSource";
 import { ReferenceDataPage } from "../features/masters/ReferenceDataPage";
+import { MockModeBanner } from "../features/masters/MockModeBanner";
 import type {
   HsnSacInput,
   TaxRateInput,
@@ -68,7 +71,7 @@ const page = (data: unknown[]) => ({
 });
 
 function installFetch(responses: Array<Response | (() => Promise<Response>)>) {
-  const fetchMock = vi.fn(async () => {
+  const fetchMock = vi.fn<typeof fetch>(async () => {
     const next = responses.shift();
     if (!next) throw new Error("No mocked response remains.");
     return typeof next === "function" ? next() : next;
@@ -97,6 +100,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   sessionStorage.clear();
@@ -104,6 +108,23 @@ afterEach(() => {
 });
 
 describe("reference data schemas and real data source", () => {
+  it("uses mock data only in development when explicitly enabled", async () => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    expect(await getReferenceDataSource()).toBeInstanceOf(
+      MockReferenceDataSource,
+    );
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    expect(await getReferenceDataSource()).toBeInstanceOf(
+      RealReferenceDataSource,
+    );
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    vi.stubEnv("DEV", false);
+    expect(await getReferenceDataSource()).toBeInstanceOf(
+      RealReferenceDataSource,
+    );
+  });
+
   it.each([
     [
       "unit requires code and name",
@@ -255,6 +276,16 @@ describe("reference data schemas and real data source", () => {
     ).resolves.toMatchObject({ id: "unit-1", code: "PCS" });
   });
 
+  it("rejects malformed mutation payloads with an explicit contract error", async () => {
+    installFetch([jsonResponse(201, null)]);
+    await expect(
+      new RealReferenceDataSource().createUnit("company-1", {
+        code: "BOX",
+        name: "Box",
+      }),
+    ).rejects.toMatchObject({ kind: "contract", status: 502 });
+  });
+
   it.each([
     [
       "unit",
@@ -389,6 +420,38 @@ describe("reference data schemas and real data source", () => {
     ).toEqual([null, null, null]);
   });
 
+  it("keeps an ETag scoped to its exact list page", async () => {
+    const fetchMock = installFetch([
+      jsonResponse(200, page([unit]), { ETag: '"unit-page-1"' }),
+      jsonResponse(200, page([unit]), { ETag: '"unit-page-2"' }),
+      new Response(null, { status: 304 }),
+    ]);
+    const source = new RealReferenceDataSource();
+    await source.listUnits("company-1", { page: 1, per_page: 100 });
+    await source.listUnits("company-1", { page: 2, per_page: 100 });
+    await source.listUnits("company-1", { page: 1, per_page: 100 });
+    expect(
+      new Headers(fetchMock.mock.calls[1][1]?.headers).get("If-None-Match"),
+    ).toBeNull();
+    expect(
+      new Headers(fetchMock.mock.calls[2][1]?.headers).get("If-None-Match"),
+    ).toBe('"unit-page-1"');
+  });
+
+  it("clears ETags with the shared logout cache cleanup", async () => {
+    const fetchMock = installFetch([
+      jsonResponse(200, page([unit]), { ETag: '"unit-before-logout"' }),
+      jsonResponse(200, page([unit]), { ETag: '"unit-after-logout"' }),
+    ]);
+    const source = new RealReferenceDataSource();
+    await source.listUnits("company-1", { page: 1, per_page: 100 });
+    clearAllCompanyCaches();
+    await source.listUnits("company-1", { page: 1, per_page: 100 });
+    expect(
+      new Headers(fetchMock.mock.calls[1][1]?.headers).get("If-None-Match"),
+    ).toBeNull();
+  });
+
   it("uses the supplied abort signal and rejects an uncacheable 304 response", async () => {
     const fetchMock = vi
       .fn()
@@ -521,6 +584,32 @@ describe("ReferenceDataPage", () => {
     resetReferenceMockData();
   });
 
+  describe("MockModeBanner", () => {
+    it("only identifies development mock mode", () => {
+      vi.stubEnv("DEV", true);
+      const { rerender } = render(<MockModeBanner />);
+      expect(
+        screen.getByText(/Development mock data is enabled/),
+      ).toBeVisible();
+      vi.stubEnv("DEV", false);
+      vi.stubEnv("VITE_USE_MOCK_API", "true");
+      rerender(<MockModeBanner />);
+      expect(
+        screen.queryByText(/Development mock data is enabled/),
+      ).not.toBeInTheDocument();
+      vi.stubEnv("DEV", true);
+      rerender(<MockModeBanner />);
+      expect(
+        screen.getByText(/Development mock data is enabled/),
+      ).toBeVisible();
+      vi.stubEnv("VITE_USE_MOCK_API", "false");
+      rerender(<MockModeBanner />);
+      expect(
+        screen.queryByText(/Development mock data is enabled/),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it("renders mock banner and switches among reference tabs", async () => {
     mountPage();
     expect(await screen.findByText("PCS")).toBeVisible();
@@ -567,6 +656,89 @@ describe("ReferenceDataPage", () => {
     await user.type(screen.getByLabelText("Rate (%)"), "101");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/<=100/)).toBeVisible();
+    await user.clear(screen.getByLabelText(/Rate \(%\)/));
+    await user.type(screen.getByLabelText(/Rate \(%\)/), "18");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Invalid")).toBeVisible();
+  }, 15000);
+
+  it("updates and toggles archival for each reference-data type", async () => {
+    const user = userEvent.setup();
+    mountPage();
+    const unitRow = await screen.findByRole("row", { name: /PCS/ });
+    await user.click(within(unitRow).getByRole("button", { name: "Edit" }));
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Pieces updated");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Pieces updated")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("row", { name: /PCS/ })).getByRole("button", {
+        name: "Archive",
+      }),
+    );
+    expect(await screen.findByText("Archived")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("row", { name: /PCS/ })).getByRole("button", {
+        name: "Restore",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("row", { name: /PCS/ })).getByText("Active"),
+      ).toBeVisible(),
+    );
+
+    await user.click(screen.getByRole("tab", { name: "HSN/SAC codes" }));
+    const codeRow = await screen.findByRole("row", { name: /8471/ });
+    await user.click(within(codeRow).getByRole("button", { name: "Edit" }));
+    await user.clear(screen.getByLabelText("Description"));
+    await user.type(screen.getByLabelText("Description"), "Updated goods");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated goods")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("row", { name: /8471/ })).getByRole("button", {
+        name: "Archive",
+      }),
+    );
+    expect(await screen.findByText("Archived")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("row", { name: /8471/ })).getByRole("button", {
+        name: "Restore",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("row", { name: /8471/ })).getByText("Active"),
+      ).toBeVisible(),
+    );
+
+    await user.click(screen.getByRole("tab", { name: "Tax rates" }));
+    const rateRow = await screen.findByRole("row", { name: /GST 18%/ });
+    await user.click(within(rateRow).getByRole("button", { name: "Edit" }));
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Updated GST");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated GST")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("row", { name: /Updated GST/ })).getByRole(
+        "button",
+        { name: "Archive" },
+      ),
+    );
+    expect(await screen.findByText("Archived")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("row", { name: /Updated GST/ })).getByRole(
+        "button",
+        { name: "Restore" },
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("row", { name: /Updated GST/ })).getByText(
+          "Active",
+        ),
+      ).toBeVisible(),
+    );
   });
 
   it("hides mutations for read-only access", async () => {
@@ -594,14 +766,61 @@ describe("ReferenceDataPage", () => {
     expect(await screen.findByText("PCS")).toBeVisible();
   });
 
+  it("maps mutation validation errors and keeps the form available for retry", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    const createdUnit = {
+      ...unit,
+      id: "unit-2",
+      code: "BOX",
+      name: "Box",
+    };
+    installFetch([
+      jsonResponse(200, page([unit])),
+      jsonResponse(422, {
+        message: "Invalid unit.",
+        errors: { code: ["That code is already in use."] },
+      }),
+      jsonResponse(201, { data: createdUnit }),
+      jsonResponse(200, page([unit, createdUnit])),
+    ]);
+    const user = userEvent.setup();
+    mountPage();
+    await screen.findByText("PCS");
+    await user.click(screen.getByRole("button", { name: "Add unit" }));
+    await user.type(screen.getByLabelText("Code"), "BOX");
+    await user.type(screen.getByLabelText("Name"), "Box");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("That code is already in use."),
+    ).toBeVisible();
+    expect(await screen.findByText("Invalid unit.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("BOX")).toBeVisible();
+  });
+
+  it("reports archive failures instead of silently retaining stale state", async () => {
+    vi.spyOn(
+      MockReferenceDataSource.prototype,
+      "archiveUnit",
+    ).mockRejectedValueOnce(new Error("Archive denied."));
+    mountPage();
+    const row = await screen.findByRole("row", { name: /PCS/ });
+    await userEvent.click(within(row).getByRole("button", { name: "Archive" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Archive denied.",
+    );
+  });
+
   it("shows loading, empty, and validation states", async () => {
-    vi.spyOn(MockReferenceDataSource.prototype, "listUnits").mockResolvedValue({
-      data: [],
-      current_page: 1,
-      last_page: 1,
-      per_page: 100,
-      total: 0,
-    });
+    const listUnits = vi
+      .spyOn(MockReferenceDataSource.prototype, "listUnits")
+      .mockResolvedValue({
+        data: [],
+        current_page: 1,
+        last_page: 1,
+        per_page: 100,
+        total: 0,
+      });
     const user = userEvent.setup();
     mountPage();
     expect(screen.getByText("Loading reference data…")).toBeVisible();
@@ -616,5 +835,17 @@ describe("ReferenceDataPage", () => {
       ),
     ).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    listUnits.mockRestore();
+    await user.click(screen.getByRole("button", { name: "Add unit" }));
+    await user.type(screen.getByLabelText("Code"), "ZZ-UNIT");
+    await user.type(screen.getByLabelText("Name"), "Test unit");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("ZZ-UNIT")).toBeVisible();
+    const row = screen.getByRole("row", { name: /ZZ-UNIT/ });
+    await user.click(within(row).getByRole("button", { name: "Edit" }));
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Updated unit");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated unit")).toBeVisible();
   });
 });
