@@ -1,17 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-async function checkAccessibility(page: Page, route: string, theme: string) {
+type Theme = "light" | "dark";
+
+async function checkAccessibility(page: Page, route: string, theme: Theme) {
   await expect(page.locator("main h1")).toBeVisible();
   await page.waitForTimeout(150);
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations, `${route} in ${theme} theme`).toEqual([]);
 }
 
-test("login and every application route are accessible in light and dark themes", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
+async function preparePage(page: Page, theme: Theme, authenticate: boolean) {
   await page.route("**/api/v1/auth/login", async (route) => {
     await route.fulfill({
       status: 200,
@@ -61,50 +60,57 @@ test("login and every application route are accessible in light and dark themes"
     await route.fulfill({ status: 204 });
   });
 
-  const routes = [
-    "/dashboard",
-    "/accounting",
-    "/masters/parties",
-    "/masters/parties/new",
-    "/masters/parties/fake-party-1",
-    "/masters/items",
-    "/masters/items/new",
-    "/masters/items/fake-item-1",
-    "/masters/items/fake-item-1/edit",
-    "/masters/reference-data",
-    "/masters/data-exchange",
-    "/admin/team",
-    "/admin/roles",
-    "/prototypes/invoices",
-    "/prototypes/invoices/new",
-    "/prototypes/receipts",
-    "/prototypes/executive",
-    "/prototypes/system-states",
-    "/_design",
-    "/audit",
-    "/members",
-  ];
+  await page.emulateMedia({ colorScheme: theme });
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+  await page
+    .getByRole("menuitemradio", {
+      name: theme === "dark" ? "Dark" : "Light",
+    })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await page.goto("/");
-    await page.getByRole("button", { name: /^Theme:/ }).click();
-    await page
-      .getByRole("menuitemradio", {
-        name: theme === "dark" ? "Dark" : "Light",
-      })
-      .click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await checkAccessibility(page, "/login", theme);
+  if (authenticate) {
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(
       page.getByRole("heading", { name: "Dashboard" }),
     ).toBeVisible();
+  }
+}
 
-    for (const route of routes) {
+const routes = [
+  "/login",
+  "/dashboard",
+  "/accounting",
+  "/masters/parties",
+  "/masters/parties/new",
+  "/masters/parties/fake-party-1",
+  "/masters/items",
+  "/masters/items/new",
+  "/masters/items/fake-item-1",
+  "/masters/items/fake-item-1/edit",
+  "/masters/reference-data",
+  "/masters/data-exchange",
+  "/admin/team",
+  "/admin/roles",
+  "/prototypes/invoices",
+  "/prototypes/invoices/new",
+  "/prototypes/receipts",
+  "/prototypes/executive",
+  "/prototypes/system-states",
+  "/_design",
+  "/audit",
+  "/members",
+];
+
+for (const route of routes) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`${route} ${theme}`, async ({ page }) => {
+      await preparePage(page, theme, route !== "/login");
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
       await checkAccessibility(page, route, theme);
+
       if (route === "/prototypes/system-states") {
         const screens = [
           "session-ended",
@@ -120,6 +126,7 @@ test("login and every application route are accessible in light and dark themes"
           await checkAccessibility(page, `${route} ${screen}`, theme);
         }
       }
+
       if (route === "/prototypes/receipts") {
         const receiptStates = page.getByRole("group", {
           name: "Preview receipts state",
@@ -144,22 +151,20 @@ test("login and every application route are accessible in light and dark themes"
         await checkAccessibility(page, "receipt save confirmation", theme);
         await page.getByRole("button", { name: "Review receipt" }).click();
       }
-    }
 
-    await page.goto("/prototypes/invoices/new");
-    await page
-      .getByRole("combobox", { name: "Customer" })
-      .selectOption("sample-customer-01");
-    await page.getByRole("button", { name: "Add line" }).click();
-    await page.getByLabel("Item 1").fill("Sample consulting service");
-    await page.getByLabel("Rate 1", { exact: true }).fill("100.00");
-    await checkAccessibility(page, "invoice builder intra-state", theme);
-    await page
-      .getByRole("combobox", { name: "Customer" })
-      .selectOption("sample-customer-02");
-    await checkAccessibility(page, "invoice builder inter-state", theme);
-
-    await page.locator(".user-menu summary").click();
-    await page.getByRole("button", { name: "Sign out" }).click();
+      if (route === "/prototypes/invoices/new") {
+        await page
+          .getByRole("combobox", { name: "Customer" })
+          .selectOption("sample-customer-01");
+        await page.getByRole("button", { name: "Add line" }).click();
+        await page.getByLabel("Item 1").fill("Sample consulting service");
+        await page.getByLabel("Rate 1", { exact: true }).fill("100.00");
+        await checkAccessibility(page, "invoice builder intra-state", theme);
+        await page
+          .getByRole("combobox", { name: "Customer" })
+          .selectOption("sample-customer-02");
+        await checkAccessibility(page, "invoice builder inter-state", theme);
+      }
+    });
   }
-});
+}
