@@ -56,6 +56,13 @@ export interface ProductDataSource {
   ): Promise<void>;
 }
 
+const productDetailSchema = productSchema.omit({
+  variants: true,
+  unit: true,
+  hsnSacCode: true,
+  taxRate: true,
+});
+
 function contractError(): ApiError {
   return new ApiError({
     status: 502,
@@ -120,7 +127,7 @@ export class RealProductDataSource implements ProductDataSource {
       `/api/v1/products/${encodeURIComponent(id)}`,
       { scope: "company", companyId, signal },
     );
-    return parseWrapped(productSchema, response);
+    return parseWrapped(productDetailSchema, response);
   }
 
   async listVariants(

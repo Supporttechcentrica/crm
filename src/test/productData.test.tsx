@@ -352,6 +352,37 @@ describe("RealProductDataSource", () => {
     expect(fetchMock.mock.calls[4][1]?.method).toBe("DELETE");
   });
 
+  it("loads item detail while ignoring eager-loaded relation shapes", async () => {
+    installFetch([
+      jsonResponse(200, {
+        data: {
+          id: 1,
+          type: "product",
+          name: "hi",
+          sku: "2",
+          description: "hello world",
+          unit_id: 11,
+          hsn_sac_code_id: 1,
+          tax_rate_id: null,
+          is_active: true,
+          tracking_mode: "batch",
+          unit: { id: 11, code: "MTR", name: "Meter", is_active: 1 },
+          hsnSacCode: { id: 1, code: "2468", type: "HSN" },
+          taxRate: null,
+          variants: { data: [defaultVariant] },
+        },
+      }),
+    ]);
+
+    await expect(
+      new RealProductDataSource().get("company-1", "1"),
+    ).resolves.toMatchObject({
+      id: "1",
+      unit_id: "11",
+      hsn_sac_code_id: "1",
+    });
+  });
+
   it("loads variant arrays from bare, wrapped, and paginated responses", async () => {
     const fetchMock = installFetch([
       jsonResponse(200, [defaultVariant]),
@@ -380,6 +411,16 @@ describe("RealProductDataSource", () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe(
       "/api/v1/products/product-1/variants",
     );
+  });
+
+  it("normalizes empty-array variant attributes from the API", async () => {
+    installFetch([
+      jsonResponse(200, paginator([{ ...defaultVariant, attributes: [] }])),
+    ]);
+
+    await expect(
+      new RealProductDataSource().listVariants("company-1", "product-1"),
+    ).resolves.toMatchObject([{ attributes: {} }]);
   });
 
   it("creates, updates, and archives variants on their nested routes", async () => {

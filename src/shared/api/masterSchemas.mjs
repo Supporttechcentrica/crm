@@ -41,12 +41,17 @@ export const partyPaginatorSchema = paginatorSchema.extend({
   data: z.array(partySchema),
 });
 
+const variantAttributesSchema = z.preprocess(
+  (value) => (Array.isArray(value) && value.length === 0 ? {} : value),
+  z.record(z.string(), z.string()),
+);
+
 export const productVariantSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   name: z.string(),
   sku: z.string().nullable().optional(),
   barcode: z.string().nullable().optional(),
-  attributes: z.record(z.string(), z.string()).optional().default({}),
+  attributes: variantAttributesSchema.optional().default({}),
   is_default: z.boolean(),
   is_active: z.boolean(),
 });
