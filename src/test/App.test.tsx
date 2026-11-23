@@ -56,6 +56,7 @@ const authenticated = {
       legal_name: "Example Company Two",
       trade_name: "Example Company Two",
       gstin: "27BBBBB0000A1Z5",
+      permissions: ["members.view"],
     },
   ],
 };
@@ -206,6 +207,36 @@ describe("application flows", () => {
     },
   );
 
+  it("uses backend membership permissions in local connected mode", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    const user = {
+      id: "1",
+      name: "Admin",
+      email: "admin@gmail.com",
+    };
+    const company = {
+      id: "2",
+      legal_name: "Admin Company",
+      trade_name: "Admin Company",
+      gstin: null,
+      role: "owner",
+      permissions: ["members.view"],
+    };
+    authMocks.login.mockResolvedValue({
+      token: "session-token",
+      user,
+      companies: [company],
+    });
+    authMocks.me.mockResolvedValue({ user, companies: [company] });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("link", { name: "Team" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Roles" })).toBeVisible();
+    expect(screen.getByRole("combobox")).toHaveValue("2");
+  });
+
   it.each([
     ["Items", "Items"],
     ["Reference data", "Reference data"],
@@ -342,9 +373,17 @@ describe("application flows", () => {
   });
 
   it("renders a denied direct route when company permissions do not grant it", async () => {
+    const company = {
+      ...authenticated.companies[0],
+      permissions: ["party.view"],
+    };
     authMocks.login.mockResolvedValue({
       ...authenticated,
-      companies: [authenticated.companies[0]],
+      companies: [company],
+    });
+    authMocks.me.mockResolvedValue({
+      user: authenticated.user,
+      companies: [company],
     });
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));

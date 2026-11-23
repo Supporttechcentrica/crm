@@ -320,4 +320,32 @@ describe("real auth adapter", () => {
       ),
     ).resolves.toBeUndefined();
   });
+
+  it("accepts an invitation through the public endpoint without company or auth headers", async () => {
+    sessionStorage.setItem("finance-crm:token", "existing-session-token");
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe("/api/v1/auth/invitations/accept");
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        token: "invitation-token",
+        password: "Strong!Pass1",
+        password_confirmation: "Strong!Pass1",
+      });
+      const headers = new Headers(init?.headers);
+      expect(headers.get("Content-Type")).toBe("application/json");
+      expect(headers.get("Authorization")).toBeNull();
+      expect(headers.get("X-Company-ID")).toBeNull();
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      new RealAuthAdapter().acceptInvitation(
+        "invitation-token",
+        "Strong!Pass1",
+        "Strong!Pass1",
+      ),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
 });

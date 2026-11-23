@@ -31,6 +31,11 @@ export interface AuthAdapter {
     password: string,
     passwordConfirmation: string,
   ): Promise<void>;
+  acceptInvitation(
+    token: string,
+    password: string,
+    passwordConfirmation: string,
+  ): Promise<void>;
 }
 
 export class RealAuthAdapter implements AuthAdapter {
@@ -82,6 +87,23 @@ export class RealAuthAdapter implements AuthAdapter {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         current_password: currentPassword,
+        password,
+        password_confirmation: passwordConfirmation,
+      }),
+    });
+  }
+
+  async acceptInvitation(
+    token: string,
+    password: string,
+    passwordConfirmation: string,
+  ): Promise<void> {
+    await apiRequest<unknown>(authEndpoint("auth/invitations/accept"), {
+      method: "POST",
+      scope: "public",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token,
         password,
         password_confirmation: passwordConfirmation,
       }),

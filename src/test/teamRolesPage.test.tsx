@@ -15,6 +15,7 @@ const teamMocks = vi.hoisted(() => ({
   listMembers: vi.fn(),
   listRoles: vi.fn(),
   addMember: vi.fn(),
+  inviteMember: vi.fn(),
   changeRole: vi.fn(),
   removeMember: vi.fn(),
   resetPassword: vi.fn(),
@@ -108,6 +109,7 @@ describe("team and roles screens", () => {
     });
     teamMocks.listRoles.mockResolvedValue(roleRows);
     teamMocks.addMember.mockResolvedValue(undefined);
+    teamMocks.inviteMember.mockResolvedValue(undefined);
     teamMocks.changeRole.mockResolvedValue(undefined);
     teamMocks.removeMember.mockResolvedValue(undefined);
     teamMocks.resetPassword.mockResolvedValue(undefined);
@@ -115,6 +117,7 @@ describe("team and roles screens", () => {
       listMembers: teamMocks.listMembers,
       listRoles: teamMocks.listRoles,
       addMember: teamMocks.addMember,
+      inviteMember: teamMocks.inviteMember,
       changeRole: teamMocks.changeRole,
       removeMember: teamMocks.removeMember,
       resetPassword: teamMocks.resetPassword,
@@ -146,7 +149,7 @@ describe("team and roles screens", () => {
     expect(
       screen.getByText("Role changes may require the member to sign in again."),
     ).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Add member" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Invite member" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Remove Casey Taylor" }),
     ).toBeNull();
@@ -233,15 +236,19 @@ describe("team and roles screens", () => {
     ).toBeEnabled();
   });
 
-  it("shows the account helper and confirms the requested role change", async () => {
+  it("shows invitation details and confirms the requested role change", async () => {
     renderTeam(["members.view", "members.manage"]);
     await screen.findByText("Casey Taylor");
 
-    fireEvent.click(screen.getByRole("button", { name: "Add member" }));
-    const addDialog = screen.getByRole("dialog", { name: "Add member" });
+    fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+    const addDialog = screen.getByRole("dialog", { name: "Invite member" });
     expect(
-      within(addDialog).getByText("The person must already have an account."),
+      within(addDialog).getByText(
+        "An invitation will be sent. The recipient can create their account after accepting it.",
+      ),
     ).toBeVisible();
+    expect(within(addDialog).getByLabelText("Name")).toBeRequired();
+    expect(within(addDialog).getByLabelText("Email")).toBeRequired();
     expect(within(addDialog).getByRole("combobox")).toHaveDisplayValue(
       "viewer",
     );
@@ -269,28 +276,37 @@ describe("team and roles screens", () => {
     );
   });
 
-  it("adds a member and confirms removal before deleting", async () => {
+  it("invites a member and confirms removal before deleting", async () => {
     renderTeam(["members.view", "members.manage"]);
     await screen.findByText("Casey Taylor");
 
-    fireEvent.click(screen.getByRole("button", { name: "Add member" }));
-    let dialog = screen.getByRole("dialog", { name: "Add member" });
+    fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+    let dialog = screen.getByRole("dialog", { name: "Invite member" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "New Member" },
+    });
     fireEvent.change(within(dialog).getByLabelText("Email"), {
       target: { value: "new-member@example.test" },
     });
     fireEvent.change(within(dialog).getByRole("combobox"), {
       target: { value: "accountant" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add member" }));
-    expect(await screen.findByText("Member added.")).toBeVisible();
-    expect(teamMocks.addMember).toHaveBeenCalledWith(
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Invite member" }),
+    );
+    expect(await screen.findByText("Invitation sent.")).toBeVisible();
+    expect(teamMocks.inviteMember).toHaveBeenCalledWith(
       "company-1",
-      { email: "new-member@example.test", role: "accountant" },
+      {
+        name: "New Member",
+        email: "new-member@example.test",
+        role: "accountant",
+      },
       expect.any(AbortSignal),
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove Casey Taylor" }),
+      await screen.findByRole("button", { name: "Remove Casey Taylor" }),
     );
     dialog = screen.getByRole("dialog", { name: "Remove Casey Taylor" });
     expect(
@@ -340,7 +356,7 @@ describe("team and roles screens", () => {
 
   it("renders conflict and validation messages as plain text", async () => {
     for (const status of [409, 422]) {
-      teamMocks.addMember.mockRejectedValueOnce(
+      teamMocks.inviteMember.mockRejectedValueOnce(
         new ApiError({
           status,
           message:
@@ -351,13 +367,16 @@ describe("team and roles screens", () => {
       );
       const { unmount } = renderTeam(["members.view", "members.manage"]);
       await screen.findByText("Casey Taylor");
-      fireEvent.click(screen.getByRole("button", { name: "Add member" }));
-      const dialog = screen.getByRole("dialog", { name: "Add member" });
+      fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+      const dialog = screen.getByRole("dialog", { name: "Invite member" });
+      fireEvent.change(within(dialog).getByLabelText("Name"), {
+        target: { value: "New Member" },
+      });
       fireEvent.change(within(dialog).getByLabelText("Email"), {
         target: { value: "person@example.test" },
       });
       fireEvent.click(
-        within(dialog).getByRole("button", { name: "Add member" }),
+        within(dialog).getByRole("button", { name: "Invite member" }),
       );
       expect(await within(dialog).findByRole("alert")).toHaveTextContent(
         status === 409

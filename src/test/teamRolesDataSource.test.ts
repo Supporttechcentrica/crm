@@ -64,6 +64,22 @@ describe("RealTeamRolesDataSource", () => {
       JSON.stringify({ email: "riley@example.test", role: "accountant" }),
     ],
     [
+      "invite a new member",
+      (source: RealTeamRolesDataSource) =>
+        source.inviteMember("company-1", {
+          name: "Riley Quinn",
+          email: "riley@example.test",
+          role: "accountant",
+        }),
+      "/api/v1/members/invitations",
+      "POST",
+      JSON.stringify({
+        name: "Riley Quinn",
+        email: "riley@example.test",
+        role: "accountant",
+      }),
+    ],
+    [
       "change role",
       (source: RealTeamRolesDataSource) =>
         source.changeRole("company-1", "user-2", "viewer"),
@@ -255,6 +271,17 @@ describe("RealTeamRolesDataSource", () => {
       email: "new@example.test",
       role: "viewer",
     });
+    const totalBeforeInvitation = (
+      await source.listMembers("company-1", { page: 1, per_page: 25 })
+    ).total;
+    await source.inviteMember("company-1", {
+      name: "Invited User",
+      email: "invite@example.test",
+      role: "accountant",
+    });
+    expect(
+      (await source.listMembers("company-1", { page: 1, per_page: 25 })).total,
+    ).toBe(totalBeforeInvitation);
     await source.changeRole("company-1", firstPage.data[0]!.id, "admin");
     await source.resetPassword("company-1", firstPage.data[0]!.id);
     await source.removeMember("company-1", firstPage.data[0]!.id);

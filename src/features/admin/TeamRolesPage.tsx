@@ -27,7 +27,7 @@ const managedRoles: ManagedRole[] = ["admin", "accountant", "viewer"];
 const pageSize = 25;
 
 type Dialog =
-  | { kind: "add" }
+  | { kind: "invite" }
   | { kind: "role" | "remove" | "reset"; member: TeamMember }
   | null;
 
@@ -62,16 +62,21 @@ function useMembers(
     companyId: string;
     page: MemberPage | null;
   }>({ companyId: "", page: null });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
+  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
+    null,
+  );
+  const [requestError, setRequestError] = useState<{
+    key: string;
+    error: unknown;
+  } | null>(null);
+  const requestKey = JSON.stringify([companyId, page, reload]);
+  const error = requestError?.key === requestKey ? requestError.error : null;
 
   useEffect(() => {
     if (!enabled || !companyId) {
       return undefined;
     }
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
     void getTeamRolesDataSource()
       .then((source) =>
         source.listMembers(
@@ -86,13 +91,14 @@ function useMembers(
         }
       })
       .catch((caught: unknown) => {
-        if (!controller.signal.aborted) setError(caught);
+        if (!controller.signal.aborted)
+          setRequestError({ key: requestKey, error: caught });
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setSettledRequestKey(requestKey);
       });
     return () => controller.abort();
-  }, [companyId, enabled, page, reload]);
+  }, [companyId, enabled, page, reload, requestKey]);
 
   return {
     members: result.companyId === companyId ? (result.page?.data ?? []) : [],
@@ -102,7 +108,7 @@ function useMembers(
     loading:
       enabled &&
       Boolean(companyId) &&
-      (loading || result.companyId !== companyId),
+      (settledRequestKey !== requestKey || result.companyId !== companyId),
     error,
   };
 }
@@ -144,6 +150,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
   const [page, setPage] = useState(1);
   const [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState<ManagedRole>("viewer");
   const [selectedRole, setSelectedRole] = useState<ManagedRole>("viewer");
@@ -173,13 +180,17 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
     setNotice("");
     try {
       const source = await getTeamRolesDataSource();
-      if (dialog.kind === "add") {
-        await source.addMember(
+      if (dialog.kind === "invite") {
+        await source.inviteMember(
           companyId,
-          { email: newEmail.trim(), role: newRole },
+          {
+            name: newName.trim(),
+            email: newEmail.trim(),
+            role: newRole,
+          },
           controller.signal,
         );
-        setNotice("Member added.");
+        setNotice("Invitation sent.");
       } else if (dialog.kind === "role") {
         await source.changeRole(
           companyId,
@@ -205,6 +216,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
       }
       if (!controller.signal.aborted) {
         setDialog(null);
+        setNewName("");
         setNewEmail("");
         setReload((value) => value + 1);
       }
@@ -239,10 +251,13 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
             className="primary-button"
             onClick={() => {
               setMutationError(null);
-              setDialog({ kind: "add" });
+              setNewName("");
+              setNewEmail("");
+              setNewRole("viewer");
+              setDialog({ kind: "invite" });
             }}
           >
-            Add member
+            Invite member
           </button>
         )}
       </header>
@@ -367,16 +382,25 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
             aria-labelledby="team-dialog-title"
           >
             <h2 id="team-dialog-title">
-              {dialog.kind === "add"
-                ? "Add member"
+              {dialog.kind === "invite"
+                ? "Invite member"
                 : dialog.kind === "role"
                   ? `Change role for ${dialog.member.name}`
                   : dialog.kind === "remove"
                     ? `Remove ${dialog.member.name}`
                     : `Reset password for ${dialog.member.name}`}
             </h2>
-            {dialog.kind === "add" ? (
+            {dialog.kind === "invite" ? (
               <>
+                <label>
+                  Name
+                  <input
+                    type="text"
+                    value={newName}
+                    onChange={(event) => setNewName(event.target.value)}
+                    required
+                  />
+                </label>
                 <label>
                   Email
                   <input
@@ -401,7 +425,10 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                     ))}
                   </select>
                 </label>
-                <p>The person must already have an account.</p>
+                <p>
+                  An invitation will be sent. The recipient can create their
+                  account after accepting it.
+                </p>
               </>
             ) : dialog.kind === "role" ? (
               <>
@@ -464,11 +491,12 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                 disabled={
                   busy ||
                   mutationRetryAfter > 0 ||
-                  (dialog.kind === "add" && !newEmail.trim())
+                  (dialog.kind === "invite" &&
+                    (!newName.trim() || !newEmail.trim()))
                 }
               >
-                {dialog.kind === "add"
-                  ? "Add member"
+                {dialog.kind === "invite"
+                  ? "Invite member"
                   : dialog.kind === "role"
                     ? "Confirm role change"
                     : dialog.kind === "remove"
@@ -492,31 +520,38 @@ export function RolesPage({
     companyId: string;
     roles: TeamRole[];
   }>({ companyId: "", roles: [] });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
+  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
+    null,
+  );
+  const [requestError, setRequestError] = useState<{
+    key: string;
+    error: unknown;
+  } | null>(null);
   const [search, setSearch] = useState("");
   const [reload, setReload] = useState(0);
+  const requestKey = JSON.stringify([companyId, reload]);
+  const loading = canView && settledRequestKey !== requestKey;
+  const error = requestError?.key === requestKey ? requestError.error : null;
 
   useEffect(() => {
     if (!canView) {
       return undefined;
     }
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
     void getTeamRolesDataSource()
       .then((source) => source.listRoles(companyId, controller.signal))
       .then((roles) => {
         if (!controller.signal.aborted) setResult({ companyId, roles });
       })
       .catch((caught: unknown) => {
-        if (!controller.signal.aborted) setError(caught);
+        if (!controller.signal.aborted)
+          setRequestError({ key: requestKey, error: caught });
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setSettledRequestKey(requestKey);
       });
     return () => controller.abort();
-  }, [canView, companyId, reload]);
+  }, [canView, companyId, reload, requestKey]);
 
   if (!canView) return <NoViewPermission title="Roles" />;
   const roles = searchRoles(

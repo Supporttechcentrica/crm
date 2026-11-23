@@ -68,6 +68,11 @@ const ReferenceDataPage = lazy(() =>
 const DataExchangePage = lazy(
   () => import("./features/masters/DataExchangePage"),
 );
+const InvitationAcceptancePage = lazy(() =>
+  import("./features/auth/InvitationAcceptancePage").then((module) => ({
+    default: module.InvitationAcceptancePage,
+  })),
+);
 const TeamPage = lazy(() =>
   import("./features/admin/TeamRolesPage").then((module) => ({
     default: module.TeamPage,
@@ -783,6 +788,24 @@ function AppContent() {
       { replace: true },
     );
   };
+
+  if (location.pathname === "/accept-invitation") {
+    return (
+      <Suspense
+        fallback={
+          <main className="login-page">
+            <p role="status">Loading invitation…</p>
+          </main>
+        }
+      >
+        <InvitationAcceptancePage
+          onAccept={(token, password, confirmation) =>
+            authAdapter.acceptInvitation(token, password, confirmation)
+          }
+        />
+      </Suspense>
+    );
+  }
 
   if (authState !== "authenticated") {
     if (location.pathname === "/login") {

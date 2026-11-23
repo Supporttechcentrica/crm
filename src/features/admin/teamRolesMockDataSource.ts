@@ -1,5 +1,6 @@
 import type {
   ManagedRole,
+  MemberInvitation,
   TeamMember,
   TeamRole,
   TeamRolesDataSource,
@@ -65,6 +66,7 @@ export class MockTeamRolesDataSource implements TeamRolesDataSource {
   }
 
   async listRoles(_companyId: string) {
+    void _companyId;
     return roles.map((role) => ({
       ...role,
       permissions: role.permissions.map((permission) => ({ ...permission })),
@@ -86,6 +88,12 @@ export class MockTeamRolesDataSource implements TeamRolesDataSource {
     ];
   }
 
+  inviteMember(_companyId: string, input: MemberInvitation): Promise<void> {
+    void _companyId;
+    void input;
+    return Promise.resolve();
+  }
+
   async changeRole(_companyId: string, userId: string, role: ManagedRole) {
     members = members.map((member) =>
       member.id === userId ? { ...member, role } : member,
@@ -97,6 +105,8 @@ export class MockTeamRolesDataSource implements TeamRolesDataSource {
   }
 
   resetPassword(_companyId: string, _userId: string): Promise<void> {
+    void _companyId;
+    void _userId;
     return Promise.resolve();
   }
 }

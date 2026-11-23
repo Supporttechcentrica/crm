@@ -40,6 +40,11 @@ export type MemberPage = {
   total: number;
 };
 export type ManagedRole = "admin" | "accountant" | "viewer";
+export type MemberInvitation = {
+  name: string;
+  email: string;
+  role: ManagedRole;
+};
 
 export interface TeamRolesDataSource {
   listMembers(
@@ -51,6 +56,11 @@ export interface TeamRolesDataSource {
   addMember(
     companyId: string,
     input: { email: string; role: ManagedRole },
+    signal?: AbortSignal,
+  ): Promise<void>;
+  inviteMember(
+    companyId: string,
+    input: MemberInvitation,
     signal?: AbortSignal,
   ): Promise<void>;
   changeRole(
@@ -153,6 +163,21 @@ export class RealTeamRolesDataSource implements TeamRolesDataSource {
     signal?: AbortSignal,
   ): Promise<void> {
     await apiRequest<unknown>("/api/v1/members", {
+      scope: "company",
+      companyId,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    });
+  }
+
+  async inviteMember(
+    companyId: string,
+    input: MemberInvitation,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await apiRequest<unknown>("/api/v1/members/invitations", {
       scope: "company",
       companyId,
       method: "POST",
