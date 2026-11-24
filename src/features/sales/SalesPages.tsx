@@ -1572,6 +1572,8 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
   const [notes, setNotes] = useState("");
   const [financialYearId, setFinancialYearId] = useState("");
   const [years, setYears] = useState<Array<{ id: string; name?: string }>>([]);
+  const [yearsLoading, setYearsLoading] = useState(true);
+  const [yearsLoadFailed, setYearsLoadFailed] = useState(false);
   const [warehouses, setWarehouses] = useState<
     Array<{ id: string; name: string }>
   >([]);
@@ -1628,22 +1630,41 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     const controller = new AbortController();
     void getSalesDataSource()
       .then(async (source) => {
-        const [openYears, warehouseRows] = await Promise.all([
+        const [yearsResult, warehousesResult] = await Promise.allSettled([
           source.listOpenFinancialYears(companyId, controller.signal),
           source.listWarehouses(companyId, controller.signal),
         ]);
-        if (!controller.signal.aborted) {
-          setYears(openYears);
-          setWarehouses(warehouseRows);
-          if (openYears[0]) setFinancialYearId(openYears[0].id);
-          if (warehouseRows[0]) setWarehouseId(warehouseRows[0].id);
+        if (controller.signal.aborted) return;
+        if (yearsResult.status === "fulfilled") {
+          setYears(yearsResult.value);
+          setYearsLoadFailed(false);
+          if (!id) setFinancialYearId(yearsResult.value[0]?.id ?? "");
+        } else {
+          setYears([]);
+          setYearsLoadFailed(true);
+          if (!id) setFinancialYearId("");
+          setError(errorText(yearsResult.reason));
         }
+        if (warehousesResult.status === "fulfilled") {
+          setWarehouses(warehousesResult.value);
+          if (warehousesResult.value[0])
+            setWarehouseId(warehousesResult.value[0].id);
+        } else {
+          setWarehouses([]);
+          setError(errorText(warehousesResult.reason));
+        }
+        setYearsLoading(false);
       })
       .catch((caught) => {
-        if (!controller.signal.aborted) setError(errorText(caught));
+        if (!controller.signal.aborted) {
+          setYears([]);
+          setYearsLoadFailed(true);
+          setYearsLoading(false);
+          setError(errorText(caught));
+        }
       });
     return () => controller.abort();
-  }, [companyId]);
+  }, [companyId, id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1970,7 +1991,7 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
           <p>{error}</p>
         </div>
       ) : null}
-      {years.length === 0 ? (
+      {!yearsLoading && !yearsLoadFailed && years.length === 0 ? (
         <div className="notice-box" role="alert">
           No OPEN financial year is available. Create or open a financial year
           before saving.
@@ -1998,6 +2019,15 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
                 }}
                 required
               >
+                {years.length === 0 ? (
+                  <option value="" disabled>
+                    {yearsLoading
+                      ? "Loading financial years…"
+                      : yearsLoadFailed
+                        ? "Could not load financial years"
+                        : "No open financial year"}
+                  </option>
+                ) : null}
                 {years.map((year) => (
                   <option key={year.id} value={year.id}>
                     {year.name ?? year.id}
@@ -2218,7 +2248,15 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
                       });
                     }}
                   >
-                    <option value="">Select variant</option>
+                    <option value="">
+                      {!line.product_id
+                        ? "Select product first"
+                        : !Object.hasOwn(variantsByProduct, line.product_id)
+                          ? "Loading variants…"
+                          : productVariants.length === 0
+                            ? "No variants available"
+                            : "Select variant"}
+                    </option>
                     {productVariants.map((variant) => (
                       <option key={variant.id} value={variant.id}>
                         {variant.name}

@@ -583,6 +583,18 @@ describe("sales screens", () => {
     expect(screen.getByRole("button", { name: "Save draft" })).toBeVisible();
   });
 
+  it("loads financial years even when the warehouse lookup fails", async () => {
+    mocks.listWarehouses.mockRejectedValue(
+      new Error("Warehouse lookup failed"),
+    );
+    renderBuilder();
+    expect(
+      await screen.findByRole("option", { name: "2026-27" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Financial year")).toHaveValue("fy-1");
+    expect(await screen.findByText("Warehouse lookup failed")).toBeVisible();
+  });
+
   it("shows all available document statuses and a new-document action only with manage", async () => {
     mocks.list.mockResolvedValue({
       data: [
@@ -827,6 +839,18 @@ describe("sales screens", () => {
     await screen.findByRole("option", { name: /Consulting/ });
     fireEvent.change(variantPicker, { target: { value: "service-1" } });
     expect(screen.queryByLabelText("Warehouse")).not.toBeInTheDocument();
+  });
+
+  it("keeps a chosen variant selected", async () => {
+    renderBuilder();
+    const productPicker = await screen.findByLabelText("Product");
+    fireEvent.change(productPicker, {
+      target: { value: "product-id-1" },
+    });
+    const variantPicker = screen.getByLabelText("Variant");
+    await screen.findByRole("option", { name: "Notebook · NB-1" });
+    fireEvent.change(variantPicker, { target: { value: "product-1" } });
+    expect(variantPicker).toHaveValue("product-1");
   });
 
   it("keeps a previously saved tracked line read-only", async () => {
