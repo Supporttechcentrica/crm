@@ -24,11 +24,13 @@ import {
   type SalesShare,
   type SalesVariant,
 } from "./salesDataSource";
+import { documentTypeLabel, estimateLines } from "./salesLogic";
 import {
-  allowedConversionTargets,
-  documentTypeLabel,
-  estimateLines,
-} from "./salesLogic";
+  buildConversionPayload,
+  conversionSourceQuantity,
+  validConversionQuantity,
+  validSalesConversionTargets,
+} from "./salesConversionLogic";
 import {
   isValidEmail,
   isValidPhone,
@@ -800,6 +802,305 @@ function EmailDialog({
   );
 }
 
+function ConversionDialog({
+  source,
+  target,
+  companyId,
+  onClose,
+  onCreated,
+}: {
+  source: SalesDocument;
+  target: string;
+  companyId: string;
+  onClose: () => void;
+  onCreated: (document: SalesDocument) => void;
+}) {
+  const partial = target === "sales_return" || target === "sales_credit_note";
+  const lines = source.lines ?? [];
+  const [documentDate, setDocumentDate] = useState(source.document_date);
+  const [dueDate, setDueDate] = useState(source.due_date ?? "");
+  const [reference, setReference] = useState(source.reference ?? "");
+  const [notes, setNotes] = useState(source.notes ?? "");
+  const [chooseLines, setChooseLines] = useState(partial);
+  const [quantities, setQuantities] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      lines.map((line, index) => [
+        line.id ?? String(index),
+        partial ? "0" : (line.quantity ?? "0"),
+      ]),
+    ),
+  );
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [summaryErrors, setSummaryErrors] = useState<string[]>([]);
+  const [lineErrors, setLineErrors] = useState<Record<number, string[]>>({});
+  const [conflict, setConflict] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const keyRef = useRef<string | null>(null);
+  const payloadRef = useRef("");
+  const busyRef = useRef(false);
+
+  useEffect(() => {
+    if (countdown === null || countdown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCountdown((value) => (value !== null && value > 0 ? value - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [countdown]);
+
+  const submit = async () => {
+    if (busyRef.current || !documentDate) return;
+    setSummaryErrors([]);
+    setLineErrors({});
+    setMessage("");
+    setConflict(false);
+    const payload = buildConversionPayload({
+      target,
+      documentDate,
+      dueDate,
+      reference,
+      notes,
+      source,
+      selectedQuantities: quantities,
+      chooseLines,
+    });
+    const payloadFingerprint = JSON.stringify(payload);
+    if (payloadRef.current !== payloadFingerprint || !keyRef.current) {
+      keyRef.current = newIdempotencyKey();
+      payloadRef.current = payloadFingerprint;
+    }
+
+    if (partial || chooseLines) {
+      const invalid = lines.reduce<Record<number, string[]>>(
+        (errors, line, index) => {
+          const value = quantities[line.id ?? String(index)] ?? "0";
+          const maximum = partial
+            ? conversionSourceQuantity(line)
+            : (line.quantity ?? "0");
+          if (
+            value !== "0" &&
+            value !== "" &&
+            !validConversionQuantity(value, maximum)
+          ) {
+            errors[index] = [
+              `Enter a quantity greater than zero and no more than ${maximum} with up to three decimals.`,
+            ];
+          }
+          return errors;
+        },
+        {},
+      );
+      const selectedCount = lines.filter((line, index) =>
+        validConversionQuantity(
+          quantities[line.id ?? String(index)] ?? "0",
+          partial ? conversionSourceQuantity(line) : (line.quantity ?? "0"),
+        ),
+      ).length;
+      if (Object.keys(invalid).length > 0 || selectedCount === 0) {
+        setLineErrors(invalid);
+        if (selectedCount === 0)
+          setSummaryErrors([
+            "Choose at least one line with a positive quantity.",
+          ]);
+        return;
+      }
+    }
+
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const sourceApi = await getSalesDataSource();
+      const created = await sourceApi.convert(
+        companyId,
+        source.id,
+        payload,
+        keyRef.current,
+      );
+      onCreated(created);
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        if (caught.status === 422) {
+          const mapped: Record<number, string[]> = {};
+          const general: string[] = [];
+          for (const [field, errors] of Object.entries(caught.errors)) {
+            const match = /^lines\.(\d+)\.(?:quantity|variant_id)$/.exec(field);
+            if (match) mapped[Number(match[1])] = errors;
+            else general.push(...errors);
+          }
+          setLineErrors(mapped);
+          setSummaryErrors(general.length > 0 ? general : [caught.message]);
+        } else {
+          setMessage(caught.message);
+        }
+        if (caught.status === 409) setConflict(true);
+        if (caught.status === 429) setCountdown(caught.retryAfterSeconds ?? 0);
+        if (caught.kind !== "network" && caught.kind !== "timeout")
+          keyRef.current = null;
+      } else {
+        setMessage(errorText(caught));
+        keyRef.current = null;
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="system-dialog-backdrop" role="presentation">
+      <div
+        className="system-dialog sales-conversion-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="conversion-title"
+      >
+        <h2 id="conversion-title">{documentTypeLabel(target)}</h2>
+        <label>
+          <span>Document date</span>
+          <input
+            type="date"
+            value={documentDate}
+            onChange={(event) => setDocumentDate(event.target.value)}
+          />
+        </label>
+        {!partial ? (
+          <label>
+            <span>Due date</span>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+            />
+          </label>
+        ) : null}
+        <label>
+          <span>Reference</span>
+          <input
+            value={reference}
+            onChange={(event) => setReference(event.target.value)}
+          />
+        </label>
+        {!partial ? (
+          <label>
+            <span>Notes</span>
+            <textarea
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {!partial ? (
+          <fieldset>
+            <legend>Lines</legend>
+            <label>
+              <input
+                type="radio"
+                name="conversion-lines"
+                checked={!chooseLines}
+                onChange={() => setChooseLines(false)}
+              />
+              Copy all lines
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="conversion-lines"
+                checked={chooseLines}
+                onChange={() => setChooseLines(true)}
+              />
+              Choose lines and quantities
+            </label>
+          </fieldset>
+        ) : (
+          <p>Choose quantities for the return from the source invoice.</p>
+        )}
+        {chooseLines || partial ? (
+          <div className="sales-conversion-lines">
+            {lines.map((line, index) => {
+              const rowKey = line.id ?? String(index);
+              const maximum = partial
+                ? conversionSourceQuantity(line)
+                : (line.quantity ?? "0");
+              return (
+                <label key={rowKey}>
+                  <span>
+                    {line.variant?.name ??
+                      line.description ??
+                      line.variant_id ??
+                      `Line ${index + 1}`}
+                    {" — source quantity "}
+                    {maximum}
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    max={maximum}
+                    step="0.001"
+                    value={quantities[rowKey] ?? "0"}
+                    aria-label={`Quantity for line ${index + 1}`}
+                    onChange={(event) =>
+                      setQuantities((current) => ({
+                        ...current,
+                        [rowKey]: event.target.value,
+                      }))
+                    }
+                  />
+                  {lineErrors[index]?.map((error) => (
+                    <span className="field-error" role="alert" key={error}>
+                      {error}
+                    </span>
+                  ))}
+                </label>
+              );
+            })}
+          </div>
+        ) : null}
+        {summaryErrors.length > 0 ? (
+          <div role="alert" className="error-summary">
+            {summaryErrors.map((error) => (
+              <p key={error}>{error}</p>
+            ))}
+          </div>
+        ) : null}
+        {message ? <p role="alert">{message}</p> : null}
+        {conflict ? (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              keyRef.current = null;
+              payloadRef.current = "";
+              setConflict(false);
+            }}
+          >
+            Start a new conversion
+          </button>
+        ) : null}
+        {countdown !== null && countdown > 0 ? (
+          <p role="status">Retry available in {countdown} seconds.</p>
+        ) : null}
+        <div className="system-dialog-actions">
+          <button type="button" className="secondary-button" onClick={onClose}>
+            Close
+          </button>
+          {!conflict ? (
+            <button
+              type="button"
+              className="primary-button"
+              disabled={
+                busy || !documentDate || (countdown !== null && countdown > 0)
+              }
+              onClick={() => void submit()}
+            >
+              Create draft
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SalesDetailPage({ permissions, companyId }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -807,6 +1108,10 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
   const [emailOpen, setEmailOpen] = useState(false);
   const [whatsappPhone, setWhatsappPhone] = useState("");
   const [whatsappError, setWhatsappError] = useState("");
+  const [conversionTarget, setConversionTarget] = useState<string | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState("");
   const [requestError, setRequestError] = useState<{
     key: string;
     message: string;
@@ -861,10 +1166,7 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
     document.status === "issued" && can("output.view", permissions);
   const canManage = can("sales.manage", permissions);
   const canEmail = can("output.manage", permissions);
-  const targets =
-    document.status === "issued"
-      ? allowedConversionTargets(document.document_type)
-      : [];
+  const targets = validSalesConversionTargets(document, canManage);
 
   const download = async () => {
     if (!id) return;
@@ -896,6 +1198,32 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
     }
   };
 
+  const cancelDocument = async () => {
+    if (!id || !canManage || document.status !== "issued") return;
+    setCancelBusy(true);
+    setCancelError("");
+    try {
+      const source = await getSalesDataSource();
+      const cancelled = await source.cancel(companyId, id);
+      setDocument(cancelled);
+      setCancelOpen(false);
+    } catch (caught) {
+      setCancelError(errorText(caught));
+    } finally {
+      setCancelBusy(false);
+    }
+  };
+
+  const canCancel =
+    document.status === "issued" &&
+    canManage &&
+    ["sales_quote", "sales_order", "delivery_challan"].includes(
+      document.document_type,
+    );
+  const hasOutputActions = downloadable || canEmail;
+  const showActions =
+    document.status === "issued" && (hasOutputActions || canManage);
+
   return (
     <section className="sales-page">
       <header className="page-header sales-header">
@@ -906,9 +1234,11 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
           </h1>
         </div>
         <div className="sales-actions">
-          {document.status === "issued" && (downloadable || canEmail) ? (
+          {showActions ? (
             <details className="sales-share-menu">
-              <summary className="secondary-button">Share</summary>
+              <summary className="secondary-button">
+                {hasOutputActions ? "Share" : "Actions"}
+              </summary>
               <div className="sales-share-menu-content">
                 {downloadable ? (
                   <button type="button" onClick={() => void download()}>
@@ -954,6 +1284,51 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
                     ) : null}
                   </>
                 ) : null}
+                {targets.map((target) => (
+                  <button
+                    key={target}
+                    type="button"
+                    onClick={() => setConversionTarget(target)}
+                  >
+                    {target === "sales_return"
+                      ? "Create return"
+                      : target === "sales_credit_note"
+                        ? "Create credit note"
+                        : `Convert to ${documentTypeLabel(target).toLowerCase()}`}
+                  </button>
+                ))}
+                {canCancel ? (
+                  <button
+                    type="button"
+                    className="danger-button"
+                    onClick={() => setCancelOpen(true)}
+                  >
+                    Cancel document
+                  </button>
+                ) : null}
+                {canManage &&
+                (document.document_type === "sales_invoice" ||
+                  document.document_type === "sales_return") ? (
+                  <p>
+                    Invoices and returns with posted journals cannot be
+                    cancelled.
+                    {document.document_type === "sales_invoice" ? (
+                      <> Create a credit note instead.</>
+                    ) : document.source_document_id ? (
+                      <>
+                        {" "}
+                        <Link
+                          to={`/sales/documents/${document.source_document_id}`}
+                        >
+                          Create a credit note from the original invoice
+                        </Link>
+                        .
+                      </>
+                    ) : (
+                      " Create a credit note from the original invoice."
+                    )}
+                  </p>
+                ) : null}
               </div>
             </details>
           ) : null}
@@ -968,6 +1343,7 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
           ) : null}
         </div>
       </header>
+      <MockModeBanner />
       <div className="sales-detail-grid">
         <div className="panel">
           <StatusChip status={document.status} />
@@ -986,26 +1362,8 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
             <dd>{document.financial_year_id ?? "—"}</dd>
           </dl>
         </div>
-        {targets.length > 0 && canManage ? (
-          <div className="panel">
-            <h2>Convert to</h2>
-            {targets.map((target) => (
-              <button
-                key={target}
-                type="button"
-                className="secondary-button"
-                onClick={() =>
-                  navigate(
-                    `/sales/documents/${document.id}/convert?type=${target}`,
-                  )
-                }
-              >
-                {documentTypeLabel(target)}
-              </button>
-            ))}
-          </div>
-        ) : null}
       </div>
+      <SalesRelationships document={document} />
       {document.status === "issued" && downloadable ? (
         <SharesList companyId={companyId} documentId={document.id} />
       ) : null}
@@ -1093,7 +1451,95 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
           onClose={() => setEmailOpen(false)}
         />
       ) : null}
+      {conversionTarget ? (
+        <ConversionDialog
+          source={document}
+          target={conversionTarget}
+          companyId={companyId}
+          onClose={() => setConversionTarget(null)}
+          onCreated={(created) =>
+            navigate(`/sales/documents/${created.id}/edit`)
+          }
+        />
+      ) : null}
+      {cancelOpen ? (
+        <div className="system-dialog-backdrop" role="presentation">
+          <div
+            className="system-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-sales-title"
+          >
+            <h2 id="cancel-sales-title">Cancel this document?</h2>
+            <p>
+              It will be marked cancelled. Its number will not be reused, and it
+              cannot be edited or issued again.
+            </p>
+            {cancelError ? <p role="alert">{cancelError}</p> : null}
+            <div className="system-dialog-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setCancelOpen(false)}
+              >
+                Keep document
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                disabled={cancelBusy}
+                onClick={() => void cancelDocument()}
+              >
+                Confirm cancellation
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
+  );
+}
+
+function SalesRelationships({ document }: { document: SalesDocument }) {
+  const source = document.source_document;
+  const derived =
+    document.derived_documents ?? document.converted_documents ?? [];
+  const sourceObjectId =
+    source && (typeof source.id === "string" || typeof source.id === "number")
+      ? String(source.id)
+      : undefined;
+  const sourceId = document.source_document_id ?? sourceObjectId;
+  if (!sourceId && derived.length === 0) return null;
+  return (
+    <div className="panel sales-relationships">
+      <h2>Related documents</h2>
+      {sourceId ? (
+        <p>
+          Source:{" "}
+          <Link to={`/sales/documents/${sourceId}`}>
+            {String(
+              (source &&
+                (source.document_number ?? source.number ?? source.id)) ||
+                sourceId,
+            )}
+          </Link>
+        </p>
+      ) : null}
+      {derived.map((item) => {
+        const relatedId =
+          typeof item.id === "string" || typeof item.id === "number"
+            ? String(item.id)
+            : undefined;
+        if (!relatedId) return null;
+        const label = item.document_number ?? item.number ?? relatedId;
+        return (
+          <p key={relatedId}>
+            Related:{" "}
+            <Link to={`/sales/documents/${relatedId}`}>{String(label)}</Link>
+          </p>
+        );
+      })}
+    </div>
   );
 }
 

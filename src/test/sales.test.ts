@@ -25,6 +25,7 @@ import {
   MockSalesDataSource,
   resetSalesMockData,
 } from "../features/sales/salesMockDataSource";
+import { abortInFlightRequests } from "../shared/api/httpClient";
 
 const sampleDocument = {
   id: "doc-1",
@@ -248,7 +249,7 @@ describe("sales logic", () => {
 
   it.each([
     ["sales_quote", ["sales_order"]],
-    ["sales_order", ["sales_invoice"]],
+    ["sales_order", ["delivery_challan", "sales_invoice"]],
     ["delivery_challan", ["sales_invoice"]],
     ["sales_invoice", ["sales_return", "sales_credit_note"]],
     ["sales_return", []],
@@ -625,6 +626,152 @@ describe("real sales data source", () => {
     expect(init.signal?.aborted).toBe(true);
   });
 
+  it("sends selected conversion lines and accepts bare or wrapped drafts", async () => {
+    const source = new RealSalesDataSource();
+    const body = {
+      document_type: "sales_return",
+      document_date: "2026-11-24",
+      lines: [{ variant_id: "variant-1", quantity: "1.250" }],
+    };
+    respond(201, {
+      id: "return-1",
+      document_type: "sales_return",
+      status: "draft",
+      document_date: "2026-11-24",
+      party_id: "party-1",
+      lines: [],
+    });
+    await expect(
+      source.convert("C-7", "invoice-1", body, "convert-key-1"),
+    ).resolves.toMatchObject({ id: "return-1", status: "draft" });
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe(
+      "/api/v1/sales/documents/invoice-1/convert",
+    );
+    expect(JSON.parse(String(init.body))).toEqual(body);
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer test-token");
+    expect(headers.get("X-Company-ID")).toBe("C-7");
+    expect(headers.get("Idempotency-Key")).toBe("convert-key-1");
+
+    respond(201, { data: { ...sampleDocument, status: "draft" } });
+    await expect(
+      source.convert(
+        "C-7",
+        "quote-1",
+        { document_type: "sales_order" },
+        "convert-key-2",
+      ),
+    ).resolves.toMatchObject({ status: "draft" });
+    expect(
+      JSON.parse(
+        String((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body),
+      ),
+    ).toEqual({ document_type: "sales_order" });
+  });
+
+  it("cancels without an idempotency key and accepts a bare document", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, {
+      ...sampleDocument,
+      document_type: "sales_quote",
+      status: "cancelled",
+    });
+    await expect(source.cancel("C-7", "quote-1")).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe(
+      "/api/v1/sales/documents/quote-1/cancel",
+    );
+    expect(init.method).toBe("POST");
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer test-token");
+    expect(headers.get("X-Company-ID")).toBe("C-7");
+    expect(headers.get("Idempotency-Key")).toBeNull();
+    expect(init.body).toBeUndefined();
+  });
+
+  it.each([
+    [
+      409,
+      { message: "Conversion refused", request_id: "body-id" },
+      { status: 409, message: "Conversion refused", requestId: "header-id" },
+    ],
+    [
+      422,
+      {
+        message: "Invalid quantity",
+        errors: { "lines.0.quantity": ["Exceeds remaining quantity"] },
+      },
+      {
+        status: 422,
+        errors: { "lines.0.quantity": ["Exceeds remaining quantity"] },
+      },
+    ],
+    [403, { message: "Forbidden" }, { status: 403 }],
+    [404, { message: "The source document was not found." }, { status: 404 }],
+    [429, { message: "Slow down" }, { status: 429, retryAfterSeconds: 8 }],
+  ])("maps conversion HTTP error %s", async (status, body, expected) => {
+    respond(status, body, {
+      "content-type": "application/json",
+      ...(status === 429 ? { "Retry-After": "8" } : {}),
+      ...(status === 409 ? { "X-Request-ID": "header-id" } : {}),
+    });
+    await expect(
+      new RealSalesDataSource().convert(
+        "C-7",
+        "doc-1",
+        { document_type: "sales_invoice" },
+        "convert-key",
+      ),
+    ).rejects.toMatchObject(expected);
+  });
+
+  it("rejects malformed conversion and cancel responses and aborts conversion", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, { data: { id: "invalid" } });
+    await expect(
+      source.convert(
+        "C-7",
+        "doc-1",
+        { document_type: "sales_order" },
+        "key-123456",
+      ),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+    respond(200, { data: { id: "invalid" } });
+    await expect(source.cancel("C-7", "doc-1")).rejects.toMatchObject({
+      status: 502,
+      kind: "contract",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      ),
+    );
+    const pending = source.convert(
+      "C-7",
+      "doc-1",
+      { document_type: "sales_order" },
+      "key-abort-123",
+    );
+    const result = expect(pending).rejects.toMatchObject({ kind: "aborted" });
+    abortInFlightRequests();
+    await result;
+  });
+
   it("selects mock mode only for development mock configuration", async () => {
     vi.stubEnv("VITE_USE_MOCK_API", "true");
     expect(isSalesMockMode()).toBe(true);
@@ -805,11 +952,17 @@ describe("mock sales data source", () => {
     expect(orphan.party).toBeUndefined();
     expect((await source.issue("C-1", created.id)).status).toBe("issued");
     await expect(source.issue("C-1", "missing")).rejects.toThrow("404");
-    expect((await source.cancel("C-1", created.id)).status).toBe("cancelled");
-    await expect(source.cancel("C-1", "missing")).rejects.toThrow("404");
     expect(
-      (await source.convert("C-1", created.id, createBody)).document_type,
-    ).toBe("sales_quote");
+      (
+        await source.convert("C-1", created.id, {
+          document_type: "sales_order",
+        })
+      ).document_type,
+    ).toBe("sales_order");
+    expect((await source.cancel("C-1", created.id)).status).toBe("cancelled");
+    await expect(source.cancel("C-1", "missing")).rejects.toMatchObject({
+      status: 404,
+    });
     await source.deleteDraft("C-1", created.id);
     expect((await source.listOpenFinancialYears())[0].status).toBe("open");
     expect((await source.listWarehouses())[0].name).toContain("warehouse");

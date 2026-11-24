@@ -9,6 +9,9 @@ import type {
   SalesVariant,
   Warehouse,
 } from "./salesDataSource";
+import { salesDocumentTypeSchema } from "./salesSchemas";
+import { allowedConversionTargets } from "./salesLogic";
+import { ApiError } from "../../shared/api/httpClient";
 
 const parties = [
   {
@@ -165,14 +168,102 @@ export class MockSalesDataSource implements SalesDataSource {
   }
   async convert(
     _companyId: string,
-    _id: string,
+    id: string,
     input: Record<string, unknown>,
   ): Promise<SalesDocument> {
-    return this.create(_companyId, input as unknown as SalesCreateInput);
+    const source = documents.find((item) => item.id === id);
+    if (!source)
+      throw new ApiError({
+        status: 404,
+        message: "The document was not found.",
+      });
+    const targetResult = salesDocumentTypeSchema.safeParse(input.document_type);
+    if (
+      source.status !== "issued" ||
+      !targetResult.success ||
+      !allowedConversionTargets(source.document_type).includes(
+        targetResult.data,
+      )
+    ) {
+      throw new ApiError({
+        status: 409,
+        message: "This document cannot be converted to that type.",
+      });
+    }
+    const target = targetResult.data;
+    const sourceLines = source.lines ?? [];
+    const requestedLines = Array.isArray(input.lines)
+      ? input.lines.filter(
+          (line): line is Record<string, unknown> =>
+            Boolean(line) && typeof line === "object",
+        )
+      : null;
+    const converted: SalesDocument = {
+      ...source,
+      id: `fake-doc-${documents.length + 1}`,
+      document_type: target,
+      status: "draft",
+      document_number: null,
+      number: null,
+      document_date:
+        typeof input.document_date === "string"
+          ? input.document_date
+          : source.document_date,
+      due_date:
+        typeof input.due_date === "string" ? input.due_date : source.due_date,
+      reference:
+        typeof input.reference === "string"
+          ? input.reference
+          : source.reference,
+      notes: typeof input.notes === "string" ? input.notes : source.notes,
+      source_document_id: source.id,
+      lines: requestedLines
+        ? requestedLines.map((requested, index) => {
+            const sourceLine = sourceLines.find(
+              (line) => line.variant_id === String(requested.variant_id),
+            );
+            return {
+              ...sourceLine,
+              id: `fake-line-${index + 1}`,
+              variant_id: String(requested.variant_id ?? ""),
+              quantity: String(requested.quantity ?? "0"),
+              ...(target === "sales_return" || target === "sales_credit_note"
+                ? {}
+                : {
+                    unit_price: String(
+                      requested.unit_price ?? sourceLine?.unit_price ?? "0",
+                    ),
+                  }),
+            };
+          })
+        : sourceLines.map((line, index) => ({
+            ...line,
+            id: `fake-line-${index + 1}`,
+          })),
+      totals: {},
+    };
+    documents = [converted, ...documents];
+    return converted;
   }
   async cancel(_companyId: string, id: string): Promise<SalesDocument> {
     const index = documents.findIndex((item) => item.id === id);
-    if (index < 0) throw new Error("404");
+    if (index < 0)
+      throw new ApiError({
+        status: 404,
+        message: "The document was not found.",
+      });
+    const existing = documents[index];
+    if (
+      existing.status !== "issued" ||
+      !["sales_quote", "sales_order", "delivery_challan"].includes(
+        existing.document_type,
+      )
+    ) {
+      throw new ApiError({
+        status: 409,
+        message: "This document cannot be cancelled.",
+      });
+    }
     documents[index] = { ...documents[index], status: "cancelled" };
     return documents[index];
   }

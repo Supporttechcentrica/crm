@@ -1,9 +1,11 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1174,6 +1176,10 @@ function renderDetail(
             <SalesDetailPage permissions={permissions} companyId="C-1" />
           }
         />
+        <Route
+          path="/sales/documents/:id/edit"
+          element={<p>Editing converted draft</p>}
+        />
       </Routes>
     </MemoryRouter>,
   );
@@ -1368,4 +1374,313 @@ it("shows masked cursor-paginated shares and permission matrix", async () => {
   await screen.findByText("SI-2026-27-000001");
   expect(screen.queryByText("Shares")).not.toBeInTheDocument();
   expect(screen.queryByText("Share")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["sales_quote", ["Convert to sales order"]],
+  ["sales_order", ["Convert to delivery challan", "Convert to sales invoice"]],
+  ["delivery_challan", ["Convert to sales invoice"]],
+  ["sales_invoice", ["Create return", "Create credit note"]],
+  ["sales_return", []],
+  ["sales_credit_note", []],
+])(
+  "offers only valid targets for issued %s documents",
+  async (type, targets) => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      document_type: type,
+    });
+    renderDetail(["sales.manage"]);
+    await screen.findByText(issuedDocument.document_number ?? "");
+    fireEvent.click(screen.getByText("Actions"));
+    for (const target of targets) {
+      expect(screen.getByRole("button", { name: target })).toBeVisible();
+    }
+    const allConversionActions = [
+      "Convert to sales order",
+      "Convert to delivery challan",
+      "Convert to sales invoice",
+      "Create return",
+      "Create credit note",
+    ];
+    for (const action of allConversionActions.filter(
+      (action) => !targets.includes(action),
+    )) {
+      expect(
+        screen.queryByRole("button", { name: action }),
+      ).not.toBeInTheDocument();
+    }
+  },
+);
+
+it.each(["draft", "cancelled"])(
+  "does not show conversion or cancellation actions for %s documents",
+  async (status) => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      document_type: "sales_quote",
+      status,
+    });
+    renderDetail(["sales.manage"]);
+    await screen.findByRole("heading", {
+      name: issuedDocument.document_number ?? "",
+    });
+    expect(screen.queryByText("Actions")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cancel document" }),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it("reuses conversion keys only for identical network retries and opens the new draft", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_quote",
+    lines: [
+      {
+        id: "line-1",
+        variant_id: "variant-1",
+        quantity: "2.000",
+        unit_price: "10.00",
+      },
+    ],
+  });
+  mocks.convert
+    .mockRejectedValueOnce(
+      new ApiError({ kind: "network", message: "offline" }),
+    )
+    .mockRejectedValueOnce(
+      new ApiError({ kind: "timeout", message: "timed out" }),
+    )
+    .mockResolvedValueOnce({ ...draftDocument, id: "new-draft" });
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Convert to sales order" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(await screen.findByText("offline")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(await screen.findByText("timed out")).toBeVisible();
+  expect(mocks.convert.mock.calls[0][3]).toBe(mocks.convert.mock.calls[1][3]);
+  fireEvent.change(screen.getByLabelText("Reference"), {
+    target: { value: "Changed payload" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(await screen.findByText("Editing converted draft")).toBeVisible();
+  expect(mocks.convert.mock.calls[2][3]).not.toBe(
+    mocks.convert.mock.calls[1][3],
+  );
+  expect(mocks.convert.mock.calls[2][2]).toMatchObject({
+    document_type: "sales_order",
+    reference: "Changed payload",
+  });
+  expect(mocks.convert.mock.calls[2][2]).not.toHaveProperty("lines");
+});
+
+it("offers a new conversion after 409 and blocks double submission", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_quote",
+  });
+  let resolveConversion: ((document: unknown) => void) | undefined;
+  mocks.convert
+    .mockRejectedValueOnce(
+      new ApiError({ status: 409, message: "Already converted" }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveConversion = resolve;
+        }),
+    );
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Convert to sales order" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(await screen.findByText("Already converted")).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Start a new conversion" }),
+  );
+  const createDraft = screen.getByRole("button", { name: "Create draft" });
+  fireEvent.click(createDraft);
+  fireEvent.click(createDraft);
+  await waitFor(() => expect(mocks.convert).toHaveBeenCalledTimes(2));
+  expect(mocks.convert.mock.calls[1][3]).not.toBe(
+    mocks.convert.mock.calls[0][3],
+  );
+  resolveConversion?.({ ...draftDocument, id: "new-draft" });
+  expect(await screen.findByText("Editing converted draft")).toBeVisible();
+});
+
+it("shows conversion 429 countdown without replaying the request", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_quote",
+  });
+  mocks.convert.mockRejectedValueOnce(
+    new ApiError({
+      status: 429,
+      message: "Too many conversion requests",
+      retryAfterSeconds: 6,
+    }),
+  );
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Convert to sales order" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(
+    await screen.findByText("Retry available in 6 seconds."),
+  ).toBeVisible();
+  expect(mocks.convert).toHaveBeenCalledTimes(1);
+});
+
+it("validates partial return quantity and maps server line errors", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    lines: [
+      {
+        id: "line-1",
+        variant_id: "variant-1",
+        variant: { name: "Notebook" },
+        quantity: "3.000",
+        remaining_quantity: "2.500",
+        unit_price: "10.00",
+      },
+    ],
+  });
+  mocks.convert.mockRejectedValueOnce(
+    new ApiError({
+      status: 422,
+      message: "Return quantity exceeds remaining amount",
+      errors: { "lines.0.quantity": ["Exceeds remaining quantity"] },
+    }),
+  );
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  fireEvent.click(screen.getByRole("button", { name: "Create return" }));
+  expect(screen.getByText(/source quantity 2.500/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(
+    await screen.findByText(
+      "Choose at least one line with a positive quantity.",
+    ),
+  ).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Quantity for line 1"), {
+    target: { value: "2.5001" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(await screen.findByText(/up to three decimals/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Quantity for line 1"), {
+    target: { value: "1.250" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(await screen.findByText("Exceeds remaining quantity")).toBeVisible();
+  expect(mocks.convert.mock.calls[0][2]).toEqual({
+    document_type: "sales_return",
+    document_date: issuedDocument.document_date,
+    lines: [{ variant_id: "variant-1", quantity: "1.250" }],
+  });
+  expect(screen.getByLabelText("Quantity for line 1")).toHaveValue(1.25);
+});
+
+it.each(["sales_quote", "sales_order", "delivery_challan"])(
+  "confirms cancellation of issued %s and handles server refusal",
+  async (documentType) => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      document_type: documentType,
+    });
+    mocks.cancel.mockRejectedValueOnce(
+      new ApiError({ status: 409, message: "The period is locked" }),
+    );
+    renderDetail(["sales.manage"]);
+    await screen.findByText(issuedDocument.document_number ?? "");
+    fireEvent.click(screen.getByText("Actions"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel document" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Cancel this document?",
+    });
+    expect(dialog).toHaveTextContent("number will not be reused");
+    expect(dialog).toHaveTextContent("cannot be edited or issued again");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm cancellation" }),
+    );
+    expect(await screen.findByText("The period is locked")).toBeVisible();
+    expect(mocks.cancel).toHaveBeenCalledWith("C-1", issuedDocument.id);
+  },
+);
+
+it("marks an issued non-accounting document cancelled after confirmation", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_quote",
+  });
+  mocks.cancel.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_quote",
+    status: "cancelled",
+  });
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel document" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+  expect(await screen.findByText("Cancelled")).toBeVisible();
+  expect(screen.queryByText("Actions")).not.toBeInTheDocument();
+});
+
+it("hides cancel for invoices and returns and points to credit notes", async () => {
+  mocks.get.mockResolvedValue(issuedDocument);
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  expect(
+    screen.queryByRole("button", { name: "Cancel document" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText(/Create a credit note instead/)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Create credit note" }),
+  ).toBeVisible();
+
+  cleanup();
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_return",
+    source_document_id: "invoice-source",
+  });
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  expect(
+    screen.queryByRole("button", { name: "Cancel document" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText(/Create a credit note from the original invoice/),
+  ).toBeVisible();
+});
+
+it("renders relationship links only when the API supplies related documents", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    source_document_id: "source-1",
+    derived_documents: [{ id: "derived-1", document_number: "SI-DERIVED" }],
+  });
+  renderDetail(["sales.view"]);
+  expect(
+    await screen.findByRole("heading", { name: "Related documents" }),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "source-1" })).toHaveAttribute(
+    "href",
+    "/sales/documents/source-1",
+  );
+  expect(screen.getByRole("link", { name: "SI-DERIVED" })).toBeVisible();
 });
