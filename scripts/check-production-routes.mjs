@@ -14,12 +14,17 @@ async function collectFiles(directory) {
 
 const forbiddenRoutes = ["/accounting"];
 const requiredRoutes = [
-  "/sales/documents",
   "/masters/items",
   "/masters/reference-data",
   "/masters/data-exchange",
   "/admin/team",
   "/admin/roles",
+];
+const allowedSalesRoutes = [
+  "sales/documents",
+  "sales/documents/new",
+  "sales/documents/:id/edit",
+  "sales/documents/:id",
 ];
 
 const files = await collectFiles("dist");
@@ -36,6 +41,24 @@ const missing = requiredRoutes.filter(
 if (missing.length > 0) {
   throw new Error(`Production route strings missing: ${missing.join(", ")}`);
 }
+const compiledSalesRoutes = [
+  ...new Set(
+    [...combined.matchAll(/\bpath\s*:\s*["'`]([^"'`]+)["'`]/g)]
+      .map((match) => match[1])
+      .filter(
+        (route) => route.startsWith("sales/") || route.startsWith("/sales/"),
+      )
+      .map((route) => route.replace(/^\/+/, "")),
+  ),
+].sort();
+const expectedSalesRoutes = [...allowedSalesRoutes].sort();
+if (
+  JSON.stringify(compiledSalesRoutes) !== JSON.stringify(expectedSalesRoutes)
+) {
+  throw new Error(
+    `Production sales routes differ from the allow-list. Found: ${compiledSalesRoutes.join(", ") || "(none)"}`,
+  );
+}
 if (
   !combined.includes(
     "This route is not available in the production application.",
@@ -45,5 +68,6 @@ if (
 }
 
 process.stdout.write(
-  "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/roles. Unfinished routes are absent; normal 404 state is present.\n",
+  "Production sales route allow-list exact: sales/documents, sales/documents/new, sales/documents/:id/edit, sales/documents/:id. Accounting and other unfinished routes are absent.\n" +
+    "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/roles. Normal 404 state is present.\n",
 );

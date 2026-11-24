@@ -1166,14 +1166,26 @@ it("renders an empty list and retries a failed list request", async () => {
 
 function renderDetail(
   permissions: Parameters<typeof SalesDetailPage>[0]["permissions"],
+  companyId = "C-1",
 ) {
-  return render(
+  return render(detailTree(permissions, companyId));
+}
+
+function detailTree(
+  permissions: Parameters<typeof SalesDetailPage>[0]["permissions"],
+  companyId: string,
+) {
+  return (
     <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
       <Routes>
         <Route
           path="/sales/documents/:id"
           element={
-            <SalesDetailPage permissions={permissions} companyId="C-1" />
+            <SalesDetailPage
+              key={companyId}
+              permissions={permissions}
+              companyId={companyId}
+            />
           }
         />
         <Route
@@ -1181,7 +1193,7 @@ function renderDetail(
           element={<p>Editing converted draft</p>}
         />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
 
@@ -1683,4 +1695,105 @@ it("renders relationship links only when the API supplies related documents", as
     "/sales/documents/source-1",
   );
   expect(screen.getByRole("link", { name: "SI-DERIVED" })).toBeVisible();
+});
+
+it("clears the sales list rows when the company-scoped page is replaced", async () => {
+  const listTree = (companyId: string) => (
+    <MemoryRouter initialEntries={["/sales/documents"]}>
+      <Routes>
+        <Route
+          path="/sales/documents"
+          element={
+            <SalesListPage
+              key={companyId}
+              permissions={["sales.view"]}
+              companyId={companyId}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+  mocks.list
+    .mockResolvedValueOnce({
+      data: [issuedDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    })
+    .mockImplementationOnce(() => new Promise(() => undefined));
+  const { rerender } = render(listTree("C-1"));
+  expect(
+    await screen.findByRole("link", {
+      name: issuedDocument.document_number ?? "",
+    }),
+  ).toBeVisible();
+  rerender(listTree("C-2"));
+  expect(await screen.findByText("Loading documents…")).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: issuedDocument.document_number ?? "" }),
+  ).not.toBeInTheDocument();
+});
+
+it("clears unsaved sales builder fields when the company changes", async () => {
+  const builderTree = (companyId: string) => (
+    <MemoryRouter initialEntries={["/sales/documents/new?type=sales_invoice"]}>
+      <Routes>
+        <Route
+          path="/sales/documents/new"
+          element={
+            <SalesBuilderPage
+              key={companyId}
+              permissions={["sales.manage"]}
+              companyId={companyId}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+  const { rerender } = render(builderTree("C-1"));
+  await screen.findByLabelText("Notes");
+  fireEvent.change(screen.getByLabelText("Notes"), {
+    target: { value: "Private draft note" },
+  });
+  rerender(builderTree("C-2"));
+  await waitFor(() => expect(screen.getByLabelText("Notes")).toHaveValue(""));
+});
+
+it("aborts pending share polling and clears share state on company switch", async () => {
+  vi.useFakeTimers();
+  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.email.mockResolvedValue({
+    id: "share-queued",
+    channel: "email",
+    status: "queued",
+  });
+  let pollSignal: AbortSignal | undefined;
+  mocks.shares.mockImplementation(
+    (_company: string, _id: string, _cursor: string, signal: AbortSignal) => {
+      pollSignal = signal;
+      return new Promise(() => undefined);
+    },
+  );
+  const { rerender } = render(detailTree(["output.manage"], "C-1"));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  fireEvent.click(screen.getByText("Share"));
+  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send email" }));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  act(() => vi.advanceTimersByTime(10000));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(pollSignal).toBeDefined();
+  expect(pollSignal?.aborted).toBe(false);
+  rerender(detailTree(["output.manage"], "C-2"));
+  expect(pollSignal?.aborted).toBe(true);
+  act(() => vi.advanceTimersByTime(30000));
+  expect(mocks.shares).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
 });

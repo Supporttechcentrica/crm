@@ -7,6 +7,25 @@ import { AppShell, DashboardPage } from "../features/shell/AppShell";
 import { MockPermissionSource } from "../shared/permissions";
 
 describe("ui foundations", () => {
+  it("shows Sales navigation only when sales.view is available", () => {
+    const renderShell = (permissions?: Array<"sales.view">) => (
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppShell
+          userName="Finance Admin"
+          onLogout={vi.fn()}
+          permissions={permissions}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(renderShell());
+    expect(
+      screen.queryByRole("link", { name: "All documents" }),
+    ).not.toBeInTheDocument();
+
+    rerender(renderShell(["sales.view"]));
+    expect(screen.getByRole("link", { name: "All documents" })).toBeVisible();
+  });
+
   it("renders the app shell with navigation and a company switcher", () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/dashboard"]}>

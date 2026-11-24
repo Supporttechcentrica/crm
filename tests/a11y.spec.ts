@@ -84,6 +84,7 @@ const routes = [
   "/sales/documents",
   "/sales/documents/new",
   "/sales/documents/fake-doc-1",
+  "/sales/documents/fake-doc-1/edit",
   "/accounting",
   "/masters/parties",
   "/masters/parties/new",

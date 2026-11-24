@@ -508,6 +508,7 @@ function AppContent() {
         (snapshot) => {
           setSessionSnapshot(snapshot);
           if (snapshot.state === "ended") {
+            abortInFlightRequests();
             if (
               snapshot.reason === "unauthorized" ||
               snapshot.reason === "idle" ||
@@ -755,6 +756,7 @@ function AppContent() {
   };
 
   const handleLogout = async () => {
+    abortInFlightRequests();
     try {
       await authAdapter.logout();
       setAuthNotice("");
@@ -883,7 +885,7 @@ function AppContent() {
             path="sales/documents"
             element={
               <PermissionGate permissions={effectivePermissions} required="sales.view">
-                <Suspense fallback={<RouteLoading />}><SalesListPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+                <Suspense fallback={<RouteLoading />}><SalesListPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
               </PermissionGate>
             }
           />
@@ -891,7 +893,7 @@ function AppContent() {
             path="sales/documents/new"
             element={
               <PermissionGate permissions={effectivePermissions} required="sales.manage">
-                <Suspense fallback={<RouteLoading />}><SalesBuilderPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+                <Suspense fallback={<RouteLoading />}><SalesBuilderPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
               </PermissionGate>
             }
           />
@@ -899,7 +901,7 @@ function AppContent() {
             path="sales/documents/:id/edit"
             element={
               <PermissionGate permissions={effectivePermissions} required="sales.manage">
-                <Suspense fallback={<RouteLoading />}><SalesBuilderPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+                <Suspense fallback={<RouteLoading />}><SalesBuilderPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
               </PermissionGate>
             }
           />
@@ -907,7 +909,7 @@ function AppContent() {
             path="sales/documents/:id"
             element={
               <PermissionGate permissions={effectivePermissions} required="sales.view">
-                <Suspense fallback={<RouteLoading />}><SalesDetailPage permissions={effectivePermissions} companyId={companyId} /></Suspense>
+                <Suspense fallback={<RouteLoading />}><SalesDetailPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
               </PermissionGate>
             }
           />
