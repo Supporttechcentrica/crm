@@ -48,6 +48,11 @@ export type RequestOptions = RequestInit & {
 
 const inFlightRequests = new Set<AbortController>();
 
+function addDefaultHeaders(headers: Headers): void {
+  headers.set("Accept", "application/json");
+  headers.set("ngrok-skip-browser-warning", "true");
+}
+
 export function abortInFlightRequests(): void {
   for (const controller of inFlightRequests) {
     controller.abort();
@@ -171,7 +176,7 @@ export async function apiRequest<T>(
 
   try {
     const headers = new Headers(rest.headers ?? {});
-    headers.set("Accept", "application/json");
+    addDefaultHeaders(headers);
 
     addAuthHeader(headers, scope);
 
@@ -351,7 +356,7 @@ export async function apiDownload(
 
   try {
     const headers = new Headers(rest.headers ?? {});
-    headers.set("Accept", "*/*");
+    addDefaultHeaders(headers);
     addAuthHeader(headers, scope);
     if (scope === "company" && companyId) {
       headers.set("X-Company-ID", companyId);

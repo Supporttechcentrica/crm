@@ -173,6 +173,12 @@ describe("http client helpers", () => {
     expect(new Headers(options?.headers).get("authorization")).toBe(
       "Bearer test-bearer",
     );
+    expect(new Headers(options?.headers).get("accept")).toBe(
+      "application/json",
+    );
+    expect(
+      new Headers(options?.headers).get("ngrok-skip-browser-warning"),
+    ).toBe("true");
   });
 
   it("uploads multipart data with the file field and browser-managed content type", async () => {
@@ -444,7 +450,10 @@ describe("http client helpers", () => {
     respond(200, "file", { "content-type": "text/plain" });
     await apiDownload("/api/file", { scope: "public" });
     const [, options] = vi.mocked(fetch).mock.calls[0] ?? [];
-    expect(new Headers(options?.headers).get("authorization")).toBeNull();
+    const headers = new Headers(options?.headers);
+    expect(headers.get("authorization")).toBeNull();
+    expect(headers.get("accept")).toBe("application/json");
+    expect(headers.get("ngrok-skip-browser-warning")).toBe("true");
   });
 
   it("aborts downloads and sends company context", async () => {
@@ -473,10 +482,11 @@ describe("http client helpers", () => {
       companyId: "C-101",
     });
     const [, options] = vi.mocked(fetch).mock.calls[0] ?? [];
-    expect(new Headers(options?.headers).get("x-company-id")).toBe("C-101");
-    expect(new Headers(options?.headers).get("authorization")).toBe(
-      "Bearer test-bearer",
-    );
+    const headers = new Headers(options?.headers);
+    expect(headers.get("x-company-id")).toBe("C-101");
+    expect(headers.get("authorization")).toBe("Bearer test-bearer");
+    expect(headers.get("accept")).toBe("application/json");
+    expect(headers.get("ngrok-skip-browser-warning")).toBe("true");
   });
 
   it("does not send authenticated requests without a stored token", async () => {
