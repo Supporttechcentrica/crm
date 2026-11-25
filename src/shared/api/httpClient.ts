@@ -1,3 +1,5 @@
+import { env } from "../../config/env";
+
 export type ApiScope = "public" | "user" | "company";
 
 export type ApiErrorKind =
@@ -51,6 +53,17 @@ const inFlightRequests = new Set<AbortController>();
 function addDefaultHeaders(headers: Headers): void {
   headers.set("Accept", "application/json");
   headers.set("ngrok-skip-browser-warning", "true");
+}
+
+export function resolveApiUrl(
+  input: string,
+  baseUrl = env.VITE_API_BASE_URL,
+): string {
+  try {
+    return new URL(input, baseUrl).toString();
+  } catch {
+    return input;
+  }
 }
 
 export function abortInFlightRequests(): void {
@@ -184,7 +197,7 @@ export async function apiRequest<T>(
       headers.set("X-Company-ID", companyId);
     }
 
-    const response = await fetch(input, {
+    const response = await fetch(resolveApiUrl(input), {
       ...rest,
       headers,
       signal: controller.signal,
@@ -362,7 +375,7 @@ export async function apiDownload(
       headers.set("X-Company-ID", companyId);
     }
 
-    const response = await fetch(input, {
+    const response = await fetch(resolveApiUrl(input), {
       ...rest,
       headers,
       signal: controller.signal,

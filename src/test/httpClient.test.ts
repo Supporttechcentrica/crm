@@ -6,6 +6,7 @@ import {
   apiUpload,
   newIdempotencyKey,
   parseRetryAfter,
+  resolveApiUrl,
   scrub,
 } from "../shared/api/httpClient";
 
@@ -21,6 +22,17 @@ function respond(
 }
 
 describe("http client helpers", () => {
+  it("resolves the sales document endpoint against an absolute API base", () => {
+    expect(
+      resolveApiUrl(
+        "/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
+        "https://recreate-veal-bullish.ngrok-free.dev/api/v1",
+      ),
+    ).toBe(
+      "https://recreate-veal-bullish.ngrok-free.dev/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
+    );
+  });
+
   beforeEach(() => {
     sessionStorage.setItem("finance-crm:token", "test-bearer");
   });

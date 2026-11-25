@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { validateEnv } from "../config/env";
 
 describe("environment validation", () => {
-  it("uses the local API default and validates feature flags in development", () => {
+  it("uses the configured API default and validates feature flags in development", () => {
     expect(validateEnv({}, false)).toEqual({
-      VITE_API_BASE_URL: "/api/v1",
+      VITE_API_BASE_URL: "https://recreate-veal-bullish.ngrok-free.dev/api/v1",
       VITE_ENABLE_PROTOTYPES: true,
     });
     expect(
@@ -22,7 +22,9 @@ describe("environment validation", () => {
   });
 
   it("accepts same-origin paths and absolute HTTPS URLs in production", () => {
-    expect(validateEnv({}, true).VITE_API_BASE_URL).toBe("/api/v1");
+    expect(validateEnv({}, true).VITE_API_BASE_URL).toBe(
+      "https://recreate-veal-bullish.ngrok-free.dev/api/v1",
+    );
     expect(
       validateEnv({ VITE_API_BASE_URL: "/api/v1" }, true).VITE_API_BASE_URL,
     ).toBe("/api/v1");

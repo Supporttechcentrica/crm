@@ -8,28 +8,21 @@ sample data; they are not connected to production ledger data.
 
 ```powershell
 npm install
-$env:VITE_API_BASE_URL = "/api/v1"
 npm run dev
 ```
+
+By default, the app calls the current development API at
+`https://recreate-veal-bullish.ngrok-free.dev/api/v1`. Override
+`VITE_API_BASE_URL` in `.env.local` when using a different backend. The API
+must allow browser requests from the frontend origin.
 
 The recommended production topology is same-origin: serve the frontend and
 proxy `/api/v1/` to the backend. Production builds also accept an absolute
 HTTPS API URL when a same-origin proxy is not available. See
 [the Nginx deployment example](./deploy/nginx-headers.conf.example).
 
-For a separate development API host, put its address in the ignored
-`.env.local`. The Vite development server proxies browser requests under
-`/api` to `API_PROXY_TARGET`; this proxy is not included in production builds.
-For example, the owner-approved development backend can be configured as:
-
-```text
-VITE_API_BASE_URL=/api/v1
-API_PROXY_TARGET=http://100.75.195.102:8000
-```
-
-Use an approved development/test backend only, then restart Vite after
-changing `.env.local`. Production builds continue to accept only a relative
-API path or an absolute HTTPS URL.
+Restart Vite after changing `.env.local`. Production builds accept only a
+relative API path or an absolute HTTPS URL.
 
 ## Verification
 
@@ -38,7 +31,6 @@ production build, bundle-size check, dependency audit, Playwright E2E, and axe
 accessibility scans.
 
 ```powershell
-$env:VITE_API_BASE_URL = "/api/v1"
 npm run verify
 ```
 
@@ -65,10 +57,10 @@ otherwise it appends `/api/v1` to `API_PROXY_TARGET` when
 When run from Node, it reads `.env.local` as well as the current terminal
 environment. A non-local resolved API URL must match the configured
 `API_PROXY_TARGET`; localhost is allowed for local proxy testing.
-`.env.example` contains placeholders only.
+`.env.example` contains development defaults and smoke-test placeholders.
 
-Use only a non-production test account. The defaults and sample values in this
-guide are not deployable credentials or service endpoints.
+Use only a non-production test account. The configured API URL is a
+development endpoint, not a production service endpoint.
 
 ## OpenAPI contract check
 

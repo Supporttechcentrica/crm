@@ -19,7 +19,9 @@ const envSchema = z.object({
 
 export function validateEnv(raw: RawEnvironment, isProduction: boolean) {
   const parsed = envSchema.parse(raw);
-  const configuredApiBaseUrl = parsed.VITE_API_BASE_URL ?? "/api/v1";
+  const configuredApiBaseUrl =
+    parsed.VITE_API_BASE_URL ??
+    "https://recreate-veal-bullish.ngrok-free.dev/api/v1";
   const apiBaseUrl =
     configuredApiBaseUrl.length > 1
       ? configuredApiBaseUrl.replace(/\/+$/, "")
