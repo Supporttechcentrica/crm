@@ -18,13 +18,18 @@ const requiredRoutes = [
   "/masters/reference-data",
   "/masters/data-exchange",
   "/admin/team",
+  "/admin/financial-years",
   "/admin/roles",
 ];
-const allowedSalesRoutes = [
-  "sales/documents",
-  "sales/documents/new",
-  "sales/documents/:id/edit",
-  "sales/documents/:id",
+const allowedInvoiceRoutes = [
+  "invoices",
+  "invoices/new",
+  "invoices/:id/edit",
+  "invoices/:id",
+];
+const allowedLegacyInvoiceRedirects = [
+  "prototypes/invoices/*",
+  "sales/documents/*",
 ];
 
 const files = await collectFiles("dist");
@@ -41,22 +46,34 @@ const missing = requiredRoutes.filter(
 if (missing.length > 0) {
   throw new Error(`Production route strings missing: ${missing.join(", ")}`);
 }
-const compiledSalesRoutes = [
+const routePaths = [
   ...new Set(
     [...combined.matchAll(/\bpath\s*:\s*["'`]([^"'`]+)["'`]/g)]
       .map((match) => match[1])
-      .filter(
-        (route) => route.startsWith("sales/") || route.startsWith("/sales/"),
-      )
       .map((route) => route.replace(/^\/+/, "")),
   ),
 ].sort();
-const expectedSalesRoutes = [...allowedSalesRoutes].sort();
+const compiledInvoiceRoutes = routePaths.filter(
+  (route) => route === "invoices" || route.startsWith("invoices/"),
+);
+const expectedInvoiceRoutes = [...allowedInvoiceRoutes].sort();
 if (
-  JSON.stringify(compiledSalesRoutes) !== JSON.stringify(expectedSalesRoutes)
+  JSON.stringify(compiledInvoiceRoutes) !==
+  JSON.stringify(expectedInvoiceRoutes)
 ) {
   throw new Error(
-    `Production sales routes differ from the allow-list. Found: ${compiledSalesRoutes.join(", ") || "(none)"}`,
+    `Production invoice routes differ from the allow-list. Found: ${compiledInvoiceRoutes.join(", ") || "(none)"}`,
+  );
+}
+const compiledLegacyInvoiceRedirects = routePaths.filter(
+  (route) => route === "sales/documents/*" || route === "prototypes/invoices/*",
+);
+if (
+  JSON.stringify(compiledLegacyInvoiceRedirects) !==
+  JSON.stringify([...allowedLegacyInvoiceRedirects].sort())
+) {
+  throw new Error(
+    `Production legacy invoice redirects differ from the allow-list. Found: ${compiledLegacyInvoiceRedirects.join(", ") || "(none)"}`,
   );
 }
 if (
@@ -68,6 +85,6 @@ if (
 }
 
 process.stdout.write(
-  "Production sales route allow-list exact: sales/documents, sales/documents/new, sales/documents/:id/edit, sales/documents/:id. Accounting and other unfinished routes are absent.\n" +
-    "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/roles. Normal 404 state is present.\n",
+  "Production invoice route allow-list exact: invoices, invoices/new, invoices/:id/edit, invoices/:id. Legacy invoice routes redirect to the live workspace.\n" +
+    "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/roles. Normal 404 state is present.\n",
 );

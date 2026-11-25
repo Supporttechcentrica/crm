@@ -1,0 +1,510 @@
+import QRCode from "qrcode";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  buildFrontendDocumentPdfHtml,
+  buildJournalVoucherPdfHtml,
+  printFrontendDocument,
+} from "../features/sales/frontendPdf";
+
+const invoice = {
+  document: {
+    document_type: "tax_invoice",
+    copy_label: "ORIGINAL FOR RECIPIENT",
+    document_number: "INV-1TC/2026-27/065",
+    document_date: "2026-06-05",
+    due_date: "2026-06-15",
+  },
+  seller: {
+    company_name: "TECHCENTRICA INDIA PRIVATE LIMITED",
+    gstin: "22AAACT0001A1Z5",
+    address_line1: "A-197, Sector-63",
+    city: "Gautam Buddha Nagar",
+    state_code: "09",
+  },
+  customer: {
+    customer_name: "Gitanjali Enterprises",
+    billing_address: {
+      address_line1: "12 Business Street",
+      city: "Raipur",
+      state_code: "22",
+      state_name: "CHHATTISGARH",
+      pincode: "492001",
+    },
+    shipping_address: {
+      address_line1: "Warehouse Street",
+      city: "Raipur",
+      state_code: "22",
+      state_name: "CHHATTISGARH",
+      pincode: "492001",
+    },
+    place_of_supply: {
+      state_code: "22",
+      state_name: "CHHATTISGARH",
+      display: "22-CHHATTISGARH",
+    },
+  },
+  items: [
+    {
+      serial_number: 1,
+      item_name: "Monthly Retainer",
+      sac_code: "998313",
+      description: "June 2026",
+      rate: "16500.00",
+      quantity: "1.000",
+      taxable_value: "13983.05",
+      tax_amount: "2516.95",
+      tax_rate: "18.00",
+      amount: "16500.00",
+      sku: "DO-NOT-PRINT",
+      discount: "0.00",
+    },
+  ],
+  totals: {
+    taxable_amount: "13983.05",
+    tax_type: "IGST",
+    tax_rate: "18.00",
+    tax_amount: "2516.95",
+    total: "16500.00",
+    total_in_words: "DO-NOT-USE-SERVER-SUPPLIED-AMOUNT-WORDS",
+  },
+  payment_status: {
+    status: "PAID",
+    amount_paid: "16500.00",
+    payment_mode: "UPI",
+    paid_on: "2026-06-05",
+    balance_due: "0.00",
+  },
+  payment_details: {
+    upi_id: "techcentrica@upi",
+    upi_qr_amount: "16500.00",
+    upi_qr_invoice_number: "INV-1TC/2026-27/065",
+    bank_name: "Example Bank",
+  },
+  signature: {
+    authorized_signatory: "Authorized Signatory",
+  },
+  footer: {
+    page_text: "Page X / Y • This is a digitally signed document.",
+  },
+};
+
+describe("frontend GST document PDFs", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders GST invoice data and a local payment QR without excluded line fields", async () => {
+    const qrToString = vi.spyOn(QRCode, "toString");
+    const html = await buildFrontendDocumentPdfHtml(
+      invoice,
+      {
+        data: {
+          seller_settings: {
+            name: "TECHCENTRICA INDIA PRIVATE LIMITED",
+            trade_name: "Techcentrica Retail",
+            website: "www.example.com",
+            default_terms: "Full terms from seller settings.",
+            logo_path: "logos/company.webp",
+            signature_stamp_path: "signatures/stamp.webp",
+          },
+        },
+      },
+      "C-1",
+    );
+
+    expect(html).toContain("TAX INVOICE");
+    expect(html).toContain("ORIGINAL FOR RECIPIENT");
+    expect(html).toContain("22-CHHATTISGARH");
+    expect(html).toContain("IGST 18.0%");
+    expect(html).toContain("INR Sixteen Thousand, Five Hundred Rupees Only.");
+    expect(html).not.toContain("DO-NOT-USE-SERVER-SUPPLIED-AMOUNT-WORDS");
+    expect(html).toContain("<svg");
+    expect(qrToString).toHaveBeenCalledWith(
+      expect.stringContaining("pa=techcentrica@upi"),
+      expect.objectContaining({ type: "svg" }),
+    );
+    expect(qrToString.mock.calls[0]?.[0]).toContain(
+      "tn=INV-1TC%2F2026-27%2F065",
+    );
+    expect(qrToString.mock.calls[0]?.[0]).toContain(
+      "pn=TECHCENTRICA%20INDIA%20PRIVATE%20LIMITED",
+    );
+    expect(html).toContain('src="/storage/logos/company.webp"');
+    expect(html).toContain('src="/storage/signatures/stamp.webp"');
+    expect(html).toContain("Full terms from seller settings.");
+    expect(html).toContain('class="inv-watermark"');
+    expect(html).toMatch(
+      /class="inv-watermark"[^>]*>Techcentrica Retail<\/div>/,
+    );
+    expect(html).toContain("font: 600 13px/18px var(--inv-font)");
+    expect(html).toContain("margin-top: 6.7px");
+    expect(html).toContain("left: 95px");
+    expect(html).toContain("border-top: 1.33px solid var(--red)");
+    expect(html).toContain('Page <span class="page-count"></span>');
+    expect(html).toContain('content: counter(page) " / " counter(pages)');
+    expect(html).toContain(
+      '<div class="disclaimer">This is a computer generated document and requires no signature.</div>',
+    );
+    expect(html).toMatch(
+      /<a href="https:\/\/www\.example\.com">[^<]+<\/a><\/div>\s*<div class="disclaimer">/,
+    );
+    expect(html).not.toContain("DO-NOT-PRINT");
+    expect(html).not.toContain("Discount");
+    expect(html).not.toContain("GSTIN: ");
+  });
+
+  it("uses the configured UPI QR image path when available", async () => {
+    const qrToString = vi.spyOn(QRCode, "toString");
+    const html = await buildFrontendDocumentPdfHtml(
+      invoice,
+      {
+        data: {
+          seller_settings: {
+            upi_qr_code_path: "/storage/company/upi-qr.png",
+          },
+        },
+      },
+      "C-1",
+    );
+
+    expect(html).toContain(
+      '<img src="/storage/company/upi-qr.png" alt="UPI payment QR code">',
+    );
+    expect(qrToString).not.toHaveBeenCalled();
+  });
+
+  it("hides payment data for quotations and marks proformas as non-tax invoices", async () => {
+    const quote = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        document: {
+          ...invoice.document,
+          document_type: "quote",
+          valid_until: "2026-06-30",
+        },
+      },
+      {},
+      "C-1",
+    );
+    expect(quote).toContain("QUOTATION");
+    expect(quote).toContain("Valid Until");
+    expect(quote).not.toContain("Payment status");
+    expect(quote).not.toContain("upi://pay?");
+
+    const proforma = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        document: {
+          ...invoice.document,
+          document_type: "proforma",
+        },
+      },
+      {},
+      "C-1",
+    );
+    expect(proforma).toContain("PROFORMA INVOICE");
+    expect(proforma).toContain("This is not a tax invoice");
+    expect(proforma).not.toContain("Payment status");
+    expect(proforma).not.toContain("upi://pay?");
+  });
+
+  it("shows separate intra-state GST amounts and rates", async () => {
+    const html = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        items: [
+          {
+            ...invoice.items[0],
+            cgst_amount: "1258.47",
+            sgst_amount: "1258.48",
+            cgst_rate: "9.00",
+            sgst_rate: "9.00",
+          },
+        ],
+        totals: {
+          ...invoice.totals,
+          tax_type: "CGST_SGST",
+          cgst_amount: "1258.47",
+          sgst_amount: "1258.48",
+          igst_amount: null,
+        },
+      },
+      {},
+      "C-1",
+    );
+
+    expect(html).toContain("CGST 9.0%");
+    expect(html).toContain("SGST 9.0%");
+    expect(html).toContain("₹1,258.47");
+    expect(html).toContain("₹1,258.48");
+  });
+
+  it("groups mixed tax rates and prints only fully paid invoices as paid", async () => {
+    const mixedRates = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        items: [
+          {
+            ...invoice.items[0],
+            cgst_rate: "2.50",
+            sgst_rate: "2.50",
+            cgst_amount: "100.00",
+            sgst_amount: "100.00",
+            tax_rate: "5.00",
+          },
+          {
+            ...invoice.items[0],
+            serial_number: 2,
+            item_name: "Consulting",
+            cgst_rate: "9.00",
+            sgst_rate: "9.00",
+            cgst_amount: "200.00",
+            sgst_amount: "200.00",
+            tax_rate: "18.00",
+          },
+        ],
+      },
+      {},
+      "C-1",
+    );
+    expect(mixedRates).toContain("CGST 2.5%");
+    expect(mixedRates).toContain("SGST 2.5%");
+    expect(mixedRates).toContain("CGST 9.0%");
+    expect(mixedRates).toContain("SGST 9.0%");
+
+    const partiallyPaid = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        payment_status: {
+          ...invoice.payment_status,
+          amount_paid: "5000.00",
+          balance_due: "11500.00",
+        },
+      },
+      {},
+      "C-1",
+    );
+    expect(partiallyPaid).not.toContain("Amount Paid");
+    expect(partiallyPaid).not.toContain("Paid via UPI");
+    expect(partiallyPaid).not.toContain("Balance Due");
+  });
+
+  it("omits unpaid status, computes missing balance, and prints non-zero round off", async () => {
+    const unpaid = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        payment_status: {
+          ...invoice.payment_status,
+          amount_paid: "0.00",
+          balance_due: "16500.00",
+        },
+        totals: { ...invoice.totals, round_off: "0.00" },
+      },
+      {},
+      "C-1",
+    );
+    expect(unpaid).not.toContain("Amount Paid");
+    expect(unpaid).not.toContain("Paid via UPI");
+    expect(unpaid).not.toContain("Balance Due");
+    expect(unpaid).not.toContain("Round Off");
+
+    const paidWithoutBalance = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        payment_status: {
+          ...invoice.payment_status,
+          balance_due: undefined,
+        },
+        totals: { ...invoice.totals, round_off: "0.05" },
+      },
+      {},
+      "C-1",
+    );
+    expect(paidWithoutBalance).toContain("Amount Paid");
+    expect(paidWithoutBalance).toContain("Round Off");
+    expect(paidWithoutBalance).toContain("₹0.05");
+  });
+
+  it("keeps long item descriptions readable across 30-plus lines", async () => {
+    const manyItems = Array.from({ length: 31 }, (_, index) => ({
+      ...invoice.items[0],
+      serial_number: index + 1,
+      item_name:
+        index === 0
+          ? "Long consulting service name that wraps over multiple lines"
+          : `Service ${index + 1}`,
+      quantity: index === 0 ? "1.500" : "1.000",
+    }));
+    const html = await buildFrontendDocumentPdfHtml(
+      { ...invoice, items: manyItems },
+      {},
+      "C-1",
+    );
+
+    expect(html.match(/<td class="num idx">/g)).toHaveLength(31);
+    expect(html).toContain(
+      "Long consulting service name that wraps over multiple lines",
+    );
+    expect(html).toContain('<td class="num">1.5</td>');
+    expect(html).toContain(".inv-table thead { display: table-header-group; }");
+    expect(html).toContain(".inv-table tbody tr { break-inside: avoid; }");
+  });
+
+  it("rejects tax invoices missing required seller or customer data", async () => {
+    await expect(
+      buildFrontendDocumentPdfHtml(
+        {
+          ...invoice,
+          seller: { company_name: "Example" },
+          customer: { customer_name: "Customer" },
+        },
+        {},
+        "C-1",
+      ),
+    ).rejects.toThrow(
+      "Missing required fields: seller.address, seller.gstin, customer.billing_address, document.place_of_supply",
+    );
+  });
+
+  it("preserves configured seller values when the invoice snapshot has nulls", async () => {
+    const html = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        seller: {
+          ...invoice.seller,
+          company_name: null,
+          gstin: null,
+          address: null,
+          address_line1: null,
+        },
+      },
+      {
+        data: {
+          seller_settings: {
+            name: "Configured Company",
+            gstin: "27CONFIGURED1Z5",
+            address: "Configured Street",
+            state_code: "27",
+          },
+        },
+      },
+      "C-1",
+    );
+
+    expect(html).toContain("Configured Company");
+    expect(html).toContain("27CONFIGURED1Z5");
+    expect(html).toContain("Configured Street");
+    expect(html).not.toContain("Seller address not provided");
+  });
+
+  it("waits for print images and surfaces image load failures", async () => {
+    let naturalWidth = 0;
+    const handlers: Partial<Record<"load" | "error", EventListener>> = {};
+    const image = {
+      complete: false,
+      get naturalWidth() {
+        return naturalWidth;
+      },
+      currentSrc: "/storage/company.webp",
+      src: "/storage/company.webp",
+      addEventListener: vi.fn(
+        (type: "load" | "error", handler: EventListener) => {
+          handlers[type] = handler;
+        },
+      ),
+    } as unknown as HTMLImageElement;
+    const print = vi.fn();
+    const preview = {
+      document: {
+        open: vi.fn(),
+        write: vi.fn(),
+        close: vi.fn(),
+        fonts: { ready: Promise.resolve() },
+        images: [image],
+      },
+      focus: vi.fn(),
+      print,
+    } as unknown as Window;
+    vi.spyOn(window, "open").mockReturnValue(preview);
+
+    const pendingPrint = printFrontendDocument(invoice, {}, "C-1");
+    await vi.waitFor(() => {
+      expect(image.addEventListener).toHaveBeenCalledWith(
+        "load",
+        expect.any(Function),
+        { once: true },
+      );
+    });
+    expect(print).not.toHaveBeenCalled();
+    naturalWidth = 100;
+    handlers.load?.(new Event("load"));
+    await pendingPrint;
+    expect(print).toHaveBeenCalledOnce();
+
+    const brokenImage = {
+      complete: true,
+      naturalWidth: 0,
+      currentSrc: "/storage/missing.webp",
+      src: "/storage/missing.webp",
+    } as HTMLImageElement;
+    const brokenPreview = {
+      document: {
+        open: vi.fn(),
+        write: vi.fn(),
+        close: vi.fn(),
+        fonts: { ready: Promise.resolve() },
+        images: [brokenImage],
+      },
+      focus: vi.fn(),
+      print: vi.fn(),
+    } as unknown as Window;
+    vi.spyOn(window, "open").mockReturnValue(brokenPreview);
+    await expect(printFrontendDocument(invoice, {}, "C-1")).rejects.toThrow(
+      "Could not load PDF image: /storage/missing.webp",
+    );
+    expect(brokenPreview.print).not.toHaveBeenCalled();
+  });
+
+  it("renders balanced journal voucher columns and rejects unbalanced entries", () => {
+    const balanced = buildJournalVoucherPdfHtml(
+      {
+        document: {
+          document_type: "journal_voucher",
+          document_number: "JV-1TC/2026-27/001",
+          lines: [
+            {
+              account_name: "Accounts Receivable",
+              debit: "16500.00",
+              credit: "0.00",
+            },
+            { account_name: "Sales", debit: "0.00", credit: "16500.00" },
+          ],
+        },
+      },
+      {},
+      "C-1",
+    );
+    expect(balanced).toContain("JOURNAL VOUCHER");
+    expect(balanced).toContain("<th>Account</th><th>Debit</th><th>Credit</th>");
+    expect(balanced).not.toContain("Narration");
+
+    expect(() =>
+      buildJournalVoucherPdfHtml(
+        {
+          document: {
+            document_type: "journal_voucher",
+            lines: [
+              {
+                account_name: "Accounts Receivable",
+                debit: "10.00",
+                credit: "0.00",
+              },
+            ],
+          },
+        },
+        {},
+        "C-1",
+      ),
+    ).toThrow("unbalanced journal");
+  });
+});

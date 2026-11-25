@@ -3,6 +3,7 @@ import type { Permission } from "../../shared/permissions";
 
 interface PermissionGateProps {
   permissions: Permission[];
+  permissionsAvailable: boolean;
   children: ReactNode;
   required?: Permission;
   anyOf?: Permission[];
@@ -11,12 +12,13 @@ interface PermissionGateProps {
 
 export function PermissionGate({
   permissions,
+  permissionsAvailable,
   required,
   anyOf,
   allOf,
   children,
 }: PermissionGateProps) {
-  if (permissions.length === 0) {
+  if (!permissionsAvailable) {
     return (
       <div className="notice-box" role="alert">
         Permissions are not available from the server yet. Please contact your

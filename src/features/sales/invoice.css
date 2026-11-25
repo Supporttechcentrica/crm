@@ -94,8 +94,17 @@
 }
 
 .invoice-status-filter button span {
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 999px;
   color: inherit;
+  background: var(--color-surface-muted);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
+}
+
+.invoice-status-filter button[aria-pressed="true"] span {
+  background: var(--color-surface);
 }
 
 .invoice-toolbar > label:nth-of-type(2),
@@ -112,12 +121,21 @@
   gap: 5px;
 }
 
+.invoice-list-page .invoice-toolbar > label:first-of-type {
+  grid-column: span 4;
+}
+
+.invoice-list-page .invoice-toolbar > fieldset {
+  grid-column: span 8;
+}
+
 .invoice-density > span {
   margin-right: auto;
 }
 
 .invoice-list-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -129,8 +147,45 @@
   margin: 0;
 }
 
-.invoice-list-meta > span {
+.invoice-list-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.invoice-list-meta-actions > span {
   font-size: 11px;
+}
+
+.invoice-clear-filters {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease,
+    background-color 140ms ease;
+}
+
+.invoice-clear-filters:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent-strong);
+  background: var(--color-accent-tint);
+}
+
+.invoice-clear-filters:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .invoice-table-scroll {
@@ -236,6 +291,12 @@
 
 .invoice-status.draft {
   color: var(--color-muted);
+}
+
+.invoice-status.pending {
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
 }
 
 .invoice-status.issued {

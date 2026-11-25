@@ -48,16 +48,10 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "Sales",
     items: [
       {
-        label: "All documents",
-        to: "/sales/documents",
+        label: "Invoices",
+        to: "/invoices",
         icon: "▤",
         permission: "sales.view",
-      },
-      {
-        label: "Invoices",
-        to: "/prototypes/invoices",
-        icon: "▤",
-        prototype: true,
       },
     ],
   },
@@ -139,6 +133,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         permission: "members.view",
       },
       {
+        label: "Financial years",
+        to: "/admin/financial-years",
+        icon: "▣",
+        anyOf: ["financial_year.view", "financial_year.manage"],
+      },
+      {
         label: "Roles",
         to: "/admin/roles",
         icon: "⌘",
@@ -158,15 +158,16 @@ const pageDetails: Record<
       "A sample overview of finance activity and items needing attention.",
     group: "Overview",
   },
-  "/sales/documents": {
-    title: "Sales documents",
+  "/invoices": {
+    title: "Invoices",
     description:
-      "Review quotes, orders, challans, invoices, returns, and credit notes.",
+      "Create tax invoices, quotations, and proforma invoices; manage converted sales documents.",
     group: "Sales",
   },
-  "/sales/documents/new": {
-    title: "New sales document",
-    description: "Create a sales document draft.",
+  "/invoices/new": {
+    title: "New invoice",
+    description:
+      "Create a tax invoice, quotation, or proforma invoice. Other sales documents use conversion flows.",
     group: "Sales",
   },
   "/masters/parties": {
@@ -199,6 +200,11 @@ const pageDetails: Record<
     description: "Manage access to this company.",
     group: "Admin",
   },
+  "/admin/financial-years": {
+    title: "Financial years",
+    description: "Create and review the company's financial years.",
+    group: "Admin",
+  },
   "/admin/roles": {
     title: "Roles",
     description: "Review role permissions for this company.",
@@ -208,24 +214,6 @@ const pageDetails: Record<
     title: "New item",
     description: "Create a product or service using configured reference data.",
     group: "Masters",
-  },
-  "/prototypes/invoices": {
-    title: "Invoices",
-    description:
-      "Search, review, and filter sample invoices before creating a new draft.",
-    group: "Sales",
-  },
-  "/invoices": {
-    title: "Invoices",
-    description:
-      "Search, review, and filter sample invoices before creating a new draft.",
-    group: "Sales",
-  },
-  "/prototypes/invoices/new": {
-    title: "New invoice",
-    description:
-      "Build a sample invoice and review its illustrative tax calculation.",
-    group: "Sales",
   },
   "/prototypes/receipts": {
     title: "Receipts",
@@ -313,12 +301,12 @@ export function AppShell({
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
   const page =
     pageDetails[location.pathname] ??
-    (location.pathname.startsWith("/sales/documents/")
+    (location.pathname.startsWith("/invoices/")
       ? {
           title: location.pathname.endsWith("/edit")
-            ? "Edit sales document"
-            : "Sales document",
-          description: "Review or update a sales document.",
+            ? "Edit invoice"
+            : "Invoice",
+          description: "Review or update a customer invoice or sales document.",
           group: "Sales",
         }
       : location.pathname.startsWith("/masters/items/")
@@ -335,11 +323,8 @@ export function AppShell({
           });
   const prototypePage =
     location.pathname === "/dashboard" ||
-    location.pathname === "/invoices" ||
     location.pathname.startsWith("/prototypes/");
-  const invoiceListPage =
-    location.pathname === "/prototypes/invoices" ||
-    location.pathname === "/invoices";
+  const invoiceListPage = location.pathname === "/invoices";
   const receiptPage = location.pathname === "/prototypes/receipts";
   const statePreviewPage =
     location.pathname === "/prototypes/executive" ||
@@ -547,35 +532,27 @@ export function AppShell({
                     onChange={setDashboardState}
                   />
                 ))
-              : invoiceListPage
+              : receiptPage
                 ? (prototypeStateControl ?? (
                     <DashboardStateControl
                       state={dashboardState}
                       onChange={setDashboardState}
-                      label="Preview invoices list state"
+                      label="Preview receipts state"
                     />
                   ))
-                : receiptPage
+                : statePreviewPage
                   ? (prototypeStateControl ?? (
                       <DashboardStateControl
                         state={dashboardState}
                         onChange={setDashboardState}
-                        label="Preview receipts state"
+                        label={
+                          location.pathname === "/prototypes/executive"
+                            ? "Preview executive state"
+                            : "Preview system-state screen"
+                        }
                       />
                     ))
-                  : statePreviewPage
-                    ? (prototypeStateControl ?? (
-                        <DashboardStateControl
-                          state={dashboardState}
-                          onChange={setDashboardState}
-                          label={
-                            location.pathname === "/prototypes/executive"
-                              ? "Preview executive state"
-                              : "Preview system-state screen"
-                          }
-                        />
-                      ))
-                    : null}
+                  : null}
           </div>
         ) : null}
 
@@ -586,20 +563,14 @@ export function AppShell({
           </div>
           {location.pathname === "/dashboard" ? (
             <div className="page-header-actions">
-              <NavLink className="secondary-button" to="/prototypes/invoices">
-                View invoice prototype
+              <NavLink className="secondary-button" to="/invoices">
+                View invoices
               </NavLink>
             </div>
           ) : invoiceListPage ? (
             <div className="page-header-actions">
-              <NavLink className="primary-button" to="/prototypes/invoices/new">
+              <NavLink className="primary-button" to="/invoices/new">
                 New invoice
-              </NavLink>
-            </div>
-          ) : location.pathname === "/prototypes/invoices/new" ? (
-            <div className="page-header-actions">
-              <NavLink className="secondary-button" to="/prototypes/invoices">
-                Back to invoices
               </NavLink>
             </div>
           ) : null}

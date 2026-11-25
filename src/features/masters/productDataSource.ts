@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ApiError, apiRequest } from "../../shared/api/httpClient";
 import {
   productInputSchema,
+  productListSchema,
   productPaginatorSchema,
   productDetailSchema,
   productSchema,
@@ -11,6 +12,7 @@ import {
 } from "../../shared/api/masterSchemas.mjs";
 
 export type Product = z.infer<typeof productSchema>;
+export type ProductListItem = z.infer<typeof productListSchema>;
 export type ProductVariant = z.infer<typeof productVariantSchema>;
 export type ProductInput = z.input<typeof productInputSchema>;
 export type ProductVariantInput = z.input<typeof productVariantInputSchema>;
@@ -75,6 +77,36 @@ function parseWrapped<T>(schema: ZodType<T>, value: unknown): T {
   throw contractError();
 }
 
+const productResourcePaginatorSchema = z
+  .object({
+    data: z.array(productListSchema),
+    meta: z
+      .object({
+        current_page: z.number().int().min(1),
+        last_page: z.number().int().min(1),
+        per_page: z.number().int().min(1).max(100),
+        total: z.number().int().min(0),
+      })
+      .passthrough(),
+  })
+  .passthrough()
+  .transform(({ data, meta }) => ({ data, ...meta }));
+
+function parseProductPaginator(value: unknown): ProductListResult {
+  const candidates = [value];
+  if (value && typeof value === "object" && "data" in value) {
+    candidates.push(value.data);
+  }
+  for (const candidate of candidates) {
+    const paginator = productPaginatorSchema.safeParse(candidate);
+    if (paginator.success) return paginator.data;
+    const resourcePaginator =
+      productResourcePaginatorSchema.safeParse(candidate);
+    if (resourcePaginator.success) return resourcePaginator.data;
+  }
+  throw contractError();
+}
+
 function parseVariants(value: unknown): ProductVariant[] {
   const direct = z.array(productVariantSchema).safeParse(value);
   if (direct.success) return direct.data;
@@ -109,7 +141,7 @@ export class RealProductDataSource implements ProductDataSource {
       companyId,
       signal,
     });
-    return parseWrapped(productPaginatorSchema, response);
+    return parseProductPaginator(response);
   }
 
   async get(

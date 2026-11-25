@@ -14,6 +14,10 @@ export default defineConfig(({ mode }) => {
               target: API_PROXY_TARGET,
               changeOrigin: true,
             },
+            "/storage": {
+              target: API_PROXY_TARGET,
+              changeOrigin: true,
+            },
           }
         : undefined,
     },

@@ -15,7 +15,11 @@ describe("permission access", () => {
 
   it("allows a required permission", () => {
     render(
-      <PermissionGate permissions={["audit.view"]} required="audit.view">
+      <PermissionGate
+        permissions={["audit.view"]}
+        permissionsAvailable={true}
+        required="audit.view"
+      >
         Protected content
       </PermissionGate>,
     );
@@ -26,6 +30,7 @@ describe("permission access", () => {
     render(
       <PermissionGate
         permissions={["sales.view"]}
+        permissionsAvailable={true}
         anyOf={["sales.view", "purchase.view"]}
       >
         Protected content
@@ -38,6 +43,7 @@ describe("permission access", () => {
     render(
       <PermissionGate
         permissions={["company.view"]}
+        permissionsAvailable={true}
         anyOf={["sales.view", "purchase.view"]}
       >
         Protected content
@@ -52,6 +58,7 @@ describe("permission access", () => {
     const { rerender } = render(
       <PermissionGate
         permissions={["sales.view"]}
+        permissionsAvailable={true}
         allOf={["sales.view", "sales.manage"]}
       >
         Protected content
@@ -61,6 +68,7 @@ describe("permission access", () => {
     rerender(
       <PermissionGate
         permissions={["sales.view", "sales.manage"]}
+        permissionsAvailable={true}
         allOf={["sales.view", "sales.manage"]}
       >
         Protected content
@@ -71,12 +79,31 @@ describe("permission access", () => {
 
   it("fails closed when grants are unavailable", () => {
     render(
-      <PermissionGate permissions={[]} required="audit.view">
+      <PermissionGate
+        permissions={[]}
+        permissionsAvailable={false}
+        required="audit.view"
+      >
         Protected content
       </PermissionGate>,
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Permissions are not available",
+    );
+  });
+
+  it("denies protected content when permissions are ready but empty", () => {
+    render(
+      <PermissionGate
+        permissions={[]}
+        permissionsAvailable={true}
+        required="audit.view"
+      >
+        Protected content
+      </PermissionGate>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You do not have access to this feature.",
     );
   });
 
@@ -134,6 +161,30 @@ describe("permission access", () => {
     await expect(
       source.getEffectivePermissions("C-UNKNOWN", companies),
     ).resolves.toEqual({ status: "unavailable", permissions: [] });
+  });
+
+  it("accepts current inventory, approval, and payment-release grants", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const permissions = [
+      "approval.review",
+      "approval.view",
+      "inventory.manage",
+      "inventory.view",
+      "payment.release",
+    ];
+
+    await expect(
+      new ServerPermissionSource().getEffectivePermissions("C-1001", [
+        {
+          id: "C-1001",
+          legal_name: "Company One",
+          trade_name: null,
+          gstin: null,
+          permissions,
+        },
+      ]),
+    ).resolves.toEqual({ status: "ready", permissions });
+    expect(warning).not.toHaveBeenCalled();
   });
 
   it("keeps known grants and logs unknown permission strings in development", async () => {

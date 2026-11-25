@@ -27,6 +27,7 @@ async function mockAuthentication(page: Page) {
             legal_name: "Sample Company Pvt Ltd",
             trade_name: "Sample Company",
             gstin: "27AAAAA0000A1Z5",
+            permissions: ["sales.view", "sales.manage"],
           },
         ],
       }),
@@ -48,23 +49,12 @@ async function mockAuthentication(page: Page) {
             legal_name: "Sample Company Pvt Ltd",
             trade_name: "Sample Company",
             gstin: "27AAAAA0000A1Z5",
+            permissions: ["sales.view", "sales.manage"],
           },
         ],
       }),
     });
   });
-}
-
-async function fillSampleInvoice(page: Page, customerId: string) {
-  await page
-    .getByRole("combobox", { name: "Customer" })
-    .selectOption(customerId);
-  await page.getByRole("button", { name: "Add line" }).click();
-  await page.getByLabel("Item 1").fill("Sample consulting service");
-  await page.getByLabel("HSN/SAC 1").fill("9983");
-  await page.getByLabel("Quantity 1").fill("1");
-  await page.getByLabel("Rate 1", { exact: true }).fill("12500.00");
-  await page.getByLabel("Discount % 1").fill("5");
 }
 
 test("capture invoice states at the required viewports and themes", async ({
@@ -118,88 +108,15 @@ test("capture invoice states at the required viewports and themes", async ({
       }
       await dashboardState.getByRole("button", { name: "Normal" }).click();
 
-      await page.goto("/prototypes/invoices");
+      await page.goto("/invoices");
       await expect(
         page.locator(".invoice-list-page .invoice-toolbar"),
       ).toBeVisible();
-      const stateControl = page.getByRole("group", {
-        name: "Preview invoices list state",
-      });
-      await page.screenshot({
-        path: join(
-          screenshotDirectory,
-          `invoice-list-normal-${theme}-${resolution}.png`,
-        ),
-        animations: "disabled",
-      });
-      for (const state of ["Loading", "Empty", "Error"] as const) {
-        await stateControl.getByRole("button", { name: state }).click();
-        await page.screenshot({
-          path: join(
-            screenshotDirectory,
-            `invoice-list-${state.toLocaleLowerCase()}-${theme}-${resolution}.png`,
-          ),
-          animations: "disabled",
-        });
-      }
+      await capture("invoice-list-live");
 
-      await page.goto("/prototypes/invoices/new");
+      await page.goto("/invoices/new?type=sales_invoice");
       await expect(page.locator(".invoice-builder-page")).toBeVisible();
-      await page.screenshot({
-        path: join(
-          screenshotDirectory,
-          `invoice-builder-empty-${theme}-${resolution}.png`,
-        ),
-        animations: "disabled",
-      });
-
-      await fillSampleInvoice(page, "sample-customer-01");
-      await page.screenshot({
-        path: join(
-          screenshotDirectory,
-          `invoice-builder-filled-intra-state-${theme}-${resolution}.png`,
-        ),
-        animations: "disabled",
-      });
-
-      await page
-        .getByRole("combobox", { name: "Customer" })
-        .selectOption("sample-customer-02");
-      await page.screenshot({
-        path: join(
-          screenshotDirectory,
-          `invoice-builder-filled-inter-state-${theme}-${resolution}.png`,
-        ),
-        animations: "disabled",
-      });
-
-      await page.goto("/prototypes/invoices/new");
-      await expect(page.locator(".invoice-builder-page")).toBeVisible();
-      await page.getByRole("button", { name: "Issue", exact: true }).click();
-      await expect(page.locator(".invoice-error-summary")).toBeVisible();
-      await page.screenshot({
-        path: join(
-          screenshotDirectory,
-          `invoice-builder-validation-errors-${theme}-${resolution}.png`,
-        ),
-        animations: "disabled",
-      });
-
-      await page.goto("/prototypes/invoices/new");
-      await expect(page.locator(".invoice-builder-page")).toBeVisible();
-      await fillSampleInvoice(page, "sample-customer-01");
-      await page.getByRole("button", { name: "Issue", exact: true }).click();
-      await expect(
-        page.getByRole("dialog", { name: "Issue this invoice?" }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: join(
-          screenshotDirectory,
-          `invoice-builder-issue-confirm-${theme}-${resolution}.png`,
-        ),
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "Confirm issue" }).click();
+      await capture("invoice-builder-live");
 
       await page.goto("/prototypes/executive");
       await expect(

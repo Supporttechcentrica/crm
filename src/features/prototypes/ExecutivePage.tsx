@@ -30,7 +30,7 @@ const metricCards: Array<{
   {
     key: "billedSales",
     label: "Billed sales",
-    destination: "/prototypes/invoices",
+    destination: "/invoices",
   },
   {
     key: "collections",
@@ -40,7 +40,7 @@ const metricCards: Array<{
   {
     key: "receivables",
     label: "Receivables",
-    destination: "/prototypes/invoices",
+    destination: "/invoices",
   },
   {
     key: "payables",
@@ -50,7 +50,7 @@ const metricCards: Array<{
   {
     key: "overdue",
     label: "Overdue",
-    destination: "/prototypes/invoices",
+    destination: "/invoices",
   },
   {
     key: "gstLiability",

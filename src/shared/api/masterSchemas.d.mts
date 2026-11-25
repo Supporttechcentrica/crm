@@ -79,6 +79,10 @@ export type Product = {
   variants?: ProductVariant[];
 };
 
+export type ProductListItem = Omit<Product, "sku"> & {
+  sku?: string;
+};
+
 export type ProductVariantInput = {
   name: string;
   sku?: string | null;
@@ -166,10 +170,11 @@ export const gstValidateResponseSchema: ZodType<{
   verification: "format_only";
 }>;
 export const productSchema: ZodType<Product>;
+export const productListSchema: ZodType<ProductListItem>;
 export const productDetailSchema: ZodType<Product>;
 export const productEnvelopeSchema: ZodType<{ data: Product }>;
 export const productPaginatorSchema: ZodType<{
-  data: Product[];
+  data: ProductListItem[];
   current_page: number;
   last_page: number;
   per_page: number;

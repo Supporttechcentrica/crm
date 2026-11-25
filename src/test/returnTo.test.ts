@@ -42,12 +42,8 @@ describe("returnTo sanitization", () => {
 
   it("uses a safe fallback when returnTo is hostile or missing", () => {
     expect(
-      resolveReturnTo(
-        "//attacker.test",
-        "/prototypes/invoices",
-        "https://crm.test",
-      ),
-    ).toBe("/prototypes/invoices");
+      resolveReturnTo("//attacker.test", "/invoices", "https://crm.test"),
+    ).toBe("/invoices");
     expect(resolveReturnTo(null, "/dashboard", "https://crm.test")).toBe(
       "/dashboard",
     );

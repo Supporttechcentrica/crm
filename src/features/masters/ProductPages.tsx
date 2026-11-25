@@ -15,6 +15,7 @@ import {
   getProductDataSource,
   type Product,
   type ProductInput,
+  type ProductListItem,
   type ProductVariant,
 } from "./productDataSource";
 import {
@@ -202,7 +203,7 @@ export function ProductListPage({ permissions, companyId }: Props) {
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [page, setPage] = useState(1);
-  const [rows, setRows] = useState<Product[]>([]);
+  const [rows, setRows] = useState<ProductListItem[]>([]);
   const [references, setReferences] = useState<References | null>(null);
   const [lastPage, setLastPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -405,7 +406,7 @@ export function ProductListPage({ permissions, companyId }: Props) {
                           {product.name}
                         </Link>
                       </td>
-                      <td className="mono">{product.sku}</td>
+                      <td className="mono">{product.sku ?? "—"}</td>
                       <td>{product.type}</td>
                       <td>
                         {referenceName(

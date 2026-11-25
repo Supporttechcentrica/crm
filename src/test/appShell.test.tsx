@@ -19,11 +19,35 @@ describe("ui foundations", () => {
     );
     const { rerender } = render(renderShell());
     expect(
-      screen.queryByRole("link", { name: "All documents" }),
+      screen.queryByRole("link", { name: "Invoices" }),
     ).not.toBeInTheDocument();
 
     rerender(renderShell(["sales.view"]));
-    expect(screen.getByRole("link", { name: "All documents" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Invoices" })).toHaveAttribute(
+      "href",
+      "/invoices",
+    );
+  });
+
+  it("shows Financial years navigation only with a year permission", () => {
+    const renderShell = (
+      permissions: Array<"financial_year.view" | "financial_year.manage">,
+    ) => (
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppShell
+          userName="Finance Admin"
+          onLogout={vi.fn()}
+          permissions={permissions}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(renderShell([]));
+    expect(
+      screen.queryByRole("link", { name: "Financial years" }),
+    ).not.toBeInTheDocument();
+
+    rerender(renderShell(["financial_year.view"]));
+    expect(screen.getByRole("link", { name: "Financial years" })).toBeVisible();
   });
 
   it("renders the app shell with navigation and a company switcher", () => {
@@ -48,9 +72,9 @@ describe("ui foundations", () => {
   });
 
   it.each([
-    ["/sales/documents/new?type=sales_invoice", "New sales document"],
-    ["/sales/documents/doc-1", "Sales document"],
-    ["/sales/documents/doc-1/edit", "Edit sales document"],
+    ["/invoices/new?type=sales_invoice", "New invoice"],
+    ["/invoices/doc-1", "Invoice"],
+    ["/invoices/doc-1/edit", "Edit invoice"],
   ])("shows sales shell metadata for %s", (path, title) => {
     render(
       <MemoryRouter initialEntries={[path]}>
@@ -125,7 +149,11 @@ describe("ui foundations", () => {
   it("drives dashboard preview states and shell navigation controls", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
-        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+        <AppShell
+          userName="Finance Admin"
+          onLogout={vi.fn()}
+          permissions={["sales.view"]}
+        >
           <DashboardPage />
         </AppShell>
       </MemoryRouter>,
@@ -256,7 +284,11 @@ describe("ui foundations", () => {
 
   it("shows a permission denial when access is missing", () => {
     render(
-      <PermissionGate permissions={["company.view"]} required="audit.view">
+      <PermissionGate
+        permissions={["company.view"]}
+        permissionsAvailable={true}
+        required="audit.view"
+      >
         <div>Allowed content</div>
       </PermissionGate>,
     );

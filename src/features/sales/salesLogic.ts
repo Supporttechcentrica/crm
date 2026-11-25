@@ -60,10 +60,11 @@ export function validateIdempotencyKey(key: string): boolean {
 
 export function documentTypeLabel(type: string): string {
   const labels: Record<string, string> = {
-    sales_quote: "Sales quote",
+    sales_quote: "QUOTATION",
+    sales_proforma: "PROFORMA INVOICE",
     sales_order: "Sales order",
     delivery_challan: "Delivery challan",
-    sales_invoice: "Sales invoice",
+    sales_invoice: "TAX INVOICE",
     sales_return: "Sales return",
     sales_credit_note: "Sales credit note",
   };

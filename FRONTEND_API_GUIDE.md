@@ -1,6 +1,6 @@
 # Frontend API Integration Guide
 
-**Guide version:** 1.2 | **Last updated:** 2026-11-18
+**Guide version:** 1.4 | **Last updated:** 2026-11-24
 
 This guide describes the existing Laravel API so the frontend can build screens against the implemented behavior. It is an API integration guide, not a UI design specification. The server is the source of truth for validation, permissions, and company access. Section 16 records current comparison items and outstanding backend/business decisions; proposed contracts there are not available API behavior.
 
@@ -9,7 +9,7 @@ This guide describes the existing Laravel API so the frontend can build screens 
 Local development base URL:
 
 ```text
-http://127.0.0.1:8000/api/v1
+http://100.75.195.102:8000/api/v1
 ```
 
 Send JSON with `Accept: application/json`. For JSON request bodies, also send `Content-Type: application/json`.
@@ -41,7 +41,7 @@ Frontend API clients should:
 The following framework-independent helper shows the required request wiring. Configure `API_BASE_URL` per environment and call with a company ID only for company-scoped routes.
 
 ```ts
-const API_BASE_URL = "http://127.0.0.1:8000/api/v1";
+const API_BASE_URL = "http://100.75.195.102:8000/api/v1";
 
 type ApiFailure = Error & {
   status: number;
@@ -181,7 +181,7 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
 
 ### Login and restore a session
 
-- `POST /auth/login` with `{ "email": "...", "password": "..." }` issues a bearer token after password verification and any required MFA step. If `auth.mfa_required` is enabled and MFA is not yet enrolled, login returns an enrollment challenge without a token; an MFA-enabled account receives a verification challenge.
+- `POST /auth/login` with `{ "email": "...", "password": "..." }` issues a bearer token after password verification.
 - A successful login has this shape (nullable values and company entries depend on the user):
 
 ```json
@@ -214,7 +214,7 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
 
 - `expires_at` is an ISO 8601 UTC timestamp for the newly issued token. `last_login_at` and `last_login_ip` are the previous successful login's timestamp and IP, or `null` if there was no previous login. The successful login updates these values for future responses.
 - Each `companies[]` entry includes `role` (string or `null`) and `permissions` (array of effective permission-name strings) for that company. Users with no memberships receive an empty array.
-- `GET /auth/me` returns the signed-in user's current last-login values, password-change flag, MFA enrollment flag, and company memberships:
+- `GET /auth/me` returns the signed-in user's current last-login values, password-change flag, and company memberships:
 
 ```json
 {
@@ -224,8 +224,7 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
     "email": "user@example.com",
     "last_login_at": "2026-11-18T12:00:00.000000Z",
     "last_login_ip": "127.0.0.1",
-    "must_change_password": false,
-    "mfa_enabled": false
+    "must_change_password": false
   },
   "companies": [
     {
@@ -240,10 +239,10 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
 }
 ```
 
-- `GET /auth/me` returns `last_login_at` as the most recent successful login at request time (ISO 8601 UTC or `null`), `last_login_ip` as its IP address (string or `null`), `must_change_password` as a boolean, and `mfa_enabled` as a boolean indicating whether the user has enrolled MFA. These are state fields; `mfa_enabled` alone does not say whether MFA is mandatory for all users.
+- `GET /auth/me` returns `last_login_at` as the most recent successful login at request time (ISO 8601 UTC or `null`), `last_login_ip` as its IP address (string or `null`), and `must_change_password` as a boolean.
 
 - `GET /permissions` currently returns the full sorted permission-name catalogue for the `sanctum` guard, not the signed-in user's effective permissions. Its shape is `{ "data": ["accounting.view", "company.manage"] }` (the actual list may vary as permissions are added). Do not use this catalogue alone to decide which controls the current user can use.
-- For a company-specific role, use the company-scoped `/members` list when the caller has `members.view`; `/roles` describes the company's roles and their permissions, not the current user's role. No endpoint currently returns a definitive effective-permission list for each company membership.
+- For a company-specific role, use the `role` and `permissions` values returned by login or `/auth/me`; `/roles` describes the role catalogue and `/members` describes memberships. The server remains authoritative for every request.
 - `POST /auth/logout` revokes the current token; requests made with that token afterward return `401`. Clear the local token after success.
 - Call `/auth/me` after restoring a saved token.
 - `GET /companies` lists the signed-in user's companies (paginated).
@@ -252,18 +251,59 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
 When a user has several companies, provide a company selector. Changing company should update the selected ID and reload all company-scoped data.
 Bearer tokens are scoped to the user's company memberships and permissions at issuance, and server-side role checks still apply on every request. Sign in again after a company membership is added or a role gains permissions to obtain a token with the updated scope. Company removal or permission removal takes effect immediately through the server-side membership and role checks. Use `expires_at` to display the token's absolute expiration; do not infer it from client-side timers.
 
+### Company branding and invoice settings
+
+Company basics are available through `GET/PATCH /company`. GST document configuration also uses:
+
+- `GET /company/seller-settings`
+- `PATCH /company/seller-settings`
+
+The seller-settings payload includes:
+
+```json
+{
+  "name": "TECHCENTRICA INDIA PRIVATE LIMITED",
+  "gstin": "22AAACT0001A1Z5",
+  "pan": "AAACT0001A",
+  "address": "Company address",
+  "state_code": "22",
+  "mobile": "9876543210",
+  "email": "finance@example.com",
+  "website": "https://example.com",
+  "logo_path": "/storage/company/logo.png",
+  "upi_qr_code_path": "/storage/company/upi-qr.png",
+  "signature_path": "/storage/company/signature.png",
+  "stamp_path": "/storage/company/stamp.png",
+  "upi_id": "business@upi",
+  "bank_name": "Example Bank",
+  "account_holder": "TECHCENTRICA INDIA PRIVATE LIMITED",
+  "account_number": "1234567890",
+  "ifsc": "EXAM0000001",
+  "branch": "Raipur",
+  "default_notes": "Thank you for your business.",
+  "default_terms": "Payment is due by the due date.",
+  "watermark_text": "TECHCENTRICA",
+  "powered_by_logo_path": "/storage/company/powered-by.png"
+}
+```
+
+Paths are paths or URLs understood by the frontend asset host; Laravel does not expose a dedicated seller-logo upload endpoint in this API. Use the existing file/upload process for an authenticated asset system, or configure pre-existing paths.
+
+The company update payload also accepts `company_code`, `pan`, and `website`. Set `company_code`, for example `1TC`, to produce the GST numbering format `INV-1TC/2026-27/065`. If no company code is configured, the legacy numbered format remains in use.
+
 ### Route access and permission gates
 
 All routes below are relative to `/api/v1`. “Bearer” means send the bearer token; “Company” means send both the bearer token and `X-Company-ID`.
 
 | Route group                                                                                           | Access                                                    | Permission                                                                  |
 | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `/gst/states`, `/gst/validate-gstin`                                                                  | Public                                                    | None                                                                        |
+| `/gst/states`, `/gst/validate-gstin`, `/gst/fetch-details`                                           | Public                                                    | None                                                                        |
 | `/auth/register`, `/auth/login`                                                                       | Public; limited to 6 requests/minute                      | None                                                                        |
-| `/auth/me`, `/auth/logout`, `/companies`, `POST /companies`, `/permissions`                           | Bearer                                                    | Authenticated user                                                          |
+| `/auth/me`, `/auth/logout`, `/auth/password/change`, `/auth/sessions`, `/companies`, `POST /companies`, `/permissions` | Bearer                                                    | Authenticated user                                                          |
 | `/company` GET/PATCH                                                                                  | Company                                                   | `company.view` / `company.manage`                                           |
+| `/company/seller-settings` GET/PATCH                                                                  | Company                                                   | `company.view` / `company.manage`                                           |
 | `/roles`, `/members` GET                                                                              | Company                                                   | `members.view`                                                              |
-| `/members` POST/PUT/DELETE                                                                            | Company                                                   | `members.manage`                                                            |
+| `/members` POST/PUT/DELETE; `/members/{userId}/password/reset`                                        | Company                                                   | `members.manage`                                                            |
 | `/branches` and `/branches/{id}`                                                                      | Company                                                   | `branch.view` for GET; `branch.manage` for writes                           |
 | `/financial-years` and `/financial-years/{id}`                                                        | Company                                                   | `financial_year.view` for GET; `financial_year.manage` for writes           |
 | `/masters/{units,hsn-sac-codes,tax-rates}`                                                            | Company                                                   | `master.view` for GET; `master.manage` for writes                           |
@@ -287,7 +327,7 @@ All routes below are relative to `/api/v1`. “Bearer” means send the bearer t
 | `/compliance/reports/*`, `/compliance/submissions`                                                    | Company                                                   | `compliance.view`                                                           |
 | `/compliance/e-invoices/*/prepare`, `/compliance/e-way-bills/*/prepare`                               | Company                                                   | `compliance.manage`                                                         |
 | Sales/purchase document `/pdf` and `/shares` routes, sales `/whatsapp-share`                          | Company                                                   | `output.view`                                                               |
-| Sales/purchase document `/email` routes                                                               | Company                                                   | `output.manage`                                                             |
+| Sales/purchase document `/email` and sales `/resend-email` routes                                     | Company                                                   | `output.manage`                                                             |
 | `/data-exchange/export/*`                                                                             | Company                                                   | `data_exchange.view`                                                        |
 | `/data-exchange/import/*`                                                                             | Company                                                   | `data_exchange.manage`                                                      |
 
@@ -319,7 +359,18 @@ Most list endpoints return Laravel's paginator object:
 
 Use `data` for the rows and `current_page`, `last_page`, and `total` for paging controls. The default page size is 25. Send `?per_page=...` for a size from 1 to 100. Fetch additional pages only when needed; do not load an entire table to populate a list.
 
-Some non-list responses are wrapped as `{ "data": ... }`; auth responses have their own shapes described above. A successful delete/archive returns `204 No Content`.
+Response envelopes:
+
+- Collection endpoints generally return Laravel paginators, often as `{ "data": [...] , "links": ..., "meta": ... }`.
+- Individual create and update responses wrap the returned record as `{ "data": { ... } }`, including companies, branches, financial years, parties, products/variants, price lists, warehouses, legal entities, masters, accounts, journals, payments, and trading documents.
+- Registration is an exception: it returns the auth fields plus a single top-level `company` object, not `{ "data": ... }`.
+- Login and `/auth/me` use their auth shapes described below; they do not use `{ "data": ... }`.
+- `/companies` is paginated and returns `{ "data": <paginator> }`, while `/roles`, `/permissions`, `/gst/states`, and `/accounting/document-mappings` use resource-specific `{ "data": ... }` payloads.
+- Reports and action endpoints may return `{ "data": ... }` with an operation-specific object rather than a database record.
+- `204 No Content` is returned by successful deletes and some archive actions; it has no JSON body. Remove the row locally or refresh the list.
+- `304 Not Modified` is returned only for conditional master requests described below; retain the cached payload.
+
+"Restore a session" means restore a previously stored bearer token, then call `GET /auth/me`; it does not mean calling `/auth/login` again or expecting an auth response with a `data` envelope.
 
 ### Errors
 
@@ -381,7 +432,43 @@ These are the supported fields for frontend forms. For update calls, send only c
 | Add member `POST /members`                 | `email`, `role`                                                            | Email must belong to a user who has already registered; role is `admin`, `accountant`, or `viewer`                                                          |
 | Change member role `PUT /members/{userId}` | `role`                                                                     | Same assignable roles as above; the last owner cannot be demoted                                                                                            |
 
-GSTIN is validated locally for format and state prefix. A company or party GSTIN must be consistent with its state when both are provided. GSTIN checks do not verify registration with GSTN.
+GSTIN validation is format-and-state-only. It does **not** query GSTN or validate the GSTIN checksum.
+
+Live GSTIN registration details can be requested separately with:
+
+- `POST /gst/fetch-details` with `{ "gstin": "33AAACC1206D1ZN" }`
+- Configure `GST_PROVIDER_BASE_URL`, `GST_PROVIDER_API_KEY`, `GST_PROVIDER_TIMEOUT`, and `GST_PROVIDER_CACHE_TTL` on the server.
+- The endpoint sends `x-api-key: GST_PROVIDER_API_KEY` to `GET {GST_PROVIDER_BASE_URL}/v1/gstin/{GSTIN}`.
+- Successful provider responses are cached for 24 hours by default and returned as `provider` in the API response.
+- `00AAAAA0000A1ZT` is the provider test GSTIN; provider test mode may return sample data and must not be treated as a real registration.
+
+The server normalizes an accepted GSTIN to uppercase and trimmed text. A GSTIN must be 15 characters and match the format
+`[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]`, with a recognized two-digit GST state code. If `state_code` is
+also supplied, it must equal the GSTIN's first two digits.
+
+Validation uses these exact responses:
+
+| Case | Status | Field/error |
+| --- | --- | --- |
+| Duplicate GSTIN for a company | `422` | `errors.gstin: ["The gstin has already been taken."]` |
+| Duplicate GSTIN for a party within the selected company | `422` | `errors.gstin: ["The gstin has already been taken."]` |
+| Duplicate GSTIN for a legal entity | `422` | `errors.gstin: ["The gstin has already been taken."]` |
+| Invalid format or unknown state prefix | `422` | `errors.gstin: ["The gstin must be a valid GSTIN format with a recognized GST state code."]` |
+| GSTIN length is not 15 characters | `422` | `errors.gstin: ["The gstin field must be 15 characters."]` |
+| Company/branch/legal-entity GSTIN state does not match `state_code` | `422` | `errors.gstin: ["The gstin state code must match the GSTIN."]` |
+| Party GSTIN state does not match `state_code` | `422` | `{"message":"The party state code must match the GSTIN."}` |
+
+For `POST /auth/register`, validation keys are nested: duplicate or invalid GSTIN values appear under
+`errors["company.gstin"]`. For example, the two format rules produce
+`"The company.gstin field must be 15 characters."` and
+`"The company.gstin must be a valid GSTIN format with a recognized GST state code."`. A wrong state prefix produces
+`"The company.gstin state code must match the GSTIN."`; a duplicate produces
+`"The company.gstin has already been taken."`
+
+Do not infer that a format-valid GSTIN is registered or checksum-valid. GSTIN uniqueness is enforced only where the endpoint
+defines a unique rule: company GSTINs are unique globally, party GSTINs are unique within a company, and legal-entity
+GSTINs are unique globally in the current database schema and validation rule. Branch GSTINs do not have a duplicate
+uniqueness rule.
 
 ### Foundation response mapping
 
@@ -389,11 +476,13 @@ GSTIN is validated locally for format and state prefix. A company or party GSTIN
 - `GET /companies` returns `{ "data": <paginator> }`; each company record includes the database record's company fields. Registration returns a single `company` object, while login and `/auth/me` return a `companies` array.
 - `GET /roles` returns `{ "data": [{ "id", "name", "guard_name", "permissions": [{ "id", "name" }] }] }`.
 - `GET /permissions` returns `{ "data": ["permission.name", ...] }`.
-- Branch, financial-year, and master detail/create/update responses wrap the record as `{ "data": { ... } }`. Their collection responses are paginators.
+- Company, branch, financial-year, legal-entity, party, product/variant, price-list, warehouse, master, account,
+  journal, payment, and trading-document detail/create/update responses wrap the record as `{ "data": { ... } }`.
+  Their collection responses are paginators or cursor-paginated objects as documented for that resource.
 - Member list is a paginator whose `data` rows contain `id`, `name`, `email`, and `role`. Add/update return `{ "data": { "id", "name", "email", "role" } }`.
 - GSTIN format validation returns `{ "valid": true, "gstin": "...", "state": { "code": "...", "name": "..." }, "verification": "format_only" }`.
 
-The API defines no standalone password-reset route, refresh-token route, frontend framework, or server-driven UI schema. Those features must not be presented as working API functionality without a backend change.
+The API has no self-service forgotten-password/reset-token route or refresh-token route. It does have authenticated password change and an admin-driven temporary-password reset for company members. It defines no frontend framework or server-driven UI schema.
 
 ## 5. Phase 2 screens and endpoints
 
@@ -579,7 +668,9 @@ Create a draft:
 }
 ```
 
-A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds (`JV-{financial-year-name}-{six-digit-sequence}`), so drafts and failed posts do not consume numbers. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted.
+A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds, so drafts and failed posts do not consume numbers. When `company_code` is configured, the journal format is `JV-{CompanyCode}/{FY}/{3-digit sequence}`; otherwise the legacy `JV-{financial-year-name}-{six-digit-sequence}` format remains. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted.
+
+Tax Invoice issue creates a linked journal voucher automatically. It contains debit Accounts Receivable and credits for service/sales income plus IGST/CGST/SGST output payable as applicable. Recording payment creates the linked bank/UPI receipt entry. Journal display columns for GST vouchers should be Account, Debit, Credit, and Narration. Linked journal rows include `invoice_id`/invoice relationship and `voucher_no` when used.
 
 ### Trial balance and accounting period locks
 
@@ -614,44 +705,81 @@ Supported `document_type` values:
 | Sales               | Purchases             |
 | ------------------- | --------------------- |
 | `sales_quote`       | `purchase_order`      |
+| `sales_proforma`    |                       |
 | `sales_order`       | `purchase_invoice`    |
 | `delivery_challan`  | `purchase_return`     |
 | `sales_invoice`     | `purchase_debit_note` |
 | `sales_return`      |                       |
 | `sales_credit_note` |                       |
 
-Use the company’s open `financial_year_id`, an active `party_id` of the correct type (customer for sales, vendor for purchases; a `both` party is also valid), and at least one active product variant in `lines`. A standard line requires `variant_id`, `quantity`, and `unit_price`; `description`, `discount_percent`, `tax_rate_id`, and `cess_rate_id` are optional. `tax_rate_id` defaults to the product tax rate. The server snapshots the HSN/SAC, unit, tax rates, and calculated amounts on each line. Monetary calculations use minor currency units and round at line/tax calculation boundaries; display the returned line and document totals as authoritative instead of recomputing them in the browser. Confirm tax rounding with your CA and compliance provider before go-live.
+The standard sales create form offers only `sales_invoice`, `sales_quote`, and `sales_proforma`. Sales orders, delivery challans, returns, and credit notes remain valid API/history types and should be created through the supported conversion flows where applicable; existing records remain readable. Journal vouchers belong to accounting and must not be sent to `/sales/documents`.
 
-Example `POST /sales/documents` body:
+For `sales_invoice` creation, use the company’s open `financial_year_id` and an active customer `party_id` (`both` parties are also valid). Each line supplies `item_name`, `hsn_sac_code`, `quantity`, and `unit_price`; `description`, `tax_rate_id`, and `tax_inclusive` are optional. Do not send `variant_id`, `copy_type`, or `warehouse_id` for this invoice contract. `copy_label` is the printed copy label (for example, `ORIGINAL FOR RECIPIENT`). Monetary calculations use minor currency units and round at line/tax calculation boundaries; display returned line and document totals as authoritative instead of recomputing them in the browser.
+
+Quotes and proforma invoices continue to use catalog lines with `variant_id`, `quantity`, and `unit_price`; `description`, `discount_percent`, `tax_rate_id`, and `cess_rate_id` are optional. For those document types, `tax_rate_id` defaults to the product tax rate. For stock-tracked non-invoice documents, include `warehouse_id` where required by the API. Confirm tax rounding with your CA and compliance provider before go-live.
+
+Example `POST /sales/documents` invoice body:
 
 ```json
 {
   "financial_year_id": 1,
   "document_type": "sales_invoice",
-  "document_date": "2026-04-02",
-  "due_date": "2026-05-02",
-  "party_id": 1,
-  "place_of_supply": "27",
+  "document_date": "2026-06-05",
+  "due_date": "2026-06-15",
+  "copy_label": "ORIGINAL FOR RECIPIENT",
+  "party_id": 10,
+  "place_of_supply": "22",
   "supply_category": "domestic",
+  "notes": "Thank you for your business.",
+  "terms": "Payment is due by the due date.",
   "lines": [
     {
-      "variant_id": 1,
-      "quantity": "2.000",
-      "unit_price": "100.00",
-      "discount_percent": "10.00",
-      "tax_rate_id": 1
+      "item_name": "Monthly Retainer",
+      "hsn_sac_code": "998313",
+      "description": "June 2026 (01.06.2026 - 30.06.2026)",
+      "quantity": "1.000",
+      "unit_price": "16500.00",
+      "tax_rate_id": 3,
+      "tax_inclusive": true
     }
   ]
 }
 ```
 
+Invoice drafts may include optional `notes` and `terms` values. New invoices prefill these from the seller settings `default_notes` and `default_terms`; the user can override them for the individual invoice.
+
+The response is an envelope containing `data` and `idempotent_replay`. `data` contains the draft document, party snapshot, line tax calculations, and root-level totals such as `subtotal`, `cgst_total`, `sgst_total`, `igst_total`, and `grand_total`. For the example above, the server returns a taxable subtotal of `13983.05`, CGST of `1258.47`, SGST of `1258.48`, and a grand total of `16500.00`. Use these returned decimal strings as authoritative values.
+
+For quotations, retain `valid_until` and `quote_status` where applicable. `tax_inclusive` is `true` when `unit_price` is the tax-inclusive amount; set it to `false` or omit it for tax-exclusive pricing.
+
 Send an `Idempotency-Key` header on document creation and conversion (8–100 characters using letters, numbers, `.`, `_`, `:`, or `-`). A retry with the same key and payload returns the original document; reusing the key with a different payload returns `409`. Keep the same key only when retrying the same user action; generate a new key for a new document.
 
-New documents are drafts. `POST /sales/documents/{id}/issue` or the purchase equivalent validates the financial year and period lock, assigns a per-type sequence such as `SI-2026-27-000001`, and posts the invoice/return journal atomically. Quotes, orders, challans, and purchase orders do not create journals. Drafts may be updated or deleted; issued documents are immutable. Journal posting follows the existing Phase 3 accounting rules.
+New documents are drafts. `POST /sales/documents/{id}/issue` or the purchase equivalent validates the financial year and period lock, assigns a per-type sequence, and posts tax invoices/returns atomically. Quotes, proformas, orders, and challans do not create accounting entries. Drafts may be updated or deleted; issued tax invoices are immutable and support only cancellation/credit-note workflows. Journal posting follows the existing Phase 3 accounting rules.
+
+When document or payment approval is enabled, `owner` and `admin` users issue/post directly and receive `200` with the issued document or posted payment. Other roles receive `202` with a pending approval. An admin must only approve a request submitted by another role; admin approvals can be shown by the normal approval endpoints.
+
+GST document numbering uses separate sequences per document type and financial year:
+
+```text
+INV-{CompanyCode}/{FY}/{3-digit sequence}
+QT-{CompanyCode}/{FY}/{3-digit sequence}
+PF-{CompanyCode}/{FY}/{3-digit sequence}
+JV-{CompanyCode}/{FY}/{3-digit sequence}
+```
+
+Example: `INV-1TC/2026-27/065`. The financial year runs April to March. The backend allocates numbers inside a transaction/lock so a retry or concurrent request does not duplicate or skip an allocated sequence.
 
 ### Conversion and return behavior
 
-Conversions require an issued source document and follow the supported workflow: quote → sales order → delivery challan or sales invoice; order/delivery challan → sales invoice; purchase order → purchase invoice; sales invoice → sales return or credit note; purchase invoice → purchase return or debit note.
+Conversions require an issued source document and follow the supported workflow:
+
+- Quote → proforma invoice or tax invoice
+- Quote → sales order
+- Proforma invoice → tax invoice
+- Order/delivery challan → sales invoice
+- Purchase order → purchase invoice
+- Sales invoice → sales return or credit note
+- Purchase invoice → purchase return or debit note
 
 `POST /sales/documents/{sourceId}/convert` requires `document_type` and an `Idempotency-Key`; `document_date`, `due_date`, `reference`, `notes`, and `lines` may be overridden. If `lines` is omitted, source lines are copied. For a partial return, provide each selected source variant and its return quantity; other line fields inherit from the source line:
 
@@ -668,6 +796,8 @@ Returns and credit/debit notes must reference an issued sales/purchase invoice f
 ### GST, totals, and accounting mappings
 
 - For domestic supplies, intra-state GST is split into CGST/SGST; inter-state GST is calculated as IGST using the company/branch state versus place of supply.
+- When seller state code and place-of-supply state code match, split GST equally between CGST and SGST. When they differ, use IGST.
+- Tax-inclusive line prices return a rounded taxable amount and tax amount. Taxable value plus tax must equal the line/document total.
 - Export and SEZ categories are zero-rated by this calculation. Cess is calculated separately.
 - Optional TDS/TCS rates contribute to the document totals; purchase documents can use reverse charge. The exact calculation and totals are returned by the API—use them rather than recalculating in the browser.
 - Default ledger mappings are provisioned for each company. Use `GET /accounting/document-mappings` to read them and `PATCH /accounting/document-mappings` to update any subset of the account IDs. Each mapped account must be an active, non-group account in the company with the required type.
@@ -705,7 +835,7 @@ Receipt example:
 
 `account_id` must be an active, non-group asset account (cash/bank) in the selected company. Receipts require an active customer; payments require an active vendor; a `both` party is valid for either direction. The selected financial year must be open, the payment date must fall within it, and that date must not be period-locked.
 
-`allocations` is optional and accepts up to 100 issued invoices for that same party: sales invoices for receipts, purchase invoices for payments. Amounts must be positive, cannot exceed an invoice's outstanding balance, and cannot be allocated before the invoice date. Any amount not allocated immediately remains an advance (`unallocated_amount`). The API returns the payment number, posted journal, allocations, allocated/unallocated totals, and payment status. Document `paid_amount` and `balance` update in the same transaction as the journal and allocation.
+`allocations` is optional and accepts up to 100 issued invoices for that same party: sales invoices for receipts, purchase invoices for payments. Amounts must be positive, cannot exceed an invoice's outstanding balance, and cannot be allocated before the invoice date. Any amount not allocated immediately remains an advance (`unallocated_amount`). The API returns the payment number, posted journal, allocations, allocated/unallocated totals, and payment status. Document `paid_amount`, `balance`, `payment_mode`, and `paid_on` update in the same transaction as the journal and allocation. Derive the UI payment badge as Paid when balance is zero, Partially Paid when both paid amount and balance are positive, and Unpaid when paid amount is zero.
 
 Payment numbers are gapless per direction and financial year (`RC-{year}-{sequence}` for receipts, `PY-{year}-{sequence}` for vendor payments). Payment records cannot be edited or deleted after posting.
 
@@ -870,9 +1000,34 @@ Output routes use the selected company, require authentication and company conte
 
 ### PDF, email, and WhatsApp
 
-- `GET /sales/documents/{id}/pdf` and `GET /purchases/documents/{id}/pdf` — render the issued document as an A4 PDF on first request and reuse its copy from private storage on later requests. Draft or cross-company documents are not rendered. Configure the private invoice-PDF storage disk on every API host.
-- `POST /sales/documents/{id}/email` or `POST /purchases/documents/{id}/email` — queues an email with the PDF attachment. Uses the party email by default; optional JSON body `{ "email": "accounts@example.com" }` overrides it. Send an `Idempotency-Key` header (8–100 allowed characters). The response is `202` with a queued delivery record; configure a mailer and run `php artisan queue:work` to send it. Readiness/status is `queued`, `sent`, or `failed`; retries are handled by Laravel's queue.
+- **Frontend PDF requirement:** generate Tax Invoice, Quote, Proforma, and Journal PDFs in the frontend application. Laravel must not be treated as the PDF layout source for the frontend redesign. Use the API response and seller settings for document data, totals, party details, HSN/SAC codes, billing/shipping addresses, payment status, and branding.
+- Use one shared frontend document layout:
+  - use API document types `tax_invoice`/`sales_invoice`, `quote`/`sales_quote`, and `proforma`/`sales_proforma`; title the documents `TAX INVOICE`, `QUOTATION`, and `PROFORMA INVOICE`;
+  - default the copy label to `ORIGINAL FOR RECIPIENT`; support `DUPLICATE` and `TRIPLICATE`;
+  - seller block, logo, document meta, party/billing/shipping columns, items table, totals, payment section, UPI QR, bank details, signature/stamp, notes, terms, page footer, and optional configurable watermark/powered-by logo;
+  - show `This is not a tax invoice` below the Proforma title;
+  - show `Terms & Conditions` from document-specific terms first, then fall back to `seller-settings.default_terms`; do not let an embedded seller snapshot mask configured seller terms;
+  - quotation and proforma PDFs hide payment status and UPI QR; quotations label the date `Valid Until`;
+  - show the paid amount, balance, payment mode/date, and payment status only for tax invoices; unpaid invoices show `UNPAID` or `PARTIALLY PAID`;
+  - generate the UPI QR locally from the UPI ID and invoice amount; do not send payment details to an external QR service;
+  - display line/totals tax as `IGST 18.0%` for inter-state supply or separate `CGST 9.0%` and `SGST 9.0%` values for intra-state supply, using the API-calculated amounts;
+  - render amount-in-words from the API when provided, otherwise use Indian amount words, for example `INR Sixteen Thousand, Five Hundred Rupees Only.`;
+  - Journal Vouchers have only `Account`, `Debit`, and `Credit` columns, no narration column, and must have equal debit and credit totals before generating the PDF;
+  - do not render warehouse, ship-from, discount, SKU, batch, expiry, serial-number, transport, e-way bill, round-off, extra-charge, item-term, billing-period, or tax-inclusive-toggle data.
+- `GET /sales/documents/{id}/pdf` and `GET /purchases/documents/{id}/pdf` — existing Laravel PDF compatibility endpoints remain available for issued documents. They are not the source for a new frontend PDF layout. Draft or cross-company documents are not rendered. Configure the private invoice-PDF storage disk on every API host.
+- `POST /sales/documents/{id}/email` or `POST /purchases/documents/{id}/email` — existing manual document email route. It queues an email with the PDF attachment. Uses the party email by default; optional JSON body `{ "email": "accounts@example.com" }` overrides it. Send an `Idempotency-Key` header (8–100 allowed characters). The response is `202` with a queued delivery record.
+- `POST /sales/documents/{id}/resend-email` — admin resend route for an issued original tax invoice. This is a separate delivery attempt and does not change the invoice or its accounting entry.
 - `GET /sales/documents/{id}/whatsapp-share` — returns a `wa.me` URL with a prefilled invoice number, total, and balance. The party phone is used by default; pass `?phone=919876543210` to override. This only opens WhatsApp through the returned link; it does not send a message or require a WhatsApp Business API.
+
+Automatic email behavior applies only when an original `sales_invoice` is issued:
+
+- the customer email is sent when it is valid;
+- admin email is sent to `ADMIN_EMAIL`;
+- customer email is skipped with a warning log if the customer has no valid email;
+- both attempts are attached to `email_logs`;
+- the invoice's `notification_sent_at` prevents a re-save/repeated issue request from firing again;
+- queued emails use three retries and backoff;
+- no automatic invoice email is sent for quotes, proformas, or journals.
 
 ### CSV and Excel import/export
 
@@ -936,7 +1091,7 @@ Suggested frontend query/cache keys should include the selected company ID, for 
 
 ## 14. Roles and UI access
 
-The API enforces permissions even if the UI hides controls. Use a confirmed company-specific role/permission source and handle `403` responses. `GET /permissions` is a permission catalogue, not the caller's effective permissions; `/auth/me` does not currently return role or permission data.
+The API enforces permissions even if the UI hides controls. Use the company-specific `role` and `permissions` returned in login or `/auth/me` for UI gating, and handle `403` responses. `GET /permissions` is only the global permission catalogue, not the caller's effective permissions.
 
 | Role         | Company data                                                                                                                                                                                                                                                                            |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -945,7 +1100,7 @@ The API enforces permissions even if the UI hides controls. Use a confirmed comp
 | `accountant` | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, document output, data exports, and reports; can manage accounting, payments, inventory, compliance, document email, data import, and reminders |
 | `viewer`     | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, PDFs, WhatsApp share links, and data exports; no write permissions or audit-history access                                                     |
 
-There is no password-change, password-reset, admin reset, first-login forced-change, or invite endpoint in the current API. Do not design a working "Forgot password" or forced-change flow against this API until those operations are implemented server-side. The current registration password rule is at least eight characters with uppercase and lowercase letters, numbers, and symbols; login accepts the existing password and does not expose a separate policy description endpoint.
+`POST /auth/password/change` lets a signed-in user change their password. Company administrators with `members.manage` can call `POST /members/{userId}/password/reset` to issue a temporary password and set `must_change_password`. There is no self-service "Forgot password" endpoint or public password-reset token flow. The current registration password rule is at least eight characters with uppercase and lowercase letters, numbers, and symbols; login accepts the existing password and does not expose a separate policy description endpoint.
 
 ## 15. Recommended frontend flow
 
@@ -959,6 +1114,7 @@ There is no password-change, password-reset, admin reset, first-login forced-cha
 8. For inventory screens, load a warehouse's stock page and reorder alerts on demand. Fetch available batches/serials only when the selected variant needs them; issue stock-affecting invoices only after showing the server's available quantity and preserve `422` field errors.
 9. For compliance screens, request reports only for the selected date range and show that GSTR-3B values are estimates. Show compliance payloads as "prepared, not submitted" until a configured provider actually confirms an IRN/e-way bill.
 10. For output, open authenticated PDF routes with the bearer token; show email delivery as queued until its status is `sent` by polling the document `/shares` endpoint; treat WhatsApp as a user-initiated external link. For CSV/XLSX imports, keep the selected file and display row errors from `422` without assuming partial imports.
+11. For GST documents, load `/company/seller-settings`, the party, seller state, place of supply, and document response before rendering the frontend PDF. Keep the frontend PDF layout shared across Tax Invoice, Quotation, Proforma, and Journal Voucher. Generate JS PDFs client-side; do not wait for a Laravel PDF layout endpoint.
 
 The importable Phase 2 request sequence for Postman is in [the Phase 2 collection](postman/phase2-masters.postman_collection.json); Phase 3 requests are in [the Phase 3 collection](postman/phase3-accounting.postman_collection.json), Phase 4 requests are in [the Phase 4 collection](postman/phase4-sales-purchases.postman_collection.json), Phase 5 requests are in [the Phase 5 collection](postman/phase5-payments.postman_collection.json), Phase 6 requests are in [the Phase 6 collection](postman/phase6-inventory.postman_collection.json), Phase 7 requests are in [the Phase 7 collection](postman/phase7-compliance.postman_collection.json), and Phase 8 outputs can be tested using the API endpoints above and the [Phase 8 collection](postman/phase8-output-integrations.postman_collection.json). See [README.md](README.md) for running the Laravel API.
 
@@ -970,7 +1126,7 @@ This section reconciles the frontend/API comparison with the code currently in t
 
 Several authentication contracts have shipped since the earlier comparison. Remaining work includes production policy and deployment decisions; this section distinguishes those from implemented behavior:
 
-1. **Production MFA and account provisioning policy:** MFA enrollment, verification, recovery codes, and step-up are implemented. Mandatory enrollment is conditional on `auth.mfa_required`; the local workspace `.env` sets `AUTH_MFA_REQUIRED=false`, so MFA is not mandatory there for users who have not enrolled. MFA-enrolled users still receive a verification challenge. Production registration/bootstrap policy remains to be decided.
+1. **Production account provisioning policy:** Production registration/bootstrap policy remains to be decided.
 2. **Permission-error contract:** company memberships include a role and effective permission names in login and `/auth/me`. The frontend can use these for UI gating, while the API remains authoritative for access checks.
 3. **Remaining security/audit work:** audit failed logins and the required authentication/security events, and verify or correct the append-only/hash-chain claims.
 4. **Machine-readable errors:** standardize stable error `code` and body `request_id`; until then, read `X-Request-ID` from the response header and ignore undocumented error codes.
@@ -979,36 +1135,25 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 ### P0: authentication and security gates
 
-1. **MFA — implemented, policy-configurable.** Enrollment, verification, recovery-code, and step-up endpoints are implemented. When `auth.mfa_required=true`, login without enrollment returns an enrollment challenge and withholds the bearer token; users with MFA enabled must complete a verification challenge. When it is false, users without MFA are not required to enroll. The local workspace `.env` sets `AUTH_MFA_REQUIRED=false`.
+1. **Last login — returned.** Login returns the previous successful login's `last_login_at` and `last_login_ip` (both nullable); `/auth/me` returns the current most recent successful login values. Timestamps are ISO 8601 UTC strings.
 
-   ```text
-   POST /auth/login                -> authenticated, mfa_required, or mfa_enrollment_required
-   POST /auth/mfa/verify           { challenge_id, code } or { challenge_id, recovery_code }
-   POST /auth/mfa/enroll/confirm   { challenge_id, code } -> recovery_codes (shown once)
-   POST /auth/mfa/step-up          (bearer) { code }
-   ```
+2. **Membership permissions — returned.** Login and `/auth/me` include `role` and effective `permissions` on each company entry. `/permissions` remains a global catalogue; use the per-company values to represent that user's grants.
 
-   Required-MFA flows withhold the token until completion. Challenge expiry, attempt limiting, single-use hashed recovery codes, encrypted TOTP secrets, and MFA event auditing are implemented; production policy and admin enrollment/reset controls remain operational decisions.
+3. **Token lifetime/revocation — expiry and logout revocation implemented.** Login returns `expires_at`; logout revokes the current token, which is rejected with `401` afterward. The default absolute lifetime is 12 hours and idle lifetime is 30 minutes, configurable through `AUTH_TOKEN_ABSOLUTE_HOURS` and `AUTH_TOKEN_IDLE_MINUTES`. Newly granted company/permission scope may require signing in again.
 
-2. **Last login — returned.** Login returns the previous successful login's `last_login_at` and `last_login_ip` (both nullable); `/auth/me` returns the current most recent successful login values. Timestamps are ISO 8601 UTC strings.
-
-3. **Membership permissions — returned.** Login and `/auth/me` include `role` and effective `permissions` on each company entry. `/permissions` remains a global catalogue; use the per-company values to represent that user's grants.
-
-4. **Token lifetime/revocation — expiry and logout revocation implemented.** Login returns `expires_at`; logout revokes the current token, which is rejected with `401` afterward. The default absolute lifetime is 12 hours and idle lifetime is 30 minutes, configurable through `AUTH_TOKEN_ABSOLUTE_HOURS` and `AUTH_TOKEN_IDLE_MINUTES`. Newly granted company/permission scope may require signing in again.
-
-5. **Machine-readable errors — not standardized.** Current errors vary: validation commonly returns `{ message, errors }`, while some login and conflict responses return only `{ message }`. `X-Request-ID` is added as a response header; the API does not add a stable `code` or `request_id` field to every error body. Send `Accept: application/json`, read the request ID from the header, and ignore undocumented error codes. A future contract should define stable codes (for example `auth.invalid_credentials`, `auth.token_expired`, `period_locked`, `rate_limited`) and include `request_id` in every API error body, including JSON 404s and unhandled errors.
+4. **Machine-readable errors — not standardized.** Current errors vary: validation commonly returns `{ message, errors }`, while some login and conflict responses return only `{ message }`. `X-Request-ID` is added as a response header; the API does not add a stable `code` or `request_id` field to every error body. Send `Accept: application/json`, read the request ID from the header, and ignore undocumented error codes. A future contract should define stable codes (for example `auth.invalid_credentials`, `auth.token_expired`, `period_locked`, `rate_limited`) and include `request_id` in every API error body, including JSON 404s and unhandled errors.
 
 6. **Registration/invitations — production policy unresolved.** `/auth/register` is public and provisions a user, company, owner membership, and token. Invitations are available for existing users, and accepted invitations require a password change. Backend/operations must decide how to disable or protect registration in production and how the first administrator is provisioned.
 
-7. **Login protection/audit integrity — incomplete.** Login/register are throttled at six requests per minute, but there is no per-account failed-attempt counter, lockout, or progressive delay. Successful login, registration, and logout are audited; failed login is not. The `/audit-logs` endpoint reads records scoped to the selected company; successful login is recorded without a company ID and therefore is not part of that company list. The audit table has no hash-chain fields, and the API/schema do not establish an append-only or tamper-evident guarantee. Backend/security owners must decide lockout thresholds and implement/verify the required authentication events, retention, append-only controls, and chain integrity before claiming those controls.
+7. **Login protection/audit integrity — partly implemented.** Login/register are throttled at six requests per minute, and failed sign-in attempts increment a per-account counter with account lockout after the configured threshold. Administrators are exempt from lockout. Login success, login failure, logout, password changes, token revocation, and account lockout are audited. The `/audit-logs` endpoint reads records scoped to the selected company; successful login is recorded without a company ID and therefore is not part of that company list. The audit table includes previous-hash and chain-hash fields, and database triggers prohibit updates/deletes on SQLite and MySQL; backend/security owners should still verify chain guarantees and define retention and operational verification.
 
 ### P1: product and API contracts
 
-8. **Password management — password change implemented; reset flows unresolved.** `POST /auth/password/change` requires `current_password`, `password`, and `password_confirmation`; the new password must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. The current token remains active and other tokens are revoked. Self-service forgotten-password and admin-reset flows are not available.
+8. **Password management — password change and admin reset implemented; self-service reset unresolved.** `POST /auth/password/change` requires `current_password`, `password`, and `password_confirmation`; the new password must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. The current token remains active and other tokens are revoked. `POST /members/{userId}/password/reset`, available with `members.manage`, generates a temporary password, forces the next password change, revokes the member's tokens, and emails the temporary password. Do not build a self-service forgotten-password flow until a reset-request/confirmation contract is implemented.
 
-9. **OpenAPI — not present in the guide or current routes.** No generated/served OpenAPI contract is documented. Backend should publish a draft (for example `/api/v1/openapi.json` or a repository spec) covering at least authentication, companies, masters, parties, nullable fields, enums, pagination, and the agreed error schema. Until then, this guide and the implementation are the available references; do not assume generated client types exist.
+9. **OpenAPI — a repository spec and `/api/v1/openapi.json` route are present.** The frontend can retrieve or inspect `resources/openapi.json`, but confirm it remains synchronized with route changes and covers companies, masters, parties, nullable fields, enums, pagination, and the agreed error schema. Do not assume generated client types exist unless this specification is explicitly used by a build step.
 
-10. **Maker-checker — not implemented.** Current company roles are `owner`, `admin`, `accountant`, and `viewer`. The guide does not describe approval workflows, segregation-of-duties rules, approval inboxes, or `approval.review`/`payment.release` permissions. Trading documents use `draft`, `issued`, and `cancelled`; journals use `draft` and `posted`. Backend/product owners must define approval permissions, states, and allowed transitions before the frontend builds approval actions.
+10. **Maker-checker — UI workflow not implemented.** The server may return `approval.view`, `approval.review`, and `payment.release` permissions; the frontend recognizes these grants but does not yet expose approval or payment-release actions. Current company roles are `owner`, `admin`, `accountant`, and `viewer`. Trading documents use `draft`, `issued`, and `cancelled`; journals use `draft` and `posted`. Backend/product owners must define approval states and allowed transitions before the frontend builds approval actions.
 
 11. **Legal entities/GSTIN mapping — no separate entity layer.** The current schema exposes a company with one optional GSTIN and branches with optional GSTINs; there is no legal-entity table or entity selector in the API. Backend/product owners must confirm whether company means tenant, legal entity, or another grouping and how multiple GSTIN registrations map to companies/branches before a multi-entity UI is designed.
 
@@ -1024,9 +1169,9 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 ### Items for backend confirmation
 
-- Provide a verified JSON sample for a user who belongs to two companies, and confirm the production `AUTH_MFA_REQUIRED` setting and account-bootstrap process.
+- Provide a verified JSON sample for a user who belongs to two companies and confirm the account-bootstrap process.
 - Confirm token revocation behavior after role or membership changes and finalize the stable API error-code contract.
-- Confirm production registration/bootstrap policy, admin-driven invites and password/MFA lifecycle, audit-chain guarantees, and whether authentication events will appear in company audit views.
+- Confirm production registration/bootstrap policy, admin-driven invites and password lifecycle, audit-chain guarantees, and whether authentication events will appear in company audit views.
 - Confirm legal-entity/GSTIN mapping, approval/status vocabulary, OpenAPI publication timing, and deployment ownership for SPA headers, TLS, origin/CORS, and private exports.
 - **Postman handoff:** the eight collection JSON files are present in this repository under `postman/`. Share these repository files with the frontend team along with a sanitized Postman environment; do not include `.env` files, live bearer tokens, or production credentials.
 

@@ -60,7 +60,7 @@ const kpiData: Kpi[] = [
     currency: true,
     delta: "up 8.4% vs last month",
     direction: "up",
-    to: "/prototypes/invoices",
+    to: "/invoices",
     points: "1,16 11,12 21,14 31,8 41,11 51,3",
   },
   {
@@ -96,7 +96,7 @@ const kpiData: Kpi[] = [
     currency: true,
     delta: "down 1.8% vs last month",
     direction: "down",
-    to: "/prototypes/invoices",
+    to: "/invoices",
     points: "1,3 11,5 21,8 31,6 41,13 51,16",
   },
   {
@@ -113,7 +113,7 @@ const kpiData: Kpi[] = [
     value: "8",
     delta: "2 created this week",
     direction: "steady",
-    to: "/prototypes/invoices",
+    to: "/invoices",
     points: "1,8 11,8 21,11 31,8 41,8 51,5",
   },
   {
@@ -202,12 +202,12 @@ const attentionItems = [
   {
     count: "6",
     label: "6 invoices overdue; oldest is 12 days overdue",
-    to: "/prototypes/invoices",
+    to: "/invoices",
   },
   {
     count: "2",
     label: "E-invoice deadlines approaching",
-    to: "/prototypes/invoices",
+    to: "/invoices",
   },
   {
     count: "3",

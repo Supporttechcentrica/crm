@@ -161,8 +161,8 @@ test("keeps timestamps formatted and trading status chips within the allowed voc
 
   const routes = [
     ["/dashboard", "Dashboard"],
-    ["/prototypes/invoices", "Invoices"],
-    ["/prototypes/invoices/new", "New invoice"],
+    ["/invoices", "Invoices"],
+    ["/invoices/new", "New invoice"],
     ["/prototypes/receipts", "Receipts"],
     ["/prototypes/executive", "Executive view"],
     ["/prototypes/system-states", "System states"],
@@ -205,8 +205,8 @@ test("keeps signed-in routes free of horizontal page overflow at 360px", async (
 
   for (const route of [
     "/dashboard",
-    "/prototypes/invoices",
-    "/prototypes/invoices/new",
+    "/invoices",
+    "/invoices/new",
     "/prototypes/receipts",
     "/prototypes/executive",
     "/prototypes/system-states",

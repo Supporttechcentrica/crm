@@ -297,6 +297,40 @@ describe("RealProductDataSource", () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("accepts product-list rows without SKU when the API omits that field", async () => {
+    const listProduct = {
+      id: 14,
+      type: "service",
+      name: "web devv",
+      unit_id: 12,
+      hsn_sac_code_id: 2,
+      tax_rate_id: null,
+      is_active: true,
+      item_name: "web devv",
+    };
+    installFetch([
+      jsonResponse(200, {
+        current_page: 1,
+        data: [listProduct],
+        last_page: 1,
+        per_page: 25,
+        total: 1,
+      }),
+    ]);
+
+    const result = await new RealProductDataSource().list("company-1", {
+      per_page: 25,
+      page: 1,
+    });
+
+    expect(result).toMatchObject({
+      data: [{ id: "14", name: "web devv" }],
+      current_page: 1,
+      total: 1,
+    });
+    expect(result.data[0]).not.toHaveProperty("sku");
+  });
+
   it("omits empty filters and preserves an explicit false status", async () => {
     const fetchMock = installFetch([
       jsonResponse(200, paginator([], 1, 1)),
@@ -315,6 +349,43 @@ describe("RealProductDataSource", () => {
     expect(String(fetchMock.mock.calls[1][0])).toBe(
       "/api/v1/products?is_active=0&per_page=50&page=3",
     );
+  });
+
+  it("accepts Laravel resource pagination metadata for product lists", async () => {
+    const resourcePage = {
+      data: [product],
+      links: { first: "/products?page=1", last: "/products?page=1" },
+      meta: {
+        current_page: 1,
+        last_page: 1,
+        per_page: 25,
+        total: 1,
+      },
+    };
+    installFetch([
+      jsonResponse(200, resourcePage),
+      jsonResponse(200, { data: resourcePage }),
+    ]);
+    const source = new RealProductDataSource();
+
+    await expect(
+      source.list("company-1", { per_page: 25, page: 1 }),
+    ).resolves.toMatchObject({
+      data: [{ id: "product-1" }],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 1,
+    });
+    await expect(
+      source.list("company-1", { per_page: 25, page: 1 }),
+    ).resolves.toMatchObject({
+      data: [{ id: "product-1" }],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 1,
+    });
   });
 
   it("unwraps bare and wrapped product responses and sends mutation payloads", async () => {

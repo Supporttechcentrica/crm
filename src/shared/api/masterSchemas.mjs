@@ -109,10 +109,14 @@ export const productSchema = z.object({
   variants: z.array(productVariantSchema).optional(),
 });
 
+export const productListSchema = productSchema.extend({
+  sku: z.string().optional(),
+});
+
 export const productDetailSchema = z.object(productBaseShape);
 
 export const productPaginatorSchema = paginatorSchema.extend({
-  data: z.array(productSchema),
+  data: z.array(productListSchema),
 });
 
 export const productVariantInputSchema = z.object({

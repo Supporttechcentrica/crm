@@ -5,13 +5,16 @@ import type {
   SalesDataSource,
   SalesDocument,
   SalesListParams,
+  SalesIssueResult,
   SalesShareCursor,
+  SalesUpdateInput,
   SalesVariant,
   Warehouse,
 } from "./salesDataSource";
 import { salesDocumentTypeSchema } from "./salesSchemas";
 import { allowedConversionTargets } from "./salesLogic";
 import { ApiError } from "../../shared/api/httpClient";
+import { listMockFinancialYears } from "../admin/financialYearsMockData";
 
 const parties = [
   {
@@ -111,6 +114,24 @@ export class MockSalesDataSource implements SalesDataSource {
     _companyId: string,
     input: SalesCreateInput,
   ): Promise<SalesDocument> {
+    const lines =
+      input.document_type === "sales_invoice"
+        ? input.lines.map((line, index) => ({
+            id: `fake-line-${index + 1}`,
+            item_name: line.item_name,
+            hsn_sac_code: line.hsn_sac_code,
+            quantity: line.quantity,
+            unit_price: line.unit_price,
+            description: line.description,
+          }))
+        : input.lines.map((line, index) => ({
+            id: `fake-line-${index + 1}`,
+            variant_id: line.variant_id,
+            quantity: line.quantity,
+            unit_price: line.unit_price,
+            discount_percent: line.discount_percent ?? "0.00",
+            description: line.description,
+          }));
     const created: SalesDocument = {
       id: `fake-doc-${documents.length + 1}`,
       document_type: input.document_type,
@@ -118,6 +139,10 @@ export class MockSalesDataSource implements SalesDataSource {
       document_date: input.document_date,
       due_date: input.due_date,
       financial_year_id: input.financial_year_id,
+      copy_label:
+        input.document_type === "sales_invoice" ? input.copy_label : undefined,
+      copy_type:
+        input.document_type === "sales_invoice" ? undefined : input.copy_type,
       party_id: input.party_id,
       party: parties.find((party) => party.id === input.party_id),
       place_of_supply: input.place_of_supply,
@@ -125,14 +150,7 @@ export class MockSalesDataSource implements SalesDataSource {
       warehouse_id: input.warehouse_id,
       reference: input.reference,
       notes: input.notes,
-      lines: input.lines.map((line, index) => ({
-        id: `fake-line-${index + 1}`,
-        variant_id: line.variant_id,
-        quantity: line.quantity,
-        unit_price: line.unit_price,
-        discount_percent: line.discount_percent ?? "0.00",
-        description: line.description,
-      })),
+      lines,
       totals: {
         subtotal: "0.00",
         discount_total: "0.00",
@@ -146,7 +164,7 @@ export class MockSalesDataSource implements SalesDataSource {
   async update(
     _companyId: string,
     id: string,
-    input: Partial<SalesCreateInput>,
+    input: SalesUpdateInput,
   ): Promise<SalesDocument> {
     const index = documents.findIndex((item) => item.id === id);
     if (index < 0) throw new Error("404");
@@ -156,15 +174,23 @@ export class MockSalesDataSource implements SalesDataSource {
   async deleteDraft(_companyId: string, id: string): Promise<void> {
     documents = documents.filter((item) => item.id !== id);
   }
-  async issue(_companyId: string, id: string): Promise<SalesDocument> {
+  async issue(
+    _companyId: string,
+    id: string,
+    warehouseId?: string,
+  ): Promise<SalesIssueResult> {
     const index = documents.findIndex((item) => item.id === id);
     if (index < 0) throw new Error("404");
     documents[index] = {
       ...documents[index],
       status: "issued",
       document_number: `DOC-2026-27-${String(index + 1).padStart(6, "0")}`,
+      ...(warehouseId ? { warehouse_id: warehouseId } : {}),
     };
-    return documents[index];
+    return {
+      responseStatus: 200,
+      document: documents[index],
+    };
   }
   async convert(
     _companyId: string,
@@ -268,15 +294,7 @@ export class MockSalesDataSource implements SalesDataSource {
     return documents[index];
   }
   async listOpenFinancialYears(): Promise<FinancialYear[]> {
-    return [
-      {
-        id: "fake-fy-1",
-        name: "2026-27",
-        start_date: "2026-04-01",
-        end_date: "2027-03-31",
-        status: "open",
-      },
-    ];
+    return listMockFinancialYears().filter((year) => year.status === "open");
   }
   async listWarehouses(): Promise<Warehouse[]> {
     return [

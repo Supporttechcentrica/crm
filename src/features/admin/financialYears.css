@@ -1,0 +1,11 @@
+.financial-years-page .field-error {
+  color: var(--color-danger);
+}
+
+.financial-years-page form h2 {
+  margin-top: 0;
+}
+
+.financial-years-page section[aria-labelledby] {
+  margin-top: 24px;
+}

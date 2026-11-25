@@ -1,19 +1,30 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   Link,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { ApiError } from "../../shared/api/httpClient";
-import { formatIndianRupees } from "../../shared/lib/money";
+import { ApiError, apiRequest } from "../../shared/api/httpClient";
+import { compareMoney, formatIndianRupees } from "../../shared/lib/money";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
-import { getPartyDataSource } from "../masters/partyDataSource";
+import { getPartyDataSource, getStates } from "../masters/partyDataSource";
+import {
+  getReferenceDataSource,
+  type TaxRate,
+} from "../masters/referenceDataSource";
 import {
   getProductDataSource,
-  type Product,
+  type ProductListItem,
 } from "../masters/productDataSource";
 import type { Party } from "../masters/types";
 import {
@@ -24,7 +35,7 @@ import {
   type SalesShare,
   type SalesVariant,
 } from "./salesDataSource";
-import { documentTypeLabel, estimateLines } from "./salesLogic";
+import { documentTypeLabel } from "./salesLogic";
 import {
   buildConversionPayload,
   conversionSourceQuantity,
@@ -32,38 +43,293 @@ import {
   validSalesConversionTargets,
 } from "./salesConversionLogic";
 import {
+  isSalesDocumentCreationType,
+  salesDocumentCreationTypes,
+} from "./salesSchemas";
+import {
   isValidEmail,
   isValidPhone,
   isValidWhatsAppUrl,
   maskOutputRecipient,
 } from "./salesOutputLogic";
+import { printFrontendDocument } from "./frontendPdf";
+import "./invoice.css";
 import "./sales.css";
+import "./sales-redesign.css";
 
-type Props = { permissions: Permission[]; companyId: string };
+type Props = {
+  permissions: Permission[];
+  companyId: string;
+  role?: string | null;
+};
+type TrackingMode = "none" | "batch" | "serial";
 type LineDraft = {
   product_id: string;
   variant_id: string;
+  item_name: string;
+  hsn_sac_code: string;
+  tax_rate: string;
+  tracking_mode: TrackingMode;
   description: string;
   quantity: string;
   unit_price: string;
+  tax_inclusive: boolean;
   discount_percent: string;
   tax_rate_id: string;
   cess_rate_id: string;
+  batch_number: string;
+  expiry_date: string;
+  serial_numbers: string;
 };
 
 const emptyLine: LineDraft = {
   product_id: "",
   variant_id: "",
+  item_name: "",
+  hsn_sac_code: "",
+  tax_rate: "",
+  tracking_mode: "none",
   description: "",
   quantity: "1.000",
   unit_price: "0.00",
+  tax_inclusive: false,
   discount_percent: "0.00",
   tax_rate_id: "",
   cess_rate_id: "",
+  batch_number: "",
+  expiry_date: "",
+  serial_numbers: "",
 };
 
-const noProducts: Product[] = [];
+const noProducts: ProductListItem[] = [];
 const noVariants: Record<string, SalesVariant[]> = {};
+const noTaxRates: TaxRate[] = [];
+
+function objectRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function responseRecord(value: unknown): Record<string, unknown> {
+  let current = objectRecord(value) ?? {};
+  for (let depth = 0; depth < 3; depth += 1) {
+    const nested = objectRecord(current.data) ?? objectRecord(current.company);
+    if (!nested) break;
+    current = nested;
+  }
+  return current;
+}
+
+function mergeAvailableRecords(
+  ...sources: Array<Record<string, unknown> | undefined>
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const source of sources) {
+    for (const [key, value] of Object.entries(source ?? {})) {
+      if (value !== null && value !== undefined && value !== "") {
+        result[key] = value;
+      }
+    }
+  }
+  return result;
+}
+
+function enrichInvoicePdfInput(
+  document: SalesDocument,
+  companyResponse: unknown,
+  sellerResponse: unknown,
+  partyResponse: Party | undefined,
+  states: Array<{ code: string; name: string }>,
+): Record<string, unknown> {
+  const company = responseRecord(companyResponse);
+  const sellerSettings = responseRecord(sellerResponse);
+  const seller = mergeAvailableRecords(company, sellerSettings);
+  const companyName =
+    seller.company_name ??
+    seller.name ??
+    company.legal_name ??
+    company.trade_name;
+  if (typeof companyName === "string" && companyName.trim()) {
+    seller.company_name = companyName;
+  }
+
+  const stateNames = new Map(
+    states.map((state) => [state.code, state.name.toUpperCase()]),
+  );
+  const enrichAddress = (value: unknown) => {
+    const address = objectRecord(value);
+    if (!address) return value;
+    const stateCode = String(address.state_code ?? "");
+    const stateName =
+      typeof address.state_name === "string" && address.state_name.trim()
+        ? address.state_name.toUpperCase()
+        : stateNames.get(stateCode);
+    return {
+      ...address,
+      ...(stateName ? { state_name: stateName } : {}),
+    };
+  };
+  if (typeof seller.address === "string") {
+    const stateCode = String(seller.state_code ?? "");
+    seller.address = {
+      address_line1: seller.address,
+      ...(seller.city ? { city: seller.city } : {}),
+      ...(stateCode ? { state_code: stateCode } : {}),
+      ...(stateNames.has(stateCode)
+        ? { state_name: stateNames.get(stateCode) }
+        : {}),
+      ...(seller.postal_code ? { postal_code: seller.postal_code } : {}),
+    };
+  } else if (seller.address) {
+    seller.address = enrichAddress(seller.address);
+  } else {
+    const stateCode = String(seller.state_code ?? "");
+    const stateName = stateNames.get(stateCode);
+    if (stateName) seller.state_name = stateName;
+  }
+
+  const snapshot = objectRecord(document.party);
+  const party = mergeAvailableRecords(objectRecord(partyResponse), snapshot);
+  const snapshotAddresses = Array.isArray(snapshot?.addresses)
+    ? snapshot.addresses
+    : [];
+  const partyAddresses = Array.isArray(partyResponse?.addresses)
+    ? partyResponse.addresses
+    : [];
+  const addresses = (
+    snapshotAddresses.length > 0 ? snapshotAddresses : partyAddresses
+  ).map(enrichAddress);
+  const billingAddress =
+    enrichAddress(snapshot?.billing_address) ??
+    addresses.find((address) => objectRecord(address)?.type === "billing");
+  const shippingAddress =
+    enrichAddress(snapshot?.shipping_address) ??
+    addresses.find((address) => objectRecord(address)?.type === "shipping");
+  const placeCode = String(
+    document.place_of_supply ?? party.state_code ?? "",
+  ).trim();
+  const placeName = stateNames.get(placeCode);
+  party.addresses = addresses;
+  if (billingAddress) party.billing_address = billingAddress;
+  if (shippingAddress) party.shipping_address = shippingAddress;
+  if (placeCode) {
+    party.place_of_supply = {
+      state_code: placeCode,
+      ...(placeName ? { state_name: placeName } : {}),
+    };
+  }
+
+  return { ...document, seller, customer: party };
+}
+
+type IconName =
+  | "plus"
+  | "download"
+  | "mail"
+  | "chat"
+  | "share"
+  | "edit"
+  | "back"
+  | "trash"
+  | "copy"
+  | "file"
+  | "check"
+  | "convert"
+  | "alert"
+  | "chevron-left"
+  | "chevron-right"
+  | "chevron-down"
+  | "info";
+
+const iconPaths: Record<IconName, string> = {
+  plus: "M12 5v14M5 12h14",
+  download: "M12 3v12m0 0l-4-4m4 4l4-4M4 21h16",
+  mail: "M4 6h16v12H4zM4 7l8 6 8-6",
+  chat: "M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z",
+  share: "M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7M16 6l-4-4-4 4M12 2v13",
+  edit: "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z",
+  back: "M19 12H5m6-6l-6 6 6 6",
+  trash: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  file: "M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h6",
+  check: "M5 12l5 5 9-10",
+  convert: "M7 7h11l-3-3m3 3l-3 3M17 17H6l3-3m-3 3l3 3",
+  alert:
+    "M12 9v4M12 17h.01M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z",
+  "chevron-left": "M15 18l-6-6 6-6",
+  "chevron-right": "M9 18l6-6-6-6",
+  "chevron-down": "M6 9l6 6 6-6",
+  info: "M12 8h.01M11 12h1v5h1M12 21a9 9 0 100-18 9 9 0 000 18z",
+};
+
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg
+      className="sx-icon"
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={iconPaths[name]} />
+    </svg>
+  );
+}
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function formatDisplayDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return value;
+  const month = MONTHS[Number(match[2]) - 1];
+  if (!month) return value;
+  return `${Number(match[3])} ${month} ${match[1]}`;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const first = parts[0].charAt(0);
+  const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : "";
+  return (first + last).toUpperCase();
+}
+
+const typeTabs: Array<{ value: string; label: string }> = [
+  { value: "all", label: "All types" },
+  { value: "sales_invoice", label: "Invoices" },
+  { value: "sales_quote", label: "Quotes" },
+  { value: "sales_order", label: "Orders" },
+  { value: "delivery_challan", label: "Challans" },
+  { value: "sales_return", label: "Returns" },
+  { value: "sales_credit_note", label: "Credit notes" },
+];
+
+const statusFilters: Array<{ value: string; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "draft", label: "Draft" },
+  { value: "issued", label: "Issued" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -76,20 +342,38 @@ function errorText(error: unknown): string {
     : "The request could not be completed.";
 }
 
-function StatusChip({ status }: { status: SalesDocument["status"] }) {
-  const icon = status === "draft" ? "○" : status === "issued" ? "✓" : "×";
+function expectsDirectIssue(role?: string | null): boolean {
+  return role === "owner" || role === "admin";
+}
+
+const unexpectedApprovalForDirectIssuer =
+  "The server routed an owner/admin issue request for approval. The invoice remains a draft; the backend must issue owner/admin requests directly.";
+
+function StatusChip({
+  status,
+  approvalStatus,
+}: {
+  status: SalesDocument["status"];
+  approvalStatus?: string | null;
+}) {
+  const pendingApproval = status === "draft" && approvalStatus === "pending";
   return (
-    <span className={`sales-status is-${status}`}>
-      <span aria-hidden="true">{icon}</span>{" "}
-      {status[0].toUpperCase() + status.slice(1)}
+    <span className={`sx-status is-${pendingApproval ? "pending" : status}`}>
+      <span className="sx-status-dot" aria-hidden="true" />
+      {pendingApproval
+        ? "Pending Approval"
+        : status[0].toUpperCase() + status.slice(1)}
     </span>
   );
 }
 
-export function SalesListPage({ permissions, companyId }: Props) {
+export function SalesListPage({ permissions, companyId, role }: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const typeParam = searchParams.get("document_type") ?? "all";
+  const requestedType = searchParams.get("document_type") ?? "sales_invoice";
+  const typeParam = typeTabs.some((tab) => tab.value === requestedType)
+    ? requestedType
+    : "sales_invoice";
   const statusParam = searchParams.get("status") ?? "all";
   const partyParam = searchParams.get("party_id") ?? "";
   const fromDate = searchParams.get("from_date") ?? "";
@@ -99,6 +383,10 @@ export function SalesListPage({ permissions, companyId }: Props) {
   const [cursor, setCursor] = useState("");
   const [previousCursors, setPreviousCursors] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState(25);
+  const [density, setDensity] = useState<"comfortable" | "compact">(
+    "comfortable",
+  );
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
     null,
   );
@@ -111,6 +399,14 @@ export function SalesListPage({ permissions, companyId }: Props) {
     message: string;
   } | null>(null);
   const [reload, setReload] = useState(0);
+  const [issuingDocumentId, setIssuingDocumentId] = useState<string | null>(
+    null,
+  );
+  const [issueNotice, setIssueNotice] = useState("");
+  const [issueError, setIssueError] = useState("");
+  const [adminIssueMismatchIds, setAdminIssueMismatchIds] = useState<
+    Set<string>
+  >(() => new Set());
   const manage = can("sales.manage", permissions);
   const requestKey = JSON.stringify([
     companyId,
@@ -121,6 +417,7 @@ export function SalesListPage({ permissions, companyId }: Props) {
     statusParam,
     toDate,
     typeParam,
+    pageSize,
   ]);
   const loading = settledRequestKey !== requestKey;
   const error =
@@ -141,7 +438,7 @@ export function SalesListPage({ permissions, companyId }: Props) {
             party_id: partyParam || undefined,
             from_date: fromDate || undefined,
             to_date: toDate || undefined,
-            per_page: 25,
+            per_page: pageSize,
             cursor: cursor || undefined,
           },
           controller.signal,
@@ -170,6 +467,7 @@ export function SalesListPage({ permissions, companyId }: Props) {
     statusParam,
     toDate,
     typeParam,
+    pageSize,
     requestKey,
   ]);
 
@@ -204,76 +502,149 @@ export function SalesListPage({ permissions, companyId }: Props) {
     value: string,
   ) => {
     const next = new URLSearchParams(searchParams);
-    if (value === "" || value === "all") next.delete(key);
+    if (value === "" || (value === "all" && key !== "document_type"))
+      next.delete(key);
     else next.set(key, value);
     setSearchParams(next);
     setCursor("");
     setPreviousCursors([]);
   };
 
+  const hasFilters =
+    typeParam !== "sales_invoice" ||
+    statusParam !== "all" ||
+    partyParam !== "" ||
+    fromDate !== "" ||
+    toDate !== "";
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    ["document_type", "status", "party_id", "from_date", "to_date"].forEach(
+      (key) => next.delete(key),
+    );
+    setSearchParams(next);
+    setCursor("");
+    setPreviousCursors([]);
+  };
+  const issueDraft = async (row: SalesDocument) => {
+    if (
+      issuingDocumentId ||
+      row.status !== "draft" ||
+      row.approval_status === "pending" ||
+      row.document_type !== "sales_invoice"
+    )
+      return;
+    if (
+      !window.confirm(
+        "Issuing assigns a document number on the server, posts accounting entries and locks the document. Corrections use credit notes.",
+      )
+    )
+      return;
+    setIssuingDocumentId(row.id);
+    setIssueNotice("");
+    setIssueError("");
+    try {
+      const source = await getSalesDataSource();
+      const warehouseId = row.warehouse_id ?? row.warehouse?.id;
+      const result = warehouseId
+        ? await source.issue(companyId, row.id, warehouseId)
+        : await source.issue(companyId, row.id);
+      setRows((current) =>
+        current.map((item) => (item.id === row.id ? result.document : item)),
+      );
+      if (result.responseStatus === 202 && expectsDirectIssue(role)) {
+        setAdminIssueMismatchIds((current) => new Set(current).add(row.id));
+        setIssueError(unexpectedApprovalForDirectIssuer);
+      } else if (result.responseStatus === 200) {
+        setIssueNotice("Invoice issued successfully.");
+      } else {
+        setIssueNotice(
+          `Issue request #${result.approval.id} submitted; this invoice is pending approval.`,
+        );
+      }
+      setReload((value) => value + 1);
+    } catch (caught) {
+      setIssueError(errorText(caught));
+    } finally {
+      setIssuingDocumentId(null);
+    }
+  };
+  const newDocumentType = isSalesDocumentCreationType(typeParam)
+    ? typeParam
+    : "sales_invoice";
+  const ready = !loading && !error;
+  const statusCounts = {
+    all: rows.length,
+    draft: rows.filter((row) => row.status === "draft").length,
+    issued: rows.filter((row) => row.status === "issued").length,
+    cancelled: rows.filter((row) => row.status === "cancelled").length,
+  };
   return (
-    <section className="sales-page">
-      <header className="page-header sales-header">
-        <div>
-          <p className="eyebrow">Sales</p>
-          <h1 tabIndex={-1}>Sales documents</h1>
-        </div>
-        {manage ? (
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() =>
-              navigate(
-                `/sales/documents/new?type=${typeParam === "all" ? "sales_invoice" : typeParam}`,
-              )
-            }
-          >
-            New document
-          </button>
-        ) : null}
-      </header>
+    <section className="page-content invoice-list-page" aria-label="Invoices">
       <MockModeBanner />
-      <div className="sales-filter-bar">
-        <label>
+      <div className="invoice-toolbar" aria-label="Invoice filters">
+        <label className="invoice-form-field">
           <span>Document type</span>
           <select
+            aria-label="Document type"
             value={typeParam}
             onChange={(event) => setFilter("document_type", event.target.value)}
           >
-            <option value="all">All documents</option>
-            {[
-              "sales_quote",
-              "sales_order",
-              "delivery_challan",
-              "sales_invoice",
-              "sales_return",
-              "sales_credit_note",
-            ].map((type) => (
-              <option key={type} value={type}>
-                {documentTypeLabel(type)}
+            {typeTabs.map((tab) => (
+              <option key={tab.value} value={tab.value}>
+                {tab.label}
               </option>
             ))}
           </select>
         </label>
-        <label>
-          <span>Status</span>
-          <select
-            value={statusParam}
-            onChange={(event) => setFilter("status", event.target.value)}
-          >
-            <option value="all">All statuses</option>
-            <option value="draft">Draft</option>
-            <option value="issued">Issued</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+        <fieldset
+          className="invoice-status-filter"
+          aria-describedby="invoice-status-count-scope"
+        >
+          <legend>Status</legend>
+          {statusFilters.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              aria-label={`${item.label}, ${statusCounts[item.value as keyof typeof statusCounts]} on this page`}
+              aria-pressed={statusParam === item.value}
+              onClick={() => setFilter("status", item.value)}
+            >
+              {item.label}
+              <span aria-hidden="true">
+                {statusCounts[item.value as keyof typeof statusCounts]}
+              </span>
+            </button>
+          ))}
+        </fieldset>
+        <span id="invoice-status-count-scope" className="sr-only">
+          Status counts represent the current page of results.
+        </span>
+        <label className="invoice-form-field">
+          <span>From date</span>
+          <input
+            aria-label="From date"
+            type="date"
+            value={fromDate}
+            onChange={(event) => setFilter("from_date", event.target.value)}
+          />
         </label>
-        <label>
-          <span>Party</span>
+        <label className="invoice-form-field">
+          <span>To date</span>
+          <input
+            aria-label="To date"
+            type="date"
+            value={toDate}
+            onChange={(event) => setFilter("to_date", event.target.value)}
+          />
+        </label>
+        <label className="invoice-form-field">
+          <span>Customer</span>
           <select
+            aria-label="Filter by customer"
             value={partyParam}
             onChange={(event) => setFilter("party_id", event.target.value)}
           >
-            <option value="">All parties</option>
+            <option value="">All customers</option>
             {parties.map((party) => (
               <option key={party.id} value={party.id}>
                 {party.display_name}
@@ -281,109 +652,289 @@ export function SalesListPage({ permissions, companyId }: Props) {
             ))}
           </select>
         </label>
-        <label>
-          <span>From date</span>
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFilter("from_date", event.target.value)}
-          />
-        </label>
-        <label>
-          <span>To date</span>
-          <input
-            type="date"
-            value={toDate}
-            onChange={(event) => setFilter("to_date", event.target.value)}
-          />
-        </label>
+        <div className="invoice-density" role="group" aria-label="Row density">
+          <span>Rows</span>
+          {(["comfortable", "compact"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={density === value}
+              onClick={() => setDensity(value)}
+            >
+              {value === "comfortable" ? "Comfortable" : "Compact"}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="panel sales-table-panel">
-        {loading ? (
-          <div className="empty-state" role="status">
-            Loading documents…
-          </div>
+
+      <div className="invoice-list-meta">
+        <p aria-live="polite">
+          {rows.length}{" "}
+          {typeParam === "sales_invoice" ? "invoices" : "documents"} on this
+          page
+        </p>
+        <div className="invoice-list-meta-actions">
+          <span>
+            {typeTabs.find((tab) => tab.value === typeParam)?.label ??
+              "Invoices"}
+          </span>
+          {hasFilters ? (
+            <button
+              type="button"
+              className="invoice-clear-filters"
+              onClick={clearFilters}
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </div>
+        {issueNotice ? (
+          <p className="invoice-action-notice" role="status">
+            {issueNotice}
+          </p>
         ) : null}
-        {!loading && error ? (
-          <div className="empty-state" role="alert">
-            <h2>Documents could not be loaded</h2>
-            <p>{error}</p>
+        {issueError ? (
+          <p className="invoice-action-error" role="alert">
+            Could not issue invoice: {issueError}
+          </p>
+        ) : null}
+      </div>
+
+      {loading ? (
+        <div className="invoice-table-scroll">
+          <table className="invoice-table" aria-label="Loading invoices">
+            <tbody aria-busy="true">
+              {Array.from({ length: 7 }, (_, index) => (
+                <tr className="invoice-skeleton-row" key={index}>
+                  <td colSpan={8}>
+                    <span className="loading-skeleton" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="sr-only" role="status">
+            Loading invoices.
+          </p>
+        </div>
+      ) : error ? (
+        <div className="invoice-state-panel" role="alert">
+          <h2>Invoices unavailable</h2>
+          <p>{error}</p>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setReload((value) => value + 1)}
+          >
+            Retry
+          </button>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="invoice-state-panel">
+          <span className="invoice-empty-mark" aria-hidden="true">
+            □
+          </span>
+          <h2>No matching documents</h2>
+          <p>
+            {hasFilters
+              ? "Try changing the filters or clear them to see more documents."
+              : "Create your first invoice to see it here."}
+          </p>
+          {hasFilters ? (
             <button
               type="button"
               className="secondary-button"
-              onClick={() => setReload((value) => value + 1)}
+              onClick={clearFilters}
             >
-              Retry
+              Clear filters
             </button>
-          </div>
-        ) : null}
-        {!loading && !error && rows.length === 0 ? (
-          <div className="empty-state">
-            <h2>No sales documents</h2>
-            {manage ? (
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() =>
-                  navigate("/sales/documents/new?type=sales_invoice")
-                }
-              >
-                New document
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {!loading && !error && rows.length > 0 ? (
-          <div className="table-scroll">
-            <table className="sales-table">
-              <thead>
-                <tr>
-                  <th>Number</th>
-                  <th>Type</th>
-                  <th>Party</th>
-                  <th>Document date</th>
-                  <th>Due date</th>
-                  <th>Status</th>
-                  <th className="number-cell">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
+          ) : null}
+          {manage ? (
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => navigate(`/invoices/new?type=${newDocumentType}`)}
+            >
+              New invoice
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div
+          className={`invoice-table-scroll ${density === "compact" ? "is-compact" : ""}`}
+        >
+          <table className="invoice-table">
+            <thead>
+              <tr>
+                <th scope="col">Number</th>
+                <th scope="col">Customer</th>
+                <th scope="col">Date</th>
+                <th scope="col">Due date</th>
+                <th scope="col" className="is-numeric">
+                  Amount
+                </th>
+                <th scope="col" className="is-numeric">
+                  Balance
+                </th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const customerName =
+                  row.party?.display_name ?? `Customer ${row.party_id}`;
+                const amount =
+                  row.totals?.grand_total ?? row.totals?.total ?? "—";
+                const unexpectedAdminApproval = adminIssueMismatchIds.has(
+                  row.id,
+                );
+                const pendingApproval =
+                  row.status === "draft" &&
+                  row.approval_status === "pending" &&
+                  !unexpectedAdminApproval;
+                const overdue =
+                  row.status === "issued" &&
+                  row.due_date !== undefined &&
+                  row.due_date !== null &&
+                  row.due_date < new Date().toISOString().slice(0, 10) &&
+                  row.balance !== undefined &&
+                  row.balance !== null &&
+                  compareMoney(row.balance, "0.00") > 0;
+                const detailPath = `/invoices/${encodeURIComponent(row.id)}`;
+                return (
                   <tr key={row.id}>
                     <td>
-                      <Link to={`/sales/documents/${row.id}`}>
-                        {row.document_number ?? row.number ?? "Draft"}
+                      <Link
+                        className="invoice-number-link"
+                        to={detailPath}
+                        aria-label={`Open ${row.document_number ?? row.number ?? (pendingApproval ? "pending approval" : "draft")} details`}
+                      >
+                        {row.document_number ??
+                          row.number ??
+                          (pendingApproval ? "Pending Approval" : "Draft")}
                       </Link>
+                      <small className="invoice-customer-gstin">
+                        {documentTypeLabel(row.document_type)}
+                      </small>
                     </td>
-                    <td>{documentTypeLabel(row.document_type)}</td>
                     <td>
-                      {row.party?.display_name ?? `Party ${row.party_id}`}
+                      <strong className="invoice-customer-name">
+                        {customerName}
+                      </strong>
+                      {row.party?.gstin ? (
+                        <small className="invoice-customer-gstin">
+                          {row.party.gstin}
+                        </small>
+                      ) : null}
                     </td>
-                    <td>{row.document_date}</td>
-                    <td>{row.due_date ?? "—"}</td>
+                    <td>{formatDisplayDate(row.document_date)}</td>
                     <td>
-                      <StatusChip status={row.status} />
+                      {overdue ? (
+                        <span className="invoice-overdue">
+                          Overdue · {formatDisplayDate(row.due_date ?? "")}
+                        </span>
+                      ) : row.due_date ? (
+                        formatDisplayDate(row.due_date)
+                      ) : (
+                        "—"
+                      )}
                     </td>
-                    <td className="number-cell">
-                      {(row.totals?.grand_total ?? row.totals?.total)
-                        ? formatIndianRupees(
-                            row.totals?.grand_total ??
-                              row.totals?.total ??
-                              "0.00",
-                          )
+                    <td className="invoice-amount">
+                      {typeof amount === "string"
+                        ? formatIndianRupees(amount)
                         : "—"}
                     </td>
+                    <td className="invoice-amount">
+                      {row.balance !== undefined && row.balance !== null
+                        ? formatIndianRupees(row.balance)
+                        : "—"}
+                    </td>
+                    <td>
+                      <span
+                        className={`status-chip invoice-status ${pendingApproval ? "pending" : row.status}`}
+                      >
+                        <span aria-hidden="true">
+                          {row.status === "issued"
+                            ? "✓"
+                            : row.status === "cancelled"
+                              ? "×"
+                              : "○"}
+                        </span>
+                        {pendingApproval
+                          ? "Pending Approval"
+                          : row.status[0].toUpperCase() + row.status.slice(1)}
+                      </span>
+                    </td>
+                    <td>
+                      <details className="invoice-row-menu">
+                        <summary
+                          aria-label={`Actions for ${row.document_number ?? row.number ?? "draft"}`}
+                        >
+                          More
+                        </summary>
+                        <div role="group" aria-label="Invoice actions">
+                          <Link to={detailPath}>View details</Link>
+                          {manage &&
+                          row.status === "draft" &&
+                          row.document_type === "sales_invoice" ? (
+                            <button
+                              type="button"
+                              disabled={
+                                issuingDocumentId !== null ||
+                                pendingApproval ||
+                                unexpectedAdminApproval
+                              }
+                              onClick={() => void issueDraft(row)}
+                            >
+                              {unexpectedAdminApproval
+                                ? "Issue unavailable"
+                                : pendingApproval
+                                  ? "Pending approval"
+                                  : issuingDocumentId === row.id
+                                    ? "Submitting…"
+                                    : "Issue invoice"}
+                            </button>
+                          ) : null}
+                        </div>
+                      </details>
+                    </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-        {!loading && !error ? (
-          <div className="sales-pagination">
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {ready ? (
+        <footer className="invoice-pagination">
+          <p>
+            Page {previousCursors.length + 1} · {rows.length} documents
+          </p>
+          <label>
+            <span>Rows per page</span>
+            <select
+              aria-label="Rows per page"
+              value={pageSize}
+              onChange={(event) => {
+                setPageSize(Number(event.target.value));
+                setCursor("");
+                setPreviousCursors([]);
+              }}
+            >
+              {[10, 25, 50].map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="invoice-page-controls">
             <button
               type="button"
               className="secondary-button"
+              aria-label="Previous page"
               disabled={previousCursors.length === 0}
               onClick={() => {
                 setCursor(previousCursors[previousCursors.length - 1] ?? "");
@@ -395,6 +946,7 @@ export function SalesListPage({ permissions, companyId }: Props) {
             <button
               type="button"
               className="secondary-button"
+              aria-label="Next page"
               disabled={!nextCursor}
               onClick={() => {
                 setPreviousCursors((current) => [...current, cursor]);
@@ -404,8 +956,8 @@ export function SalesListPage({ permissions, companyId }: Props) {
               Next
             </button>
           </div>
-        ) : null}
-      </div>
+        </footer>
+      ) : null}
     </section>
   );
 }
@@ -470,96 +1022,102 @@ function SharesList({
   }, [companyId, documentId, cursor]);
 
   return (
-    <div className="panel sales-shares-panel">
-      <div className="sales-lines-heading">
+    <div className="sx-card sx-shares">
+      <div className="sx-card-head">
         <h2>Shares</h2>
         {onClose ? (
-          <button type="button" className="secondary-button" onClick={onClose}>
+          <button
+            type="button"
+            className="sx-btn sx-btn-ghost sx-btn-sm"
+            onClick={onClose}
+          >
             Close
           </button>
         ) : null}
       </div>
-      {loading ? <p role="status">Loading shares…</p> : null}
+      {loading ? (
+        <p role="status" className="sx-muted-text">
+          Loading shares…
+        </p>
+      ) : null}
       {error ? (
-        <div role="alert" className="error-summary">
+        <div role="alert" className="sx-alert is-danger">
           <p>{error.message}</p>
-          {error.requestId ? <p>Request ID: {error.requestId}</p> : null}
+          {error.requestId ? (
+            <p className="sx-alert-meta">Request ID: {error.requestId}</p>
+          ) : null}
           <button
             type="button"
-            className="secondary-button"
+            className="sx-btn sx-btn-secondary sx-btn-sm"
             onClick={() => retryRef.current()}
           >
             Retry
           </button>
         </div>
       ) : null}
-      {!loading && !error && rows.length === 0 ? <p>No shares yet.</p> : null}
+      {!loading && !error && rows.length === 0 ? (
+        <p className="sx-muted-text">No shares yet.</p>
+      ) : null}
       {!loading && rows.length > 0 ? (
         <>
-          <div className="table-scroll">
-            <table className="sales-table">
-              <thead>
-                <tr>
-                  <th>Channel</th>
-                  <th>Recipient</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const channel = row.channel ?? "share";
-                  const recipient =
-                    row.recipient_masked ??
-                    row.recipient ??
-                    row.email ??
-                    row.phone ??
-                    "—";
-                  const masked =
-                    recipient === "—"
-                      ? recipient
-                      : (row.recipient_masked ??
-                        maskOutputRecipient(recipient, channel));
-                  return (
-                    <tr key={row.id}>
-                      <td>{channel}</td>
-                      <td>{masked}</td>
-                      <td>
-                        <span className={`sales-status is-${row.status}`}>
-                          <StatusIcon status={row.status} />
-                          {row.status}
-                        </span>
-                      </td>
-                      <td>
-                        {row.created_at
-                          ? (formatFinanceDateTime(row.created_at) ??
-                            row.created_at)
-                          : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="sales-pagination">
+          <ul className="sx-share-list">
+            {rows.map((row) => {
+              const channel = row.channel ?? "share";
+              const recipient =
+                row.recipient_masked ??
+                row.recipient ??
+                row.email ??
+                row.phone ??
+                "—";
+              const masked =
+                recipient === "—"
+                  ? recipient
+                  : (row.recipient_masked ??
+                    maskOutputRecipient(recipient, channel));
+              return (
+                <li key={row.id} className="sx-share-item">
+                  <span className="sx-share-icon">
+                    <StatusIcon status={row.status} />
+                  </span>
+                  <span className="sx-share-body">
+                    <span className="sx-share-title">
+                      <span className="sx-share-channel">{channel}</span>
+                      <span className="sx-share-recipient">{masked}</span>
+                    </span>
+                    <span className="sx-cell-sub">
+                      {row.created_at
+                        ? (formatFinanceDateTime(row.created_at) ??
+                          row.created_at)
+                        : "—"}
+                    </span>
+                  </span>
+                  <span className={`sx-status is-${row.status}`}>
+                    <span className="sx-status-dot" aria-hidden="true" />
+                    {row.status}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="sx-pagination sx-pagination-compact">
             {previous ? (
               <button
                 type="button"
-                className="secondary-button"
+                className="sx-btn sx-btn-secondary sx-btn-sm"
                 onClick={() => {
                   setLoading(true);
                   setError(undefined);
                   setCursor(previous);
                 }}
               >
+                <Icon name="chevron-left" />
                 Previous
               </button>
             ) : null}
             {next ? (
               <button
                 type="button"
-                className="secondary-button"
+                className="sx-btn sx-btn-secondary sx-btn-sm"
                 onClick={() => {
                   setLoading(true);
                   setError(undefined);
@@ -567,6 +1125,7 @@ function SharesList({
                 }}
               >
                 Next
+                <Icon name="chevron-right" />
               </button>
             ) : null}
           </div>
@@ -719,81 +1278,108 @@ function EmailDialog({
   };
 
   return (
-    <div className="system-dialog-backdrop" role="presentation">
+    <div className="sx-modal-backdrop" role="presentation">
       <div
-        className="system-dialog"
+        className="sx-modal"
         role="dialog"
+        aria-modal="true"
         aria-labelledby="email-title"
       >
-        <h2 id="email-title">Email document</h2>
-        <p>
-          Default address: <strong>{defaultEmail || "No party email"}</strong>
-        </p>
-        <p>{hint || "The server is authoritative for address validation."}</p>
-        <label>
-          <span>Email override</span>
-          <input
-            type="email"
-            value={override}
-            onChange={(event) => {
-              setOverride(event.target.value);
-              keyRef.current = null;
-            }}
-          />
-        </label>
-        {serverErrors.map((item) => (
-          <p className="field-error" role="alert" key={item}>
-            {item}
-          </p>
-        ))}
-        {conflict ? (
-          <div role="alert" className="error-summary">
-            <p>{conflict}</p>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                keyRef.current = newIdempotencyKey();
-                setConflict("");
-              }}
-            >
-              Start a new send
-            </button>
-          </div>
-        ) : null}
-        {message ? <p role="status">{message}</p> : null}
-        {countdown !== null && countdown > 0 ? (
-          <p role="status">Retry available in {countdown} seconds.</p>
-        ) : null}
-        {queued ? (
-          <p>
-            Queued delivery: {queued.channel ?? "email"} — {queued.status}
-          </p>
-        ) : null}
-        {queued?.status === "failed" ? (
+        <div className="sx-modal-head">
+          <span className="sx-modal-icon">
+            <Icon name="mail" />
+          </span>
           <div>
-            <p>The email delivery failed.</p>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={tryAgain}
-            >
-              Try again
-            </button>
+            <h2 id="email-title">Email document</h2>
+            <p className="sx-muted-text">
+              Queue a document email to your customer.
+            </p>
           </div>
-        ) : null}
-        <div className="system-dialog-actions">
-          <button type="button" className="secondary-button" onClick={onClose}>
+        </div>
+        <div className="sx-modal-body">
+          <div className="sx-recipient">
+            <span className="sx-recipient-label">Default address</span>
+            <strong>{defaultEmail || "No party email"}</strong>
+          </div>
+          <label className="sx-field">
+            <span>Email override</span>
+            <input
+              type="email"
+              aria-label="Email override"
+              value={override}
+              onChange={(event) => {
+                setOverride(event.target.value);
+                keyRef.current = null;
+              }}
+            />
+            <small className={hint ? "sx-field-error" : "sx-field-hint"}>
+              {hint || "The server is authoritative for address validation."}
+            </small>
+          </label>
+          {serverErrors.map((item) => (
+            <p className="sx-field-error" role="alert" key={item}>
+              {item}
+            </p>
+          ))}
+          {conflict ? (
+            <div role="alert" className="sx-alert is-danger">
+              <p>{conflict}</p>
+              <button
+                type="button"
+                className="sx-btn sx-btn-secondary sx-btn-sm"
+                onClick={() => {
+                  keyRef.current = newIdempotencyKey();
+                  setConflict("");
+                }}
+              >
+                Start a new send
+              </button>
+            </div>
+          ) : null}
+          {message ? (
+            <p role="status" className="sx-alert is-info">
+              {message}
+            </p>
+          ) : null}
+          {countdown !== null && countdown > 0 ? (
+            <p role="status" className="sx-alert is-warning">
+              Retry available in {countdown} seconds.
+            </p>
+          ) : null}
+          {queued ? (
+            <p className="sx-alert is-success">
+              Queued delivery: {queued.channel ?? "email"} — {queued.status}
+            </p>
+          ) : null}
+          {queued?.status === "failed" ? (
+            <div>
+              <p>The email delivery failed.</p>
+              <button
+                type="button"
+                className="sx-btn sx-btn-secondary sx-btn-sm"
+                onClick={tryAgain}
+              >
+                Try again
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <div className="sx-modal-actions">
+          <button
+            type="button"
+            className="sx-btn sx-btn-secondary"
+            onClick={onClose}
+          >
             Close
           </button>
           {conflict ? null : (
             <button
               type="button"
-              className="primary-button"
+              className="sx-btn sx-btn-primary"
               disabled={busy || (countdown !== null && countdown > 0)}
               onClick={() => void submit()}
             >
-              Send email
+              {busy ? "Sending…" : "Send email"}
             </button>
           )}
         </div>
@@ -947,152 +1533,176 @@ function ConversionDialog({
   };
 
   return (
-    <div className="system-dialog-backdrop" role="presentation">
+    <div className="sx-modal-backdrop" role="presentation">
       <div
-        className="system-dialog sales-conversion-dialog"
+        className="sx-modal sales-conversion-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="conversion-title"
       >
-        <h2 id="conversion-title">{documentTypeLabel(target)}</h2>
-        <label>
-          <span>Document date</span>
-          <input
-            type="date"
-            value={documentDate}
-            onChange={(event) => setDocumentDate(event.target.value)}
-          />
-        </label>
-        {!partial ? (
-          <label>
-            <span>Due date</span>
+        <div className="sx-modal-head">
+          <span className="sx-modal-icon">
+            <Icon name="convert" />
+          </span>
+          <div>
+            <h2 id="conversion-title">{documentTypeLabel(target)}</h2>
+            <p className="sx-muted-text">
+              Create a draft from the source document.
+            </p>
+          </div>
+        </div>
+        <div className="sx-modal-body">
+          <label className="sx-field">
+            <span>Document date</span>
             <input
               type="date"
-              value={dueDate}
-              onChange={(event) => setDueDate(event.target.value)}
+              value={documentDate}
+              onChange={(event) => setDocumentDate(event.target.value)}
             />
           </label>
-        ) : null}
-        <label>
-          <span>Reference</span>
-          <input
-            value={reference}
-            onChange={(event) => setReference(event.target.value)}
-          />
-        </label>
-        {!partial ? (
-          <label>
-            <span>Notes</span>
-            <textarea
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
+          {!partial ? (
+            <label className="sx-field">
+              <span>Due date</span>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+            </label>
+          ) : null}
+          <label className="sx-field">
+            <span>Reference</span>
+            <input
+              value={reference}
+              onChange={(event) => setReference(event.target.value)}
             />
           </label>
-        ) : null}
-        {!partial ? (
-          <fieldset>
-            <legend>Lines</legend>
-            <label>
-              <input
-                type="radio"
-                name="conversion-lines"
-                checked={!chooseLines}
-                onChange={() => setChooseLines(false)}
+          {!partial ? (
+            <label className="sx-field">
+              <span>Notes</span>
+              <textarea
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
               />
-              Copy all lines
             </label>
-            <label>
-              <input
-                type="radio"
-                name="conversion-lines"
-                checked={chooseLines}
-                onChange={() => setChooseLines(true)}
-              />
-              Choose lines and quantities
-            </label>
-          </fieldset>
-        ) : (
-          <p>Choose quantities for the return from the source invoice.</p>
-        )}
-        {chooseLines || partial ? (
-          <div className="sales-conversion-lines">
-            {lines.map((line, index) => {
-              const rowKey = line.id ?? String(index);
-              const maximum = partial
-                ? conversionSourceQuantity(line)
-                : (line.quantity ?? "0");
-              return (
-                <label key={rowKey}>
-                  <span>
-                    {line.variant?.name ??
-                      line.description ??
-                      line.variant_id ??
-                      `Line ${index + 1}`}
-                    {" — source quantity "}
-                    {maximum}
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    max={maximum}
-                    step="0.001"
-                    value={quantities[rowKey] ?? "0"}
-                    aria-label={`Quantity for line ${index + 1}`}
-                    onChange={(event) =>
-                      setQuantities((current) => ({
-                        ...current,
-                        [rowKey]: event.target.value,
-                      }))
-                    }
-                  />
-                  {lineErrors[index]?.map((error) => (
-                    <span className="field-error" role="alert" key={error}>
-                      {error}
+          ) : null}
+          {!partial ? (
+            <fieldset>
+              <legend>Lines</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="conversion-lines"
+                  checked={!chooseLines}
+                  onChange={() => setChooseLines(false)}
+                />
+                Copy all lines
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="conversion-lines"
+                  checked={chooseLines}
+                  onChange={() => setChooseLines(true)}
+                />
+                Choose lines and quantities
+              </label>
+            </fieldset>
+          ) : (
+            <p className="sx-field-hint">
+              Choose quantities for the return from the source invoice.
+            </p>
+          )}
+          {chooseLines || partial ? (
+            <div className="sales-conversion-lines">
+              {lines.map((line, index) => {
+                const rowKey = line.id ?? String(index);
+                const maximum = partial
+                  ? conversionSourceQuantity(line)
+                  : (line.quantity ?? "0");
+                return (
+                  <label key={rowKey} className="sx-field">
+                    <span>
+                      {line.variant?.name ??
+                        line.description ??
+                        line.variant_id ??
+                        `Line ${index + 1}`}
+                      {" — source quantity "}
+                      {maximum}
                     </span>
-                  ))}
-                </label>
-              );
-            })}
-          </div>
-        ) : null}
-        {summaryErrors.length > 0 ? (
-          <div role="alert" className="error-summary">
-            {summaryErrors.map((error) => (
-              <p key={error}>{error}</p>
-            ))}
-          </div>
-        ) : null}
-        {message ? <p role="alert">{message}</p> : null}
-        {conflict ? (
+                    <input
+                      type="number"
+                      min="0"
+                      max={maximum}
+                      step="0.001"
+                      value={quantities[rowKey] ?? "0"}
+                      aria-label={`Quantity for line ${index + 1}`}
+                      onChange={(event) =>
+                        setQuantities((current) => ({
+                          ...current,
+                          [rowKey]: event.target.value,
+                        }))
+                      }
+                    />
+                    {lineErrors[index]?.map((error) => (
+                      <span className="sx-field-error" role="alert" key={error}>
+                        {error}
+                      </span>
+                    ))}
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
+          {summaryErrors.length > 0 ? (
+            <div role="alert" className="sx-alert is-danger">
+              {summaryErrors.map((error) => (
+                <p key={error}>{error}</p>
+              ))}
+            </div>
+          ) : null}
+          {message ? (
+            <p role="alert" className="sx-alert is-danger">
+              {message}
+            </p>
+          ) : null}
+          {conflict ? (
+            <button
+              type="button"
+              className="sx-btn sx-btn-secondary sx-btn-sm"
+              onClick={() => {
+                keyRef.current = null;
+                payloadRef.current = "";
+                setConflict(false);
+              }}
+            >
+              Start a new conversion
+            </button>
+          ) : null}
+          {countdown !== null && countdown > 0 ? (
+            <p role="status" className="sx-alert is-warning">
+              Retry available in {countdown} seconds.
+            </p>
+          ) : null}
+        </div>
+        <div className="sx-modal-actions">
           <button
             type="button"
-            className="secondary-button"
-            onClick={() => {
-              keyRef.current = null;
-              payloadRef.current = "";
-              setConflict(false);
-            }}
+            className="sx-btn sx-btn-secondary"
+            onClick={onClose}
           >
-            Start a new conversion
-          </button>
-        ) : null}
-        {countdown !== null && countdown > 0 ? (
-          <p role="status">Retry available in {countdown} seconds.</p>
-        ) : null}
-        <div className="system-dialog-actions">
-          <button type="button" className="secondary-button" onClick={onClose}>
             Close
           </button>
           {!conflict ? (
             <button
               type="button"
-              className="primary-button"
+              className="sx-btn sx-btn-primary"
               disabled={
                 busy || !documentDate || (countdown !== null && countdown > 0)
               }
               onClick={() => void submit()}
             >
-              Create draft
+              {busy ? "Creating…" : "Create draft"}
             </button>
           ) : null}
         </div>
@@ -1101,7 +1711,7 @@ function ConversionDialog({
   );
 }
 
-export function SalesDetailPage({ permissions, companyId }: Props) {
+export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [document, setDocument] = useState<SalesDocument | null>(null);
@@ -1112,6 +1722,11 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState("");
+  const [issueBusy, setIssueBusy] = useState(false);
+  const [issueError, setIssueError] = useState("");
+  const [issueNotice, setIssueNotice] = useState("");
+  const [downloadError, setDownloadError] = useState("");
+  const [adminIssueMismatch, setAdminIssueMismatch] = useState(false);
   const [requestError, setRequestError] = useState<{
     key: string;
     message: string;
@@ -1143,23 +1758,35 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
 
   if (loading)
     return (
-      <div className="empty-state" role="status">
-        Loading document…
-      </div>
+      <section className="sales-page sx">
+        <div className="sx-empty sx-card" role="status">
+          Loading document…
+        </div>
+      </section>
     );
   if (error)
     return (
-      <div className="empty-state" role="alert">
-        <h1>Document unavailable</h1>
-        <p>{error}</p>
-      </div>
+      <section className="sales-page sx">
+        <div className="sx-empty sx-card" role="alert">
+          <span className="sx-empty-icon is-danger">
+            <Icon name="alert" />
+          </span>
+          <h1>Document unavailable</h1>
+          <p>{error}</p>
+        </div>
+      </section>
     );
   if (!document)
     return (
-      <div className="empty-state" role="alert">
-        <h1>Document unavailable</h1>
-        <p>404: The document was not found.</p>
-      </div>
+      <section className="sales-page sx">
+        <div className="sx-empty sx-card" role="alert">
+          <span className="sx-empty-icon is-danger">
+            <Icon name="alert" />
+          </span>
+          <h1>Document unavailable</h1>
+          <p>404: The document was not found.</p>
+        </div>
+      </section>
     );
   const totals = document.totals ?? {};
   const downloadable =
@@ -1170,12 +1797,78 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
 
   const download = async () => {
     if (!id) return;
-    const source = await getSalesDataSource();
-    const blob = await source.downloadPdf(companyId, id);
-    const url = URL.createObjectURL(blob);
-    const anchor = documentObjectUrlAnchor(url);
-    anchor.click();
-    URL.revokeObjectURL(url);
+    try {
+      setDownloadError("");
+      const seller = await apiRequest<unknown>(
+        "/api/v1/company/seller-settings",
+        { scope: "company", companyId },
+      );
+      if (document.document_type !== "sales_invoice") {
+        await printFrontendDocument(document, seller, companyId);
+        return;
+      }
+
+      const [company, partySource, states] = await Promise.all([
+        apiRequest<unknown>("/api/v1/company", {
+          scope: "company",
+          companyId,
+        }),
+        getPartyDataSource(),
+        getStates(),
+      ]);
+      const party = document.party_id
+        ? await partySource.get(companyId, document.party_id)
+        : undefined;
+      const pdfInput = enrichInvoicePdfInput(
+        document,
+        company,
+        seller,
+        party,
+        states,
+      );
+      await printFrontendDocument(pdfInput, seller, companyId);
+    } catch (caught) {
+      setDownloadError(`Could not generate invoice PDF: ${errorText(caught)}`);
+    }
+  };
+
+  const issueDraft = async () => {
+    if (!id || !canManage || issueBusy || document.status !== "draft") return;
+    if (document.approval_status === "pending") {
+      setIssueNotice("This invoice is pending approval.");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Issuing assigns a document number on the server, posts accounting entries and locks the document. Corrections use credit notes.",
+      )
+    )
+      return;
+    setIssueBusy(true);
+    setIssueError("");
+    setIssueNotice("");
+    try {
+      const source = await getSalesDataSource();
+      const warehouseId = document.warehouse_id ?? document.warehouse?.id;
+      const result = warehouseId
+        ? await source.issue(companyId, id, warehouseId)
+        : await source.issue(companyId, id);
+      setDocument(result.document);
+      if (result.responseStatus === 202 && expectsDirectIssue(role)) {
+        setAdminIssueMismatch(true);
+        setIssueError(unexpectedApprovalForDirectIssuer);
+      } else if (result.responseStatus === 200) {
+        setIssueNotice("Invoice issued successfully.");
+      } else {
+        setIssueNotice(
+          `Issue request #${result.approval.id} submitted; this invoice is pending approval.`,
+        );
+      }
+    } catch (caught) {
+      setIssueError(errorText(caught));
+    } finally {
+      setIssueBusy(false);
+    }
   };
 
   const shareViaWhatsApp = async () => {
@@ -1223,38 +1916,80 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
   const hasOutputActions = downloadable || canEmail;
   const showActions =
     document.status === "issued" && (hasOutputActions || canManage);
+  const documentNumber =
+    document.document_number ??
+    document.number ??
+    (document.approval_status === "pending" && !adminIssueMismatch
+      ? "Pending Approval"
+      : "Draft");
+  const partyName = document.party?.display_name ?? document.party_id;
+  const totalEntries = Object.entries(totals).filter(
+    ([key, value]) =>
+      value !== undefined &&
+      value !== null &&
+      key !== "grand_total" &&
+      key !== "total",
+  );
+  const headlineTotal = totals.grand_total ?? totals.total;
 
   return (
-    <section className="sales-page">
-      <header className="page-header sales-header">
-        <div>
-          <p className="eyebrow">{documentTypeLabel(document.document_type)}</p>
-          <h1 tabIndex={-1}>
-            {document.document_number ?? document.number ?? "Draft"}
-          </h1>
+    <section className="sales-page sx">
+      <nav className="sx-breadcrumb" aria-label="Breadcrumb">
+        <Link to="/invoices">
+          <Icon name="back" />
+          Invoices
+        </Link>
+      </nav>
+      <header className="sx-header">
+        <div className="sx-title-block">
+          <div className="sx-title-row">
+            <h1 tabIndex={-1}>{documentNumber}</h1>
+            <StatusChip
+              status={document.status}
+              approvalStatus={
+                adminIssueMismatch ? null : document.approval_status
+              }
+            />
+          </div>
+          <p className="sx-subtitle">
+            {documentTypeLabel(document.document_type)} for {partyName}
+          </p>
         </div>
-        <div className="sales-actions">
+        <div className="sx-actions">
           {showActions ? (
-            <details className="sales-share-menu">
-              <summary className="secondary-button">
+            <details className="sx-menu">
+              <summary className="sx-btn sx-btn-secondary">
+                <Icon name="share" />
                 {hasOutputActions ? "Share" : "Actions"}
+                <Icon name="chevron-down" />
               </summary>
-              <div className="sales-share-menu-content">
+              <div className="sx-menu-content">
                 {downloadable ? (
-                  <button type="button" onClick={() => void download()}>
+                  <button
+                    type="button"
+                    className="sx-menu-item"
+                    onClick={() => void download()}
+                  >
+                    <Icon name="download" />
                     Download PDF
                   </button>
                 ) : null}
                 {canEmail ? (
-                  <button type="button" onClick={() => setEmailOpen(true)}>
+                  <button
+                    type="button"
+                    className="sx-menu-item"
+                    onClick={() => setEmailOpen(true)}
+                  >
+                    <Icon name="mail" />
                     Email document
                   </button>
                 ) : null}
                 {downloadable ? (
-                  <>
-                    <label>
+                  <div className="sx-menu-section">
+                    <label className="sx-field">
                       <span>WhatsApp phone override</span>
                       <input
+                        placeholder="+91 98765 43210"
                         value={whatsappPhone}
                         onChange={(event) =>
                           setWhatsappPhone(event.target.value)
@@ -1262,34 +1997,38 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
                       />
                     </label>
                     {!isValidPhone(whatsappPhone) ? (
-                      <p className="field-error" role="alert">
+                      <p className="sx-field-error" role="alert">
                         Use digits and an optional leading + only.
                       </p>
                     ) : null}
                     <button
                       type="button"
+                      className="sx-menu-item"
                       disabled={!isValidPhone(whatsappPhone)}
                       onClick={() => void shareViaWhatsApp()}
                     >
+                      <Icon name="chat" />
                       Share via WhatsApp
                     </button>
-                    <p>
+                    <p className="sx-field-hint">
                       This only opens WhatsApp. Nothing is sent until you send
                       it there.
                     </p>
                     {whatsappError ? (
-                      <p className="field-error" role="alert">
+                      <p className="sx-field-error" role="alert">
                         {whatsappError}
                       </p>
                     ) : null}
-                  </>
+                  </div>
                 ) : null}
                 {targets.map((target) => (
                   <button
                     key={target}
                     type="button"
+                    className="sx-menu-item"
                     onClick={() => setConversionTarget(target)}
                   >
+                    <Icon name="convert" />
                     {target === "sales_return"
                       ? "Create return"
                       : target === "sales_credit_note"
@@ -1300,16 +2039,17 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
                 {canCancel ? (
                   <button
                     type="button"
-                    className="danger-button"
+                    className="sx-menu-item"
                     onClick={() => setCancelOpen(true)}
                   >
+                    <Icon name="trash" />
                     Cancel document
                   </button>
                 ) : null}
                 {canManage &&
                 (document.document_type === "sales_invoice" ||
                   document.document_type === "sales_return") ? (
-                  <p>
+                  <p className="sx-field-hint">
                     Invoices and returns with posted journals cannot be
                     cancelled.
                     {document.document_type === "sales_invoice" ? (
@@ -1317,9 +2057,7 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
                     ) : document.source_document_id ? (
                       <>
                         {" "}
-                        <Link
-                          to={`/sales/documents/${document.source_document_id}`}
-                        >
+                        <Link to={`/invoices/${document.source_document_id}`}>
                           Create a credit note from the original invoice
                         </Link>
                         .
@@ -1335,114 +2073,233 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
           {canManage && document.status === "draft" ? (
             <button
               type="button"
-              className="secondary-button"
-              onClick={() => navigate(`/sales/documents/${document.id}/edit`)}
+              className="sx-btn sx-btn-primary"
+              disabled={issueBusy || document.approval_status === "pending"}
+              onClick={() => void issueDraft()}
             >
+              {adminIssueMismatch
+                ? "Issue unavailable"
+                : issueBusy
+                  ? "Issuing…"
+                  : "Issue invoice"}
+            </button>
+          ) : null}
+          {canManage && document.status === "draft" ? (
+            <button
+              type="button"
+              className="sx-btn sx-btn-secondary"
+              onClick={() => navigate(`/invoices/${document.id}/edit`)}
+            >
+              <Icon name="edit" />
               Edit draft
             </button>
           ) : null}
         </div>
       </header>
       <MockModeBanner />
-      <div className="sales-detail-grid">
-        <div className="panel">
-          <StatusChip status={document.status} />
-          <dl className="sales-facts">
-            <dt>Party</dt>
-            <dd>{document.party?.display_name ?? document.party_id}</dd>
-            <dt>Document date</dt>
-            <dd>{document.document_date}</dd>
-            <dt>Due date</dt>
-            <dd>{document.due_date ?? "—"}</dd>
-            <dt>Place of supply</dt>
-            <dd>{document.place_of_supply ?? "—"}</dd>
-            <dt>Supply category</dt>
-            <dd>{document.supply_category ?? "domestic"}</dd>
-            <dt>Financial year</dt>
-            <dd>{document.financial_year_id ?? "—"}</dd>
-          </dl>
-        </div>
-      </div>
-      <SalesRelationships document={document} />
-      {document.status === "issued" && downloadable ? (
-        <SharesList companyId={companyId} documentId={document.id} />
+      {issueNotice ? (
+        <p className="sx-alert is-warning" role="status">
+          {issueNotice}
+        </p>
+      ) : document.approval_status === "pending" && !adminIssueMismatch ? (
+        <p className="sx-alert is-warning" role="status">
+          This invoice is pending approval.
+        </p>
       ) : null}
-      <div className="panel sales-lines-panel">
-        <h2>Lines</h2>
-        <div className="table-scroll">
-          <table className="sales-table">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>HSN/SAC</th>
-                <th>Quantity</th>
-                <th>Unit price</th>
-                <th>Discount</th>
-                <th className="number-cell">Taxable value</th>
-                <th className="number-cell">CGST</th>
-                <th className="number-cell">SGST</th>
-                <th className="number-cell">IGST</th>
-                <th className="number-cell">Cess</th>
-                <th className="number-cell">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {document.lines?.map((line, index) => (
-                <tr key={line.id ?? index}>
-                  <td>
-                    {line.variant?.name ??
-                      line.description ??
-                      line.variant_id ??
-                      "Line"}
-                  </td>
-                  <td>{line.hsn_sac_code ?? "—"}</td>
-                  <td>
-                    {line.quantity ?? "—"} {line.unit ?? ""}
-                  </td>
-                  <td className="number-cell">{line.unit_price ?? "—"}</td>
-                  <td className="number-cell">
-                    {line.discount_percent ?? "0.00"}%
-                  </td>
-                  <td className="number-cell">{line.taxable_value ?? "—"}</td>
-                  <td className="number-cell">{line.cgst_amount ?? "—"}</td>
-                  <td className="number-cell">{line.sgst_amount ?? "—"}</td>
-                  <td className="number-cell">{line.igst_amount ?? "—"}</td>
-                  <td className="number-cell">{line.cess_amount ?? "—"}</td>
-                  <td className="number-cell">
-                    {line.line_total ?? line.total ?? "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <aside className="panel sales-totals">
-        <h2>Totals</h2>
-        {Object.entries(totals)
-          .filter(([, value]) => value !== undefined)
-          .map(([key, value]) => (
-            <div key={key}>
-              <span>{key.replaceAll("_", " ")}</span>
-              <strong>
-                {typeof value === "string"
-                  ? formatIndianRupees(value)
-                  : String(value)}
-              </strong>
+      {issueError ? (
+        <p className="sx-alert is-danger" role="alert">
+          Could not issue invoice: {issueError}
+        </p>
+      ) : null}
+      {downloadError ? (
+        <p className="sx-alert is-danger" role="alert">
+          {downloadError}
+        </p>
+      ) : null}
+      <div className="sx-detail-layout">
+        <div className="sx-detail-main">
+          <div className="sx-card">
+            <div className="sx-detail-top">
+              <div className="sx-bill-to">
+                <span className="sx-label">Party</span>
+                <div className="sx-party sx-party-lg">
+                  <span className="sx-avatar sx-avatar-lg" aria-hidden="true">
+                    {initials(String(partyName))}
+                  </span>
+                  <div>
+                    <strong className="sx-party-name">{partyName}</strong>
+                    {document.party?.email ? (
+                      <span className="sx-cell-sub">
+                        {document.party.email}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+              <dl className="sx-facts">
+                <div>
+                  <dt>Document date</dt>
+                  <dd>{formatDisplayDate(document.document_date)}</dd>
+                </div>
+                <div>
+                  <dt>Due date</dt>
+                  <dd>
+                    {document.due_date
+                      ? formatDisplayDate(document.due_date)
+                      : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Place of supply</dt>
+                  <dd>{document.place_of_supply ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>Supply category</dt>
+                  <dd className="sx-capitalize">
+                    {document.supply_category ?? "domestic"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Financial year</dt>
+                  <dd>{document.financial_year_id ?? "—"}</dd>
+                </div>
+                {document.reference ? (
+                  <div>
+                    <dt>Reference</dt>
+                    <dd>{document.reference}</dd>
+                  </div>
+                ) : null}
+              </dl>
             </div>
-          ))}
-      </aside>
-      <p className="field-hint">Amounts are calculated by the server.</p>
-      {document.reference ? (
-        <p>
-          <strong>Reference:</strong> {document.reference}
-        </p>
-      ) : null}
-      {document.notes ? (
-        <p>
-          <strong>Notes:</strong> {document.notes}
-        </p>
-      ) : null}
+          </div>
+          <SalesRelationships document={document} />
+          <div className="sx-card sx-table-card">
+            <div className="sx-card-head sx-card-head-padded">
+              <h2>Lines</h2>
+              <span className="sx-muted-text">
+                {document.lines?.length ?? 0}{" "}
+                {(document.lines?.length ?? 0) === 1 ? "item" : "items"}
+              </span>
+            </div>
+            <div className="sx-table-scroll">
+              <table className="sx-table sx-table-lines">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>HSN/SAC</th>
+                    <th>Quantity</th>
+                    <th className="number-cell">Unit price</th>
+                    <th className="number-cell">Discount</th>
+                    <th className="number-cell">Taxable value</th>
+                    <th className="number-cell">CGST</th>
+                    <th className="number-cell">SGST</th>
+                    <th className="number-cell">IGST</th>
+                    <th className="number-cell">Cess</th>
+                    <th className="number-cell">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {document.lines?.map((line, index) => (
+                    <tr key={line.id ?? index}>
+                      <td>
+                        <div className="sx-doc-cell">
+                          <span className="sx-item-name">
+                            {line.item_name ??
+                              line.variant?.name ??
+                              line.description ??
+                              line.variant_id ??
+                              "Line"}
+                          </span>
+                          {(line.item_name || line.variant?.name) &&
+                          line.description ? (
+                            <span className="sx-cell-sub">
+                              {line.description}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td>{line.hsn_sac_code ?? "—"}</td>
+                      <td>
+                        {line.quantity ?? "—"} {line.unit ?? ""}
+                      </td>
+                      <td className="number-cell">{line.unit_price ?? "—"}</td>
+                      <td className="number-cell">
+                        {line.discount_percent ?? "0.00"}%
+                      </td>
+                      <td className="number-cell">
+                        {line.taxable_value ?? "—"}
+                      </td>
+                      <td className="number-cell">{line.cgst_amount ?? "—"}</td>
+                      <td className="number-cell">{line.sgst_amount ?? "—"}</td>
+                      <td className="number-cell">{line.igst_amount ?? "—"}</td>
+                      <td className="number-cell">{line.cess_amount ?? "—"}</td>
+                      <td className="number-cell sx-amount-cell">
+                        {line.line_total ?? line.total ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {document.notes ? (
+            <div className="sx-card">
+              <span className="sx-label">Notes</span>
+              <p className="sx-notes-text">{document.notes}</p>
+            </div>
+          ) : null}
+        </div>
+        <aside className="sx-detail-side">
+          <div className="sx-card sx-totals">
+            <h2>Totals</h2>
+            {totalEntries.map(([key, value]) => (
+              <div className="sx-totals-row" key={key}>
+                <span>{key.replaceAll("_", " ")}</span>
+                <strong>
+                  {typeof value === "string"
+                    ? formatIndianRupees(value)
+                    : String(value)}
+                </strong>
+              </div>
+            ))}
+            {headlineTotal !== undefined ? (
+              <div className="sx-totals-grand">
+                <span>{totals.grand_total ? "Grand total" : "Total"}</span>
+                <strong>
+                  {typeof headlineTotal === "string"
+                    ? formatIndianRupees(headlineTotal)
+                    : String(headlineTotal)}
+                </strong>
+              </div>
+            ) : null}
+            <p className="sx-field-hint">
+              Amounts are calculated by the server.
+            </p>
+          </div>
+          {targets.length > 0 && canManage ? (
+            <div className="sx-card">
+              <h2>Convert to</h2>
+              <div className="sx-convert-list">
+                {targets.map((target) => (
+                  <button
+                    key={target}
+                    type="button"
+                    className="sx-convert-item"
+                    onClick={() => setConversionTarget(target)}
+                  >
+                    <Icon name="convert" />
+                    <span>{documentTypeLabel(target)}</span>
+                    <Icon name="chevron-right" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {document.status === "issued" && downloadable ? (
+            <SharesList companyId={companyId} documentId={document.id} />
+          ) : null}
+        </aside>
+      </div>
       {emailOpen ? (
         <EmailDialog
           companyId={companyId}
@@ -1457,36 +2314,47 @@ export function SalesDetailPage({ permissions, companyId }: Props) {
           target={conversionTarget}
           companyId={companyId}
           onClose={() => setConversionTarget(null)}
-          onCreated={(created) =>
-            navigate(`/sales/documents/${created.id}/edit`)
-          }
+          onCreated={(created) => navigate(`/invoices/${created.id}/edit`)}
         />
       ) : null}
       {cancelOpen ? (
-        <div className="system-dialog-backdrop" role="presentation">
+        <div className="sx-modal-backdrop" role="presentation">
           <div
-            className="system-dialog"
+            className="sx-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cancel-sales-title"
           >
-            <h2 id="cancel-sales-title">Cancel this document?</h2>
-            <p>
-              It will be marked cancelled. Its number will not be reused, and it
-              cannot be edited or issued again.
-            </p>
-            {cancelError ? <p role="alert">{cancelError}</p> : null}
-            <div className="system-dialog-actions">
+            <div className="sx-modal-head">
+              <span className="sx-modal-icon">
+                <Icon name="alert" />
+              </span>
+              <div>
+                <h2 id="cancel-sales-title">Cancel this document?</h2>
+                <p className="sx-muted-text">
+                  Its number will not be reused, and it cannot be edited or
+                  issued again.
+                </p>
+              </div>
+            </div>
+            <div className="sx-modal-body">
+              {cancelError ? (
+                <p role="alert" className="sx-alert is-danger">
+                  {cancelError}
+                </p>
+              ) : null}
+            </div>
+            <div className="sx-modal-actions">
               <button
                 type="button"
-                className="secondary-button"
+                className="sx-btn sx-btn-secondary"
                 onClick={() => setCancelOpen(false)}
               >
                 Keep document
               </button>
               <button
                 type="button"
-                className="danger-button"
+                className="sx-btn sx-btn-danger-ghost"
                 disabled={cancelBusy}
                 onClick={() => void cancelDocument()}
               >
@@ -1511,12 +2379,12 @@ function SalesRelationships({ document }: { document: SalesDocument }) {
   const sourceId = document.source_document_id ?? sourceObjectId;
   if (!sourceId && derived.length === 0) return null;
   return (
-    <div className="panel sales-relationships">
+    <div className="sx-card sales-relationships">
       <h2>Related documents</h2>
       {sourceId ? (
         <p>
           Source:{" "}
-          <Link to={`/sales/documents/${sourceId}`}>
+          <Link to={`/invoices/${sourceId}`}>
             {String(
               (source &&
                 (source.document_number ?? source.number ?? source.id)) ||
@@ -1534,8 +2402,7 @@ function SalesRelationships({ document }: { document: SalesDocument }) {
         const label = item.document_number ?? item.number ?? relatedId;
         return (
           <p key={relatedId}>
-            Related:{" "}
-            <Link to={`/sales/documents/${relatedId}`}>{String(label)}</Link>
+            Related: <Link to={`/invoices/${relatedId}`}>{String(label)}</Link>
           </p>
         );
       })}
@@ -1543,23 +2410,25 @@ function SalesRelationships({ document }: { document: SalesDocument }) {
   );
 }
 
-function documentObjectUrlAnchor(url: string): HTMLAnchorElement {
-  const anchor = window.document.createElement("a");
-  anchor.href = url;
-  anchor.download = "sales-document.pdf";
-  return anchor;
-}
-
-export function SalesBuilderPage({ permissions, companyId }: Props) {
+export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const fixedType = (searchParams.get("type") ??
-    "sales_invoice") as SalesDocument["document_type"];
-  const [documentType] = useState<SalesDocument["document_type"]>(fixedType);
+  const requestedType = searchParams.get("type");
+  const initialType = isSalesDocumentCreationType(requestedType)
+    ? requestedType
+    : "sales_invoice";
+  const [documentType, setDocumentType] =
+    useState<SalesDocument["document_type"]>(initialType);
+  const documentTypeOptions = isSalesDocumentCreationType(documentType)
+    ? salesDocumentCreationTypes
+    : [...salesDocumentCreationTypes, documentType];
   const [documentDate, setDocumentDate] = useState(
     new Date().toISOString().slice(0, 10),
   );
+  const [copyType, setCopyType] = useState<
+    "original" | "duplicate" | "triplicate"
+  >("original");
   const [dueDate, setDueDate] = useState("");
   const [partyId, setPartyId] = useState("");
   const [parties, setParties] = useState<Party[]>([]);
@@ -1569,7 +2438,36 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
   >("domestic");
   const [warehouseId, setWarehouseId] = useState("");
   const [reference, setReference] = useState("");
-  const [notes, setNotes] = useState("");
+  const [invoiceTextState, setInvoiceTextState] = useState({
+    companyId,
+    notes: "",
+    terms: "",
+  });
+  const notes =
+    invoiceTextState.companyId === companyId ? invoiceTextState.notes : "";
+  const terms =
+    invoiceTextState.companyId === companyId ? invoiceTextState.terms : "";
+  const setNotes = useCallback(
+    (value: string) =>
+      setInvoiceTextState((current) => ({
+        companyId,
+        notes: value,
+        terms: current.companyId === companyId ? current.terms : "",
+      })),
+    [companyId],
+  );
+  const setTerms = useCallback(
+    (value: string) =>
+      setInvoiceTextState((current) => ({
+        companyId,
+        notes: current.companyId === companyId ? current.notes : "",
+        terms: value,
+      })),
+    [companyId],
+  );
+  const notesEditedRef = useRef(false);
+  const termsEditedRef = useRef(false);
+  const defaultsCompanyRef = useRef(companyId);
   const [financialYearId, setFinancialYearId] = useState("");
   const [years, setYears] = useState<Array<{ id: string; name?: string }>>([]);
   const [yearsLoading, setYearsLoading] = useState(true);
@@ -1579,7 +2477,7 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
   >([]);
   const [productCatalog, setProductCatalog] = useState<{
     companyId: string;
-    products: Product[];
+    products: ProductListItem[];
   }>({ companyId: "", products: [] });
   const products =
     productCatalog.companyId === companyId
@@ -1589,6 +2487,32 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     companyId: string;
     products: Record<string, SalesVariant[]>;
   }>({ companyId: "", products: {} });
+  const [taxRateCatalog, setTaxRateCatalog] = useState<{
+    companyId: string;
+    rates: TaxRate[];
+    error?: string;
+  }>({ companyId: "", rates: [] });
+  const taxRateResult =
+    taxRateCatalog.companyId === companyId ? taxRateCatalog : null;
+  const taxRates = taxRateResult?.rates ?? noTaxRates;
+  const gstRates = useMemo(
+    () => taxRates.filter((rate) => rate.type === "gst"),
+    [taxRates],
+  );
+  const cessRates = useMemo(
+    () => taxRates.filter((rate) => rate.type === "cess"),
+    [taxRates],
+  );
+  const taxRateIdForLine = (line: LineDraft) => {
+    if (line.tax_rate_id) return line.tax_rate_id;
+    if (!line.tax_rate) return "";
+    const numericRate = Number(line.tax_rate);
+    if (!Number.isFinite(numericRate)) return "";
+    const matches = gstRates.filter(
+      (rate) => Number(rate.rate) === numericRate,
+    );
+    return matches.length === 1 ? matches[0].id : "";
+  };
   const variantsByProduct =
     variantCache.companyId === companyId ? variantCache.products : noVariants;
   const [lines, setLines] = useState<LineDraft[]>([{ ...emptyLine }]);
@@ -1604,6 +2528,49 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     key: string;
   } | null>(null);
   const [readOnly, setReadOnly] = useState(false);
+  useEffect(() => {
+    if (defaultsCompanyRef.current !== companyId) {
+      defaultsCompanyRef.current = companyId;
+      if (!id) {
+        notesEditedRef.current = false;
+        termsEditedRef.current = false;
+      }
+    }
+    if (id || documentType !== "sales_invoice") return;
+    const controller = new AbortController();
+    void apiRequest<unknown>("/api/v1/company/seller-settings", {
+      scope: "company",
+      companyId,
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        const record = responseRecord(response);
+        const settings =
+          objectRecord(record.seller_settings) ??
+          objectRecord(record.settings) ??
+          record;
+        if (!notesEditedRef.current) {
+          setNotes(
+            typeof settings.default_notes === "string"
+              ? settings.default_notes
+              : "",
+          );
+        }
+        if (!termsEditedRef.current) {
+          setTerms(
+            typeof settings.default_terms === "string"
+              ? settings.default_terms
+              : "",
+          );
+        }
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted) setError(errorText(caught));
+      });
+    return () => controller.abort();
+  }, [companyId, documentType, id, setNotes, setTerms]);
+
   const selectedProducts = useMemo(() => {
     const selectedIds = new Set(
       lines.map((line) => line.product_id).filter(Boolean),
@@ -1621,7 +2588,6 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         product_type: product.type,
         type: product.type,
         tracking_mode: variant.tracking_mode ?? product.tracking_mode ?? "none",
-        tax_rate_id: variant.tax_rate_id ?? product.tax_rate_id,
       }));
     },
   );
@@ -1629,29 +2595,17 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     void getSalesDataSource()
-      .then(async (source) => {
-        const [yearsResult, warehousesResult] = await Promise.allSettled([
-          source.listOpenFinancialYears(companyId, controller.signal),
-          source.listWarehouses(companyId, controller.signal),
-        ]);
+      .then((source) =>
+        source.listOpenFinancialYears(companyId, controller.signal),
+      )
+      .then((result) => {
         if (controller.signal.aborted) return;
-        if (yearsResult.status === "fulfilled") {
-          setYears(yearsResult.value);
-          setYearsLoadFailed(false);
-          if (!id) setFinancialYearId(yearsResult.value[0]?.id ?? "");
-        } else {
-          setYears([]);
-          setYearsLoadFailed(true);
-          if (!id) setFinancialYearId("");
-          setError(errorText(yearsResult.reason));
-        }
-        if (warehousesResult.status === "fulfilled") {
-          setWarehouses(warehousesResult.value);
-          if (warehousesResult.value[0])
-            setWarehouseId(warehousesResult.value[0].id);
-        } else {
-          setWarehouses([]);
-          setError(errorText(warehousesResult.reason));
+        setYears(result);
+        setYearsLoadFailed(false);
+        if (!id) {
+          const selectedYear =
+            result.find((year) => year.is_current) ?? result[0];
+          setFinancialYearId(selectedYear?.id ?? "");
         }
         setYearsLoading(false);
       })
@@ -1659,12 +2613,30 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         if (!controller.signal.aborted) {
           setYears([]);
           setYearsLoadFailed(true);
+          if (!id) setFinancialYearId("");
           setYearsLoading(false);
           setError(errorText(caught));
         }
       });
     return () => controller.abort();
   }, [companyId, id]);
+
+  useEffect(() => {
+    if (!id || documentType !== "sales_return") return;
+    const controller = new AbortController();
+    void getSalesDataSource()
+      .then((source) => source.listWarehouses(companyId, controller.signal))
+      .then((result) => {
+        if (!controller.signal.aborted) setWarehouses(result);
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted) {
+          setWarehouses([]);
+          setError(errorText(caught));
+        }
+      });
+    return () => controller.abort();
+  }, [companyId, documentType, id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1691,6 +2663,38 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
   }, [companyId]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    void getReferenceDataSource()
+      .then(async (source) => {
+        const rates: TaxRate[] = [];
+        let page = 1;
+        while (true) {
+          const result = await source.listTaxRates(
+            companyId,
+            { page, per_page: 100 },
+            controller.signal,
+          );
+          rates.push(...result.data.filter((rate) => rate.is_active));
+          if (page >= result.last_page) break;
+          page += 1;
+        }
+        return rates;
+      })
+      .then((rates) => {
+        if (!controller.signal.aborted) setTaxRateCatalog({ companyId, rates });
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted)
+          setTaxRateCatalog({
+            companyId,
+            rates: [],
+            error: errorText(caught),
+          });
+      });
+    return () => controller.abort();
+  }, [companyId]);
+
+  useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
     void getSalesDataSource()
@@ -1702,6 +2706,7 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
           return;
         }
         setSavedDocument(row);
+        setDocumentType(row.document_type);
         setDocumentDate(row.document_date);
         setDueDate(row.due_date ?? "");
         setPartyId(row.party_id);
@@ -1710,17 +2715,36 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         setWarehouseId(row.warehouse_id ?? "");
         setReference(row.reference ?? "");
         setNotes(row.notes ?? "");
+        setTerms(row.terms ?? "");
         setFinancialYearId(row.financial_year_id ?? "");
+        setCopyType(
+          row.copy_type ??
+            (row.copy_label === "DUPLICATE FOR TRANSPORTER"
+              ? "duplicate"
+              : row.copy_label === "TRIPLICATE FOR SUPPLIER"
+                ? "triplicate"
+                : "original"),
+        );
         setLines(
           (row.lines ?? []).map((line) => ({
             product_id: line.product_id ?? line.variant?.product_id ?? "",
             variant_id: line.variant_id ?? "",
+            item_name:
+              line.item_name ?? line.variant?.name ?? line.description ?? "",
+            hsn_sac_code: line.hsn_sac_code ?? "",
+            tax_rate: line.tax_rate ?? "",
+            tracking_mode:
+              line.tracking_mode ?? line.variant?.tracking_mode ?? "none",
             description: line.description ?? "",
             quantity: line.quantity ?? "1.000",
             unit_price: line.unit_price ?? "0.00",
+            tax_inclusive: line.tax_inclusive ?? false,
             discount_percent: line.discount_percent ?? "0.00",
-            tax_rate_id: "",
-            cess_rate_id: "",
+            tax_rate_id: line.tax_rate_id ?? "",
+            cess_rate_id: line.cess_rate_id ?? "",
+            batch_number: line.batch_number ?? "",
+            expiry_date: line.expiry_date ?? "",
+            serial_numbers: (line.serial_numbers ?? []).join(", "),
           })),
         );
       })
@@ -1728,13 +2752,14 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         if (!controller.signal.aborted) setError(errorText(caught));
       });
     return () => controller.abort();
-  }, [companyId, id]);
+  }, [companyId, id, setNotes, setTerms]);
 
   useEffect(() => {
+    if (documentType === "sales_invoice") return undefined;
     const controller = new AbortController();
     void getProductDataSource()
       .then(async (source) => {
-        const allProducts: Product[] = [];
+        const allProducts: ProductListItem[] = [];
         let page = 1;
         while (true) {
           const result = await source.list(
@@ -1757,9 +2782,10 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         if (!controller.signal.aborted) setError(errorText(caught));
       });
     return () => controller.abort();
-  }, [companyId]);
+  }, [companyId, documentType]);
 
   useEffect(() => {
+    if (documentType === "sales_invoice") return undefined;
     const uncachedProducts = selectedProducts.filter(
       (product) => !Object.hasOwn(variantsByProduct, product.id),
     );
@@ -1792,13 +2818,15 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         if (!controller.signal.aborted) setError(errorText(caught));
       });
     return () => controller.abort();
-  }, [companyId, selectedProducts, variantsByProduct]);
+  }, [companyId, documentType, selectedProducts, variantsByProduct]);
 
   if (!can("sales.manage", permissions))
     return (
-      <div className="notice-box" role="alert">
-        You do not have access to create or edit sales documents.
-      </div>
+      <section className="sales-page sx">
+        <div className="sx-alert is-warning" role="alert">
+          You do not have access to create or edit sales documents.
+        </div>
+      </section>
     );
 
   const updateLine = (index: number, patch: Partial<LineDraft>) => {
@@ -1807,41 +2835,108 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         lineIndex === index ? { ...line, ...patch } : line,
       ),
     );
+    setFieldErrors((current) => {
+      const next = { ...current };
+      for (const field of Object.keys(next)) {
+        if (field.startsWith(`lines.${index}.`) || field === `lines.${index}`) {
+          delete next[field];
+        }
+      }
+      return next;
+    });
+    setError("");
     setStale(Boolean(savedDocument));
   };
 
-  const estimate = estimateLines(
-    lines.map((line) => ({
-      variant_id: line.variant_id,
-      quantity: line.quantity,
-      unit_price: line.unit_price,
-      discount_percent: line.discount_percent,
-    })),
+  const needsWarehouse = variants.some(
+    (variant) =>
+      documentType === "sales_return" &&
+      (variant.product_type ?? variant.type) === "product" &&
+      lines.some((line) => line.variant_id === variant.id),
   );
-  const hasTracked = variants.some((variant) =>
-    lineVariantTracked(lines, variant),
+
+  const payload = (): SalesCreateInput => {
+    const common = {
+      financial_year_id: financialYearId,
+      document_date: documentDate,
+      due_date: dueDate || undefined,
+      party_id: partyId,
+      place_of_supply: placeOfSupply,
+      supply_category: supplyCategory,
+      notes: notes || undefined,
+      terms: documentType === "sales_invoice" ? terms || undefined : undefined,
+    };
+    if (documentType === "sales_invoice") {
+      return {
+        ...common,
+        document_type: documentType,
+        copy_label: {
+          original: "ORIGINAL FOR RECIPIENT",
+          duplicate: "DUPLICATE FOR TRANSPORTER",
+          triplicate: "TRIPLICATE FOR SUPPLIER",
+        }[copyType],
+        lines: lines.map((line) => ({
+          item_name: line.item_name.trim(),
+          hsn_sac_code: line.hsn_sac_code.trim(),
+          quantity: line.quantity,
+          unit_price: line.unit_price,
+          tax_inclusive: line.tax_inclusive,
+          description: line.description || undefined,
+          tax_rate_id: taxRateIdForLine(line),
+        })),
+      };
+    }
+
+    return {
+      ...common,
+      document_type: documentType,
+      copy_type: copyType,
+      warehouse_id: warehouseId || undefined,
+      reference: reference || undefined,
+      lines: lines.map((line) => {
+        const trackingMode =
+          variants.find((variant) => variant.id === line.variant_id)
+            ?.tracking_mode ?? line.tracking_mode;
+        const includeTrackingDetails = documentType === "sales_return";
+        return {
+          variant_id: line.variant_id,
+          quantity: line.quantity,
+          unit_price: line.unit_price,
+          tax_inclusive: line.tax_inclusive,
+          description: line.description || undefined,
+          discount_percent: line.discount_percent,
+          tax_rate_id: line.tax_rate_id || undefined,
+          cess_rate_id: line.cess_rate_id || undefined,
+          ...(includeTrackingDetails && trackingMode === "batch"
+            ? {
+                batch_number: line.batch_number.trim() || undefined,
+                expiry_date: line.expiry_date || undefined,
+              }
+            : {}),
+          ...(includeTrackingDetails && trackingMode === "serial"
+            ? { serial_numbers: parseSerialNumbers(line.serial_numbers) }
+            : {}),
+        };
+      }),
+    };
+  };
+  const savedTotalRows = [
+    { label: "Subtotal", value: savedDocument?.totals?.subtotal },
+    { label: "Discount", value: savedDocument?.totals?.discount_total },
+    { label: "Taxable value", value: savedDocument?.totals?.taxable_value },
+    { label: "CGST", value: savedDocument?.totals?.cgst_amount },
+    { label: "SGST", value: savedDocument?.totals?.sgst_amount },
+    { label: "IGST", value: savedDocument?.totals?.igst_amount },
+    { label: "Cess", value: savedDocument?.totals?.cess_amount },
+    { label: "TDS", value: savedDocument?.totals?.tds_amount },
+    { label: "TCS", value: savedDocument?.totals?.tcs_amount },
+    { label: "Round-off", value: savedDocument?.totals?.round_off },
+  ].filter(
+    (total): total is { label: string; value: string } =>
+      typeof total.value === "string",
   );
-  const payload = (): SalesCreateInput => ({
-    financial_year_id: financialYearId,
-    document_type: documentType,
-    document_date: documentDate,
-    due_date: dueDate || undefined,
-    party_id: partyId,
-    place_of_supply: placeOfSupply,
-    supply_category: supplyCategory,
-    warehouse_id: warehouseId || undefined,
-    reference: reference || undefined,
-    notes: notes || undefined,
-    lines: lines.map((line) => ({
-      variant_id: line.variant_id,
-      quantity: line.quantity,
-      unit_price: line.unit_price,
-      description: line.description || undefined,
-      discount_percent: line.discount_percent,
-      tax_rate_id: line.tax_rate_id || undefined,
-      cess_rate_id: line.cess_rate_id || undefined,
-    })),
-  });
+  const savedGrandTotal =
+    savedDocument?.totals?.grand_total ?? savedDocument?.totals?.total;
 
   const saveDraft = async () => {
     if (busy) return;
@@ -1853,9 +2948,77 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
       setBusy(false);
       return;
     }
-    if (hasTracked) {
+    if (documentType === "sales_invoice") {
+      const missingDetailsIndex = lines.findIndex(
+        (line) =>
+          !line.item_name.trim() ||
+          !line.hsn_sac_code.trim() ||
+          !taxRateIdForLine(line),
+      );
+      if (missingDetailsIndex >= 0) {
+        const line = lines[missingDetailsIndex];
+        setFieldErrors({
+          ...(!line.item_name.trim()
+            ? {
+                [`lines.${missingDetailsIndex}.item_name`]:
+                  "Enter an item name.",
+              }
+            : {}),
+          ...(!line.hsn_sac_code.trim()
+            ? {
+                [`lines.${missingDetailsIndex}.hsn_sac_code`]:
+                  "Enter an HSN/SAC code.",
+              }
+            : {}),
+          ...(!taxRateIdForLine(line)
+            ? {
+                [`lines.${missingDetailsIndex}.tax_rate_id`]:
+                  "Select a tax rate.",
+              }
+            : {}),
+        });
+        setError(
+          `Complete the item name, HSN/SAC code, and tax rate for line ${missingDetailsIndex + 1}.`,
+        );
+        setBusy(false);
+        return;
+      }
+    }
+    const missingVariantIndex =
+      documentType === "sales_invoice"
+        ? -1
+        : lines.findIndex((line) => !line.variant_id);
+    if (missingVariantIndex >= 0) {
+      setFieldErrors({
+        [`lines.${missingVariantIndex}.variant_id`]: "Select a variant.",
+      });
       setError(
-        "Batch- or serial-tracked variants are not supported in the builder.",
+        `Select a variant for line ${missingVariantIndex + 1} before saving.`,
+      );
+      setBusy(false);
+      return;
+    }
+    const trackingErrors =
+      documentType === "sales_invoice"
+        ? {}
+        : validateTrackingDetails(lines, variants, documentType);
+    if (Object.keys(trackingErrors).length > 0) {
+      setFieldErrors(trackingErrors);
+      setError(
+        "Enter valid batch or serial details for tracked product lines.",
+      );
+      setBusy(false);
+      return;
+    }
+    const warehouseIsEligible = warehouses.some(
+      (warehouse) => warehouse.id === warehouseId,
+    );
+    if (needsWarehouse && !warehouseIsEligible) {
+      setFieldErrors({
+        warehouse_id: "Select an active warehouse for this company.",
+      });
+      setError(
+        "Select an active warehouse for this company before saving this stock-affecting document.",
       );
       setBusy(false);
       return;
@@ -1863,7 +3026,10 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     try {
       const source = await getSalesDataSource();
       if (id) {
-        const result = await source.update(companyId, id, payload());
+        const updateInput: Partial<SalesCreateInput> = payload();
+        delete updateInput.document_type;
+        delete updateInput.financial_year_id;
+        const result = await source.update(companyId, id, updateInput);
         setSavedDocument(result);
         setStale(false);
       } else {
@@ -1878,7 +3044,7 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
         setSavedDocument(result);
         setStale(false);
         setCreateAction(null);
-        navigate(`/sales/documents/${result.id}/edit`, { replace: true });
+        navigate(`/invoices/${result.id}/edit`, { replace: true });
       }
     } catch (caught) {
       if (caught instanceof ApiError) {
@@ -1926,8 +3092,18 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     setBusy(true);
     try {
       const source = await getSalesDataSource();
-      await source.issue(companyId, id);
-      navigate(`/sales/documents/${id}`);
+      const fallbackWarehouseId =
+        warehouseId ||
+        savedDocument?.warehouse_id ||
+        savedDocument?.warehouse?.id;
+      const result = fallbackWarehouseId
+        ? await source.issue(companyId, id, fallbackWarehouseId)
+        : await source.issue(companyId, id);
+      if (result.responseStatus === 202 && expectsDirectIssue(role)) {
+        setError(unexpectedApprovalForDirectIssuer);
+        return;
+      }
+      navigate(`/invoices/${id}`);
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -1941,7 +3117,7 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     setBusy(true);
     try {
       await (await getSalesDataSource()).deleteDraft(companyId, id);
-      navigate("/sales/documents");
+      navigate("/invoices");
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -1949,551 +3125,921 @@ export function SalesBuilderPage({ permissions, companyId }: Props) {
     }
   };
 
-  const needsWarehouse = variants.some(
-    (variant) =>
-      (documentType === "sales_invoice" || documentType === "sales_return") &&
-      (variant.product_type ?? variant.type) === "product" &&
-      lines.some((line) => line.variant_id === variant.id),
-  );
-
   if (readOnly) {
     return (
-      <section className="sales-page">
-        <div className="notice-box" role="status">
-          This document is not a draft. Issued and cancelled documents are
-          read-only.
+      <section className="sales-page sx">
+        <div className="sx-empty sx-card">
+          <span className="sx-empty-icon">
+            <Icon name="info" />
+          </span>
+          <div className="sx-alert is-info" role="status">
+            This document is not a draft. Issued and cancelled documents are
+            read-only.
+          </div>
+          <button
+            type="button"
+            className="sx-btn sx-btn-primary"
+            onClick={() => navigate(`/invoices/${id}`)}
+          >
+            View document
+          </button>
         </div>
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={() => navigate(`/sales/documents/${id}`)}
-        >
-          View document
-        </button>
       </section>
     );
   }
 
   return (
-    <section className="sales-page sales-builder">
-      <header className="page-header sales-header">
-        <div>
-          <p className="eyebrow">Sales</p>
-          <h1 tabIndex={-1}>
-            New {documentTypeLabel(documentType).toLowerCase()}
-          </h1>
+    <section className="sales-page sx sx-builder invoice-builder-page">
+      <nav className="sx-breadcrumb" aria-label="Breadcrumb">
+        <Link to="/invoices">
+          <Icon name="back" />
+          Invoices
+        </Link>
+      </nav>
+      <header className="sx-header">
+        <div className="sx-title-block">
+          <div className="sx-title-row">
+            <h1 tabIndex={-1}>
+              {id ? "Edit" : "New"}{" "}
+              {documentTypeLabel(documentType).toLowerCase()}
+            </h1>
+            {savedDocument ? (
+              <StatusChip status={savedDocument.status} />
+            ) : (
+              <span className="sx-status is-draft">
+                <span className="sx-status-dot" aria-hidden="true" />
+                Not saved
+              </span>
+            )}
+          </div>
+          <p className="sx-subtitle">
+            Totals including tax are calculated by the server when you save.
+          </p>
         </div>
       </header>
       <MockModeBanner />
       {error ? (
-        <div className="error-summary" role="alert" tabIndex={-1}>
+        <div className="sx-alert is-danger" role="alert" tabIndex={-1}>
           <strong>Could not save</strong>
           <p>{error}</p>
         </div>
       ) : null}
       {!yearsLoading && !yearsLoadFailed && years.length === 0 ? (
-        <div className="notice-box" role="alert">
+        <div className="sx-alert is-warning" role="alert">
           No OPEN financial year is available. Create or open a financial year
-          before saving.
+          before saving.{" "}
+          {can("financial_year.manage", permissions) ? (
+            <Link to="/admin/financial-years">Manage financial years</Link>
+          ) : (
+            "Ask a company administrator to create or open one."
+          )}
         </div>
       ) : null}
-      {hasTracked ? (
-        <div className="notice-box" role="alert">
-          Batch- or serial-tracked variants are not supported in the builder.
-        </div>
-      ) : null}
-      <form onSubmit={handleSubmit}>
-        <div className="panel sales-form-panel">
-          <div className="sales-form-grid">
-            <label>
-              <span>Document type</span>
-              <input value={documentTypeLabel(documentType)} readOnly />
-            </label>
-            <label>
-              <span>Financial year</span>
-              <select
-                value={financialYearId}
-                onChange={(event) => {
-                  setFinancialYearId(event.target.value);
-                  setStale(Boolean(savedDocument));
-                }}
-                required
-              >
-                {years.length === 0 ? (
-                  <option value="" disabled>
-                    {yearsLoading
-                      ? "Loading financial years…"
-                      : yearsLoadFailed
-                        ? "Could not load financial years"
-                        : "No open financial year"}
-                  </option>
-                ) : null}
-                {years.map((year) => (
-                  <option key={year.id} value={year.id}>
-                    {year.name ?? year.id}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.financial_year_id ? (
-                <small className="field-error">
-                  {fieldErrors.financial_year_id}
-                </small>
-              ) : null}
-            </label>
-            <label>
-              <span>Party</span>
-              <select
-                value={partyId}
-                onChange={(event) => {
-                  const selected = parties.find(
-                    (party) => party.id === event.target.value,
-                  );
-                  setPartyId(event.target.value);
-                  if (selected?.state_code)
-                    setPlaceOfSupply(selected.state_code);
-                  setStale(Boolean(savedDocument));
-                }}
-                required
-              >
-                <option value="">Select customer</option>
-                {parties.map((party) => (
-                  <option key={party.id} value={party.id}>
-                    {party.display_name}
-                  </option>
-                ))}
-              </select>
-              <small className="field-hint">
-                Customer or customer/vendor party.
-              </small>
-              {fieldErrors.party_id ? (
-                <small className="field-error">{fieldErrors.party_id}</small>
-              ) : null}
-            </label>
-            <label>
-              <span>Document date</span>
-              <input
-                type="date"
-                value={documentDate}
-                max={dueDate || undefined}
-                onChange={(event) => {
-                  setDocumentDate(event.target.value);
-                  setStale(Boolean(savedDocument));
-                }}
-                required
-              />
-            </label>
-            <label>
-              <span>Due date</span>
-              <input
-                type="date"
-                min={documentDate}
-                value={dueDate}
-                onChange={(event) => {
-                  setDueDate(event.target.value);
-                  setStale(Boolean(savedDocument));
-                }}
-              />
-            </label>
-            <label>
-              <span>Place of supply</span>
-              <input
-                value={placeOfSupply}
-                onChange={(event) => {
-                  setPlaceOfSupply(event.target.value);
-                  setStale(Boolean(savedDocument));
-                }}
-                placeholder="State code"
-                required
-              />
-            </label>
-            <label>
-              <span>Supply category</span>
-              <select
-                value={supplyCategory}
-                onChange={(event) => {
-                  setSupplyCategory(
-                    event.target.value as typeof supplyCategory,
-                  );
-                  setStale(Boolean(savedDocument));
-                }}
-              >
-                <option value="domestic">Domestic</option>
-                <option value="export">Export</option>
-                <option value="sez">SEZ</option>
-              </select>
-            </label>
-            {needsWarehouse ? (
-              <label>
-                <span>Warehouse</span>
-                <select
-                  value={warehouseId}
-                  onChange={(event) => setWarehouseId(event.target.value)}
-                  required
-                >
-                  <option value="">Select warehouse</option>
-                  {warehouses.map((warehouse) => (
-                    <option key={warehouse.id} value={warehouse.id}>
-                      {warehouse.name}
-                    </option>
-                  ))}
-                </select>
-                {fieldErrors.warehouse_id ? (
-                  <small className="field-error">
-                    {fieldErrors.warehouse_id}
+      <form className="invoice-builder-form" onSubmit={handleSubmit}>
+        <div className="sx-builder-layout invoice-builder-columns">
+          <div className="sx-builder-main invoice-builder-main">
+            <div className="sx-card invoice-card">
+              <div className="sx-form-grid sx-form-grid-3">
+                <label className="sx-field">
+                  <span>Document type</span>
+                  <select
+                    value={documentType}
+                    disabled={Boolean(id)}
+                    aria-label="Document type"
+                    aria-describedby="sales-document-type-help"
+                    onChange={(event) => {
+                      if (isSalesDocumentCreationType(event.target.value))
+                        setDocumentType(event.target.value);
+                    }}
+                  >
+                    {documentTypeOptions.map((type) => (
+                      <option key={type} value={type}>
+                        {documentTypeLabel(type)}
+                      </option>
+                    ))}
+                  </select>
+                  <small
+                    className="sx-field-hint"
+                    id="sales-document-type-help"
+                  >
+                    Create tax invoices, quotations, and proforma invoices here.
+                    Orders, challans, returns, and credit notes come from
+                    conversion flows; journal vouchers belong to accounting.
                   </small>
-                ) : null}
-              </label>
-            ) : null}
-            <label>
-              <span>Reference</span>
-              <input
-                value={reference}
-                onChange={(event) => {
-                  setReference(event.target.value);
-                  setStale(Boolean(savedDocument));
-                }}
-              />
-            </label>
-            <label className="sales-notes">
-              <span>Notes</span>
-              <textarea
-                value={notes}
-                onChange={(event) => {
-                  setNotes(event.target.value);
-                  setStale(Boolean(savedDocument));
-                }}
-              />
-            </label>
-          </div>
-        </div>
-        <div className="panel sales-lines-editor">
-          <div className="sales-lines-heading">
-            <h2>Lines</h2>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={lines.length >= 100}
-              onClick={() =>
-                setLines((current) => [...current, { ...emptyLine }])
-              }
-            >
-              Add line
-            </button>
-          </div>
-          {lines.map((line, index) => {
-            const productVariants = variants.filter(
-              (variant) => variant.product_id === line.product_id,
-            );
-            const trackedLine = variants.some(
-              (variant) =>
-                line.variant_id === variant.id &&
-                (variant.tracking_mode === "batch" ||
-                  variant.tracking_mode === "serial"),
-            );
-            return (
-              <fieldset
-                className="sales-line-row"
-                key={index}
-                disabled={trackedLine}
-              >
-                <legend>Line {index + 1}</legend>
-                {trackedLine ? (
-                  <p role="status">Tracked line is read-only.</p>
-                ) : null}
-                <label>
-                  <span>Product</span>
+                </label>
+                <label className="sx-field">
+                  <span>Financial year</span>
                   <select
-                    value={line.product_id}
+                    value={financialYearId}
+                    disabled={Boolean(id)}
                     onChange={(event) => {
-                      setError("");
-                      updateLine(index, {
-                        product_id: event.target.value,
-                        variant_id: "",
-                        tax_rate_id: "",
-                      });
+                      setFinancialYearId(event.target.value);
+                      setStale(Boolean(savedDocument));
                     }}
+                    required={!id}
                   >
-                    <option value="">Select product</option>
-                    {products.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.name}
+                    {years.length === 0 ? (
+                      <option value="" disabled>
+                        {yearsLoading
+                          ? "Loading financial years…"
+                          : yearsLoadFailed
+                            ? "Could not load financial years"
+                            : "No open financial year"}
+                      </option>
+                    ) : null}
+                    {financialYearId &&
+                    !years.some((year) => year.id === financialYearId) ? (
+                      <option value={financialYearId}>{financialYearId}</option>
+                    ) : null}
+                    {years.map((year) => (
+                      <option key={year.id} value={year.id}>
+                        {year.name ?? year.id}
                       </option>
                     ))}
                   </select>
+                  {fieldErrors.financial_year_id ? (
+                    <small className="sx-field-error">
+                      {fieldErrors.financial_year_id}
+                    </small>
+                  ) : null}
                 </label>
-                <label>
-                  <span>Variant</span>
+                <label className="sx-field sx-span-2">
+                  <span>Party</span>
                   <select
-                    value={line.variant_id}
-                    disabled={
-                      !line.product_id || !variantsByProduct[line.product_id]
-                    }
+                    value={partyId}
                     onChange={(event) => {
-                      const selected = productVariants.find(
-                        (variant) => variant.id === event.target.value,
+                      const selected = parties.find(
+                        (party) => party.id === event.target.value,
                       );
-                      if (
-                        selected?.tracking_mode === "batch" ||
-                        selected?.tracking_mode === "serial"
-                      ) {
-                        setError(
-                          "Batch- or serial-tracked variants are not supported in the builder.",
-                        );
-                        return;
-                      }
-                      setError("");
-                      updateLine(index, {
-                        variant_id: event.target.value,
-                        tax_rate_id: selected?.tax_rate_id ?? "",
-                      });
+                      setPartyId(event.target.value);
+                      if (selected?.state_code)
+                        setPlaceOfSupply(selected.state_code);
+                      setStale(Boolean(savedDocument));
                     }}
+                    required
                   >
-                    <option value="">
-                      {!line.product_id
-                        ? "Select product first"
-                        : !Object.hasOwn(variantsByProduct, line.product_id)
-                          ? "Loading variants…"
-                          : productVariants.length === 0
-                            ? "No variants available"
-                            : "Select variant"}
-                    </option>
-                    {productVariants.map((variant) => (
-                      <option key={variant.id} value={variant.id}>
-                        {variant.name}
-                        {variant.sku ? ` · ${variant.sku}` : ""}
+                    <option value="">Select customer</option>
+                    {parties.map((party) => (
+                      <option key={party.id} value={party.id}>
+                        {party.display_name}
                       </option>
                     ))}
                   </select>
-                  {fieldErrors[`lines.${index}.variant_id`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}.variant_id`]}
-                    </small>
-                  ) : null}
-                  {fieldErrors[`lines.${index}`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}`]}
+                  <small className="sx-field-hint">
+                    Customer or customer/vendor party.
+                  </small>
+                  {fieldErrors.party_id ? (
+                    <small className="sx-field-error">
+                      {fieldErrors.party_id}
                     </small>
                   ) : null}
                 </label>
-                <label>
-                  <span>Description</span>
+                <label className="sx-field">
+                  <span>Document date</span>
                   <input
-                    value={line.description}
-                    onChange={(event) =>
-                      updateLine(index, { description: event.target.value })
-                    }
+                    type="date"
+                    value={documentDate}
+                    max={dueDate || undefined}
+                    onChange={(event) => {
+                      setDocumentDate(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                    required
                   />
-                  {fieldErrors[`lines.${index}.description`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}.description`]}
-                    </small>
-                  ) : null}
                 </label>
-                <label>
-                  <span>Quantity</span>
-                  <input
-                    inputMode="decimal"
-                    value={line.quantity}
+                <label className="sx-field">
+                  <span>Copy</span>
+                  <select
+                    value={copyType}
                     onChange={(event) =>
-                      updateLine(index, { quantity: event.target.value })
-                    }
-                  />
-                  {fieldErrors[`lines.${index}.quantity`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}.quantity`]}
-                    </small>
-                  ) : null}
-                </label>
-                <label>
-                  <span>Unit price</span>
-                  <input
-                    inputMode="decimal"
-                    value={line.unit_price}
-                    onChange={(event) =>
-                      updateLine(index, { unit_price: event.target.value })
-                    }
-                  />
-                  {fieldErrors[`lines.${index}.unit_price`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}.unit_price`]}
-                    </small>
-                  ) : null}
-                </label>
-                <label>
-                  <span>Discount %</span>
-                  <input
-                    inputMode="decimal"
-                    value={line.discount_percent}
-                    onChange={(event) =>
-                      updateLine(index, {
-                        discount_percent: event.target.value,
-                      })
-                    }
-                  />
-                  {fieldErrors[`lines.${index}.discount_percent`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}.discount_percent`]}
-                    </small>
-                  ) : null}
-                </label>
-                <label>
-                  <span>Tax rate</span>
-                  <input
-                    value={line.tax_rate_id}
-                    onChange={(event) =>
-                      updateLine(index, { tax_rate_id: event.target.value })
-                    }
-                  />
-                  {fieldErrors[`lines.${index}.tax_rate_id`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}.tax_rate_id`]}
-                    </small>
-                  ) : null}
-                </label>
-                <label>
-                  <span>Cess rate</span>
-                  <input
-                    value={line.cess_rate_id}
-                    onChange={(event) =>
-                      updateLine(index, { cess_rate_id: event.target.value })
-                    }
-                  />
-                  {fieldErrors[`lines.${index}.cess_rate_id`] ? (
-                    <small className="field-error">
-                      {fieldErrors[`lines.${index}.cess_rate_id`]}
-                    </small>
-                  ) : null}
-                </label>
-                <div className="sales-line-actions">
-                  <button
-                    type="button"
-                    className="ghost-button"
-                    disabled={lines.length === 1}
-                    onClick={() =>
-                      setLines((current) =>
-                        current.filter((_, lineIndex) => lineIndex !== index),
+                      setCopyType(
+                        event.target.value as
+                          "original" | "duplicate" | "triplicate",
                       )
                     }
                   >
-                    Remove
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost-button"
-                    disabled={lines.length >= 100}
-                    onClick={() =>
-                      setLines((current) => [
-                        ...current.slice(0, index + 1),
-                        { ...line },
-                        ...current.slice(index + 1),
-                      ])
-                    }
+                    <option value="original">Original</option>
+                    <option value="duplicate">Duplicate</option>
+                    <option value="triplicate">Triplicate</option>
+                  </select>
+                </label>
+                <label className="sx-field">
+                  <span>Due date</span>
+                  <input
+                    type="date"
+                    min={documentDate}
+                    value={dueDate}
+                    onChange={(event) => {
+                      setDueDate(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                  />
+                </label>
+                <label className="sx-field">
+                  <span>Place of supply</span>
+                  <input
+                    value={placeOfSupply}
+                    onChange={(event) => {
+                      setPlaceOfSupply(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                    placeholder="State code"
+                    required
+                  />
+                </label>
+                <label className="sx-field">
+                  <span>Supply category</span>
+                  <select
+                    value={supplyCategory}
+                    onChange={(event) => {
+                      setSupplyCategory(
+                        event.target.value as typeof supplyCategory,
+                      );
+                      setStale(Boolean(savedDocument));
+                    }}
                   >
-                    Duplicate
-                  </button>
+                    <option value="domestic">Domestic</option>
+                    <option value="export">Export</option>
+                    <option value="sez">SEZ</option>
+                  </select>
+                </label>
+                {needsWarehouse ? (
+                  <label className="sx-field">
+                    <span>Warehouse</span>
+                    <select
+                      value={warehouseId}
+                      onChange={(event) => {
+                        setWarehouseId(event.target.value);
+                        setFieldErrors((current) => {
+                          const next = { ...current };
+                          delete next.warehouse_id;
+                          return next;
+                        });
+                        setError("");
+                        setStale(Boolean(savedDocument));
+                      }}
+                      required
+                    >
+                      <option value="">Select warehouse</option>
+                      {warehouses.map((warehouse) => (
+                        <option key={warehouse.id} value={warehouse.id}>
+                          {warehouse.name}
+                        </option>
+                      ))}
+                    </select>
+                    {fieldErrors.warehouse_id ? (
+                      <small className="sx-field-error">
+                        {fieldErrors.warehouse_id}
+                      </small>
+                    ) : null}
+                  </label>
+                ) : null}
+                <label className="sx-field">
+                  <span>Reference</span>
+                  <input
+                    value={reference}
+                    onChange={(event) => {
+                      setReference(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                  />
+                </label>
+                <label className="sx-field sx-span-2">
+                  <span>Notes</span>
+                  <textarea
+                    value={notes}
+                    onChange={(event) => {
+                      notesEditedRef.current = true;
+                      setNotes(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                  />
+                </label>
+                {documentType === "sales_invoice" ? (
+                  <label className="sx-field sx-span-2">
+                    <span>Terms and Conditions</span>
+                    <textarea
+                      value={terms}
+                      onChange={(event) => {
+                        termsEditedRef.current = true;
+                        setTerms(event.target.value);
+                        setStale(Boolean(savedDocument));
+                      }}
+                    />
+                  </label>
+                ) : null}
+              </div>
+            </div>
+            <div className="sx-card sx-lines-card invoice-card invoice-lines-card">
+              <div className="sx-card-head sx-card-head-padded invoice-section-heading">
+                <div>
+                  <h2>Lines</h2>
+                  <p className="sx-muted-text">
+                    {lines.length} of 100 lines used
+                  </p>
                 </div>
-              </fieldset>
-            );
-          })}
-          {fieldErrors.lines ? (
-            <p className="field-error" role="alert">
-              {fieldErrors.lines}
-            </p>
-          ) : null}
+                <button
+                  type="button"
+                  className="sx-btn sx-btn-secondary"
+                  disabled={lines.length >= 100}
+                  onClick={() =>
+                    setLines((current) => [...current, { ...emptyLine }])
+                  }
+                >
+                  <Icon name="plus" />
+                  Add line
+                </button>
+              </div>
+              {lines.map((line, index) => {
+                const productVariants = variants.filter(
+                  (variant) => variant.product_id === line.product_id,
+                );
+                const trackingMode =
+                  productVariants.find(
+                    (variant) => variant.id === line.variant_id,
+                  )?.tracking_mode ?? line.tracking_mode;
+                const needsTrackingDetails = documentType === "sales_return";
+                return (
+                  <fieldset className="sx-line" key={index}>
+                    <legend className="sx-sr-only">Line {index + 1}</legend>
+                    <div className="sx-line-fields">
+                      {documentType !== "sales_invoice" ? (
+                        <>
+                          <label className="sx-cell">
+                            <span className="sx-cell-label">Product</span>
+                            <select
+                              value={line.product_id}
+                              onChange={(event) => {
+                                setError("");
+                                updateLine(index, {
+                                  product_id: event.target.value,
+                                  variant_id: "",
+                                  item_name:
+                                    products.find(
+                                      (product) =>
+                                        product.id === event.target.value,
+                                    )?.name ?? "",
+                                  hsn_sac_code:
+                                    products.find(
+                                      (product) =>
+                                        product.id === event.target.value,
+                                    )?.hsnSacCode?.code ?? "",
+                                  tracking_mode: "none",
+                                  tax_rate_id:
+                                    products.find(
+                                      (product) =>
+                                        product.id === event.target.value,
+                                    )?.tax_rate_id ?? "",
+                                  batch_number: "",
+                                  expiry_date: "",
+                                  serial_numbers: "",
+                                });
+                              }}
+                            >
+                              <option value="">Select product</option>
+                              {products.map((product) => (
+                                <option key={product.id} value={product.id}>
+                                  {product.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="sx-cell">
+                            <span className="sx-cell-label">Variant</span>
+                            <select
+                              value={line.variant_id}
+                              disabled={
+                                !line.product_id ||
+                                !variantsByProduct[line.product_id]
+                              }
+                              onChange={(event) => {
+                                const selected = productVariants.find(
+                                  (variant) =>
+                                    variant.id === event.target.value,
+                                );
+                                setError("");
+                                updateLine(index, {
+                                  variant_id: event.target.value,
+                                  tracking_mode:
+                                    selected?.tracking_mode ?? "none",
+                                  tax_rate_id:
+                                    line.tax_rate_id ||
+                                    products.find(
+                                      (product) =>
+                                        product.id === line.product_id,
+                                    )?.tax_rate_id ||
+                                    "",
+                                  batch_number: "",
+                                  expiry_date: "",
+                                  serial_numbers: "",
+                                });
+                              }}
+                              required
+                            >
+                              <option value="">
+                                {!line.product_id
+                                  ? "Select product first"
+                                  : !Object.hasOwn(
+                                        variantsByProduct,
+                                        line.product_id,
+                                      )
+                                    ? "Loading variants…"
+                                    : productVariants.length === 0
+                                      ? "No variants available"
+                                      : "Select variant"}
+                              </option>
+                              {productVariants.map((variant) => (
+                                <option key={variant.id} value={variant.id}>
+                                  {variant.name}
+                                  {variant.sku ? ` · ${variant.sku}` : ""}
+                                  {variant.tracking_mode &&
+                                  variant.tracking_mode !== "none"
+                                    ? ` · ${variant.tracking_mode} tracked`
+                                    : ""}
+                                </option>
+                              ))}
+                            </select>
+                            {fieldErrors[`lines.${index}.variant_id`] ? (
+                              <small className="field-error">
+                                {fieldErrors[`lines.${index}.variant_id`]}
+                              </small>
+                            ) : null}
+                            {fieldErrors[`lines.${index}`] ? (
+                              <small className="field-error">
+                                {fieldErrors[`lines.${index}`]}
+                              </small>
+                            ) : null}
+                          </label>
+                        </>
+                      ) : null}
+                      {needsTrackingDetails && trackingMode === "batch" ? (
+                        <>
+                          <label className="sx-cell">
+                            <span className="sx-cell-label">Batch number</span>
+                            <input
+                              value={line.batch_number}
+                              onChange={(event) =>
+                                updateLine(index, {
+                                  batch_number: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                            {fieldErrors[`lines.${index}.batch_number`] ? (
+                              <small className="sx-field-error">
+                                {fieldErrors[`lines.${index}.batch_number`]}
+                              </small>
+                            ) : null}
+                            <small className="sx-field-hint">
+                              Enter an available batch number for this variant
+                              in the selected warehouse.
+                            </small>
+                          </label>
+                          <label className="sx-cell">
+                            <span className="sx-cell-label">
+                              Expiry date
+                              {documentType === "sales_return" ? " *" : ""}
+                            </span>
+                            <input
+                              type="date"
+                              value={line.expiry_date}
+                              onChange={(event) =>
+                                updateLine(index, {
+                                  expiry_date: event.target.value,
+                                })
+                              }
+                              required={documentType === "sales_return"}
+                            />
+                            {fieldErrors[`lines.${index}.expiry_date`] ? (
+                              <small className="sx-field-error">
+                                {fieldErrors[`lines.${index}.expiry_date`]}
+                              </small>
+                            ) : null}
+                          </label>
+                        </>
+                      ) : null}
+                      {needsTrackingDetails && trackingMode === "serial" ? (
+                        <label className="sx-cell sx-cell-wide">
+                          <span className="sx-cell-label">Serial numbers</span>
+                          <textarea
+                            value={line.serial_numbers}
+                            onChange={(event) =>
+                              updateLine(index, {
+                                serial_numbers: event.target.value,
+                              })
+                            }
+                            rows={3}
+                            required
+                          />
+                          {fieldErrors[`lines.${index}.serial_numbers`] ? (
+                            <small className="sx-field-error">
+                              {fieldErrors[`lines.${index}.serial_numbers`]}
+                            </small>
+                          ) : null}
+                          <small className="sx-field-hint">
+                            Enter one available serial per unit, separated by
+                            commas or new lines.
+                          </small>
+                        </label>
+                      ) : null}
+                      {documentType === "sales_invoice" ? (
+                        <>
+                          <label className="sx-cell">
+                            <span className="sx-cell-label">Item name</span>
+                            <input
+                              value={line.item_name}
+                              onChange={(event) =>
+                                updateLine(index, {
+                                  item_name: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                            {fieldErrors[`lines.${index}.item_name`] ? (
+                              <small className="sx-field-error">
+                                {fieldErrors[`lines.${index}.item_name`]}
+                              </small>
+                            ) : null}
+                          </label>
+                          <label className="sx-cell">
+                            <span className="sx-cell-label">HSN/SAC code</span>
+                            <input
+                              value={line.hsn_sac_code}
+                              onChange={(event) =>
+                                updateLine(index, {
+                                  hsn_sac_code: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                            {fieldErrors[`lines.${index}.hsn_sac_code`] ? (
+                              <small className="sx-field-error">
+                                {fieldErrors[`lines.${index}.hsn_sac_code`]}
+                              </small>
+                            ) : null}
+                          </label>
+                        </>
+                      ) : null}
+                      {fieldErrors[`lines.${index}`] ? (
+                        <small className="sx-field-error">
+                          {fieldErrors[`lines.${index}`]}
+                        </small>
+                      ) : null}
+                      <label className="sx-cell sx-cell-wide">
+                        <span className="sx-cell-label">Description</span>
+                        <input
+                          value={line.description}
+                          onChange={(event) =>
+                            updateLine(index, {
+                              description: event.target.value,
+                            })
+                          }
+                        />
+                        {fieldErrors[`lines.${index}.description`] ? (
+                          <small className="sx-field-error">
+                            {fieldErrors[`lines.${index}.description`]}
+                          </small>
+                        ) : null}
+                      </label>
+                      <label className="sx-cell">
+                        <span className="sx-cell-label">Quantity</span>
+                        <input
+                          inputMode="decimal"
+                          value={line.quantity}
+                          onChange={(event) =>
+                            updateLine(index, { quantity: event.target.value })
+                          }
+                        />
+                        {fieldErrors[`lines.${index}.quantity`] ? (
+                          <small className="sx-field-error">
+                            {fieldErrors[`lines.${index}.quantity`]}
+                          </small>
+                        ) : null}
+                      </label>
+                      <label className="sx-cell">
+                        <span className="sx-cell-label">Unit price</span>
+                        <input
+                          inputMode="decimal"
+                          value={line.unit_price}
+                          onChange={(event) =>
+                            updateLine(index, {
+                              unit_price: event.target.value,
+                            })
+                          }
+                        />
+                        {fieldErrors[`lines.${index}.unit_price`] ? (
+                          <small className="sx-field-error">
+                            {fieldErrors[`lines.${index}.unit_price`]}
+                          </small>
+                        ) : null}
+                      </label>
+                      <label className="sx-cell">
+                        <span className="sx-cell-label">
+                          Price includes tax
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={line.tax_inclusive}
+                          onChange={(event) =>
+                            updateLine(index, {
+                              tax_inclusive: event.target.checked,
+                            })
+                          }
+                        />
+                      </label>
+                      {documentType !== "sales_invoice" ? (
+                        <label className="sx-cell">
+                          <span className="sx-cell-label">Discount %</span>
+                          <input
+                            inputMode="decimal"
+                            value={line.discount_percent}
+                            onChange={(event) =>
+                              updateLine(index, {
+                                discount_percent: event.target.value,
+                              })
+                            }
+                          />
+                          {fieldErrors[`lines.${index}.discount_percent`] ? (
+                            <small className="sx-field-error">
+                              {fieldErrors[`lines.${index}.discount_percent`]}
+                            </small>
+                          ) : null}
+                        </label>
+                      ) : null}
+                      <label className="sx-cell">
+                        <span className="sx-cell-label">Tax rate</span>
+                        <select
+                          value={taxRateIdForLine(line)}
+                          required={documentType === "sales_invoice"}
+                          onChange={(event) =>
+                            updateLine(index, {
+                              tax_rate_id: event.target.value,
+                            })
+                          }
+                        >
+                          <option value="">
+                            {documentType === "sales_invoice"
+                              ? "Select tax rate"
+                              : "Use product default"}
+                          </option>
+                          {line.tax_rate_id &&
+                          !gstRates.some(
+                            (rate) => rate.id === line.tax_rate_id,
+                          ) ? (
+                            <option value={line.tax_rate_id}>
+                              Unavailable tax rate ({line.tax_rate_id})
+                            </option>
+                          ) : null}
+                          {gstRates.map((rate) => (
+                            <option key={rate.id} value={rate.id}>
+                              {rate.name} ({rate.rate}%)
+                            </option>
+                          ))}
+                        </select>
+                        {fieldErrors[`lines.${index}.tax_rate_id`] ? (
+                          <small className="sx-field-error">
+                            {fieldErrors[`lines.${index}.tax_rate_id`]}
+                          </small>
+                        ) : null}
+                      </label>
+                      {documentType !== "sales_invoice" ? (
+                        <label className="sx-cell">
+                          <span className="sx-cell-label">Cess rate</span>
+                          <select
+                            value={line.cess_rate_id}
+                            onChange={(event) =>
+                              updateLine(index, {
+                                cess_rate_id: event.target.value,
+                              })
+                            }
+                          >
+                            <option value="">No cess</option>
+                            {line.cess_rate_id &&
+                            !cessRates.some(
+                              (rate) => rate.id === line.cess_rate_id,
+                            ) ? (
+                              <option value={line.cess_rate_id}>
+                                Unavailable cess rate ({line.cess_rate_id})
+                              </option>
+                            ) : null}
+                            {cessRates.map((rate) => (
+                              <option key={rate.id} value={rate.id}>
+                                {rate.name} ({rate.rate}%)
+                              </option>
+                            ))}
+                          </select>
+                          {fieldErrors[`lines.${index}.cess_rate_id`] ? (
+                            <small className="sx-field-error">
+                              {fieldErrors[`lines.${index}.cess_rate_id`]}
+                            </small>
+                          ) : null}
+                          {taxRateResult?.error ? (
+                            <small className="sx-field-hint">
+                              Tax rates could not be loaded. Product defaults
+                              can still be used.
+                            </small>
+                          ) : null}
+                        </label>
+                      ) : null}
+                      <div className="sx-line-actions">
+                        <button
+                          type="button"
+                          className="sx-btn sx-btn-icon"
+                          aria-label="Remove"
+                          title={`Remove line ${index + 1}`}
+                          disabled={lines.length === 1}
+                          onClick={() =>
+                            setLines((current) =>
+                              current.filter(
+                                (_, lineIndex) => lineIndex !== index,
+                              ),
+                            )
+                          }
+                        >
+                          <Icon name="trash" />
+                        </button>
+                        <button
+                          type="button"
+                          className="sx-btn sx-btn-icon"
+                          aria-label="Duplicate"
+                          title={`Duplicate line ${index + 1}`}
+                          disabled={lines.length >= 100}
+                          onClick={() =>
+                            setLines((current) => [
+                              ...current.slice(0, index + 1),
+                              { ...line },
+                              ...current.slice(index + 1),
+                            ])
+                          }
+                        >
+                          <Icon name="copy" />
+                        </button>
+                      </div>
+                    </div>
+                  </fieldset>
+                );
+              })}
+              {fieldErrors.lines ? (
+                <p className="sx-field-error sx-pad" role="alert">
+                  {fieldErrors.lines}
+                </p>
+              ) : null}
+              <div className="sx-lines-foot">
+                <button
+                  type="button"
+                  className="sx-btn sx-btn-ghost"
+                  disabled={lines.length >= 100}
+                  onClick={() =>
+                    setLines((current) => [...current, { ...emptyLine }])
+                  }
+                >
+                  <Icon name="plus" />
+                  Add another line
+                </button>
+              </div>
+            </div>
+          </div>
+          <aside className="sx-builder-side invoice-summary-column">
+            <div className="sx-card sx-totals invoice-summary-card">
+              <h2>
+                {savedDocument ? "Calculated by the server" : "Invoice summary"}
+              </h2>
+              {savedDocument ? (
+                <>
+                  {savedTotalRows.map((total) => (
+                    <div className="sx-totals-row" key={total.label}>
+                      <span>{total.label}</span>
+                      <strong>{formatIndianRupees(total.value)}</strong>
+                    </div>
+                  ))}
+                  {typeof savedGrandTotal === "string" ? (
+                    <div className="sx-totals-grand">
+                      <span>Grand total</span>
+                      <strong>{formatIndianRupees(savedGrandTotal)}</strong>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <p className="sx-field-hint">
+                  Save the draft to receive server-calculated totals.
+                </p>
+              )}
+              {stale ? (
+                <p role="status" className="sx-alert is-warning">
+                  Out of date. Save to recalculate.
+                </p>
+              ) : null}
+            </div>
+          </aside>
         </div>
-        <aside className="panel sales-totals">
-          <h2>
-            {savedDocument ? "Calculated by the server" : "Estimate before tax"}
-          </h2>
-          {savedDocument ? null : (
-            <p>Final amounts are calculated by the server when you save.</p>
-          )}
-          <div>
-            <span>Subtotal</span>
-            <strong>
-              {formatIndianRupees(
-                savedDocument
-                  ? (savedDocument.totals?.subtotal ?? "0.00")
-                  : estimate.subtotal,
-              )}
-            </strong>
-          </div>
-          <div>
-            <span>Discount</span>
-            <strong>
-              {formatIndianRupees(
-                savedDocument
-                  ? (savedDocument.totals?.discount_total ?? "0.00")
-                  : estimate.discount_total,
-              )}
-            </strong>
-          </div>
-          <div>
-            <span>Taxable value</span>
-            <strong>
-              {formatIndianRupees(
-                savedDocument
-                  ? (savedDocument.totals?.taxable_value ?? "0.00")
-                  : estimate.taxable_value,
-              )}
-            </strong>
-          </div>
-          {stale ? (
-            <p role="status" className="field-error">
-              Out of date. Save to recalculate.
-            </p>
-          ) : null}
-        </aside>
-        <div className="sales-sticky-bar">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => navigate("/sales/documents")}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => void saveDraft()}
-          >
-            {savedDocument ? "Save changes" : "Save draft"}
-          </button>
-          {savedDocument ? (
-            <>
+        <div className="sx-action-bar invoice-action-bar">
+          <div className="sx-action-bar-left">
+            {savedDocument && savedDocument.status === "draft" ? (
               <button
                 type="button"
-                className="primary-button"
+                className="sx-btn sx-btn-danger-ghost"
+                disabled={busy}
+                onClick={() => void deleteDraft()}
+              >
+                <Icon name="trash" />
+                Delete draft
+              </button>
+            ) : null}
+          </div>
+          <div className="sx-action-bar-right">
+            <button
+              type="button"
+              className="sx-btn sx-btn-ghost"
+              onClick={() => navigate("/invoices")}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={`sx-btn ${savedDocument ? "sx-btn-secondary" : "sx-btn-primary"}`}
+              disabled={busy}
+              onClick={() => void saveDraft()}
+            >
+              {savedDocument ? "Save changes" : "Save draft"}
+            </button>
+            {savedDocument ? (
+              <button
+                type="button"
+                className="sx-btn sx-btn-primary"
                 disabled={busy}
                 onClick={() => void issue()}
               >
+                <Icon name="check" />
                 Issue
               </button>
-              {savedDocument.status === "draft" ? (
-                <button
-                  type="button"
-                  className="danger-button"
-                  disabled={busy}
-                  onClick={() => void deleteDraft()}
-                >
-                  Delete draft
-                </button>
-              ) : null}
-            </>
-          ) : null}
+            ) : null}
+          </div>
         </div>
       </form>
     </section>
   );
 }
 
-function lineVariantTracked(
+function parseSerialNumbers(value: string): string[] {
+  return value
+    .split(/[,\r\n]/)
+    .map((serial) => serial.trim())
+    .filter(Boolean);
+}
+
+function validateTrackingDetails(
   lines: LineDraft[],
-  variant: SalesVariant,
-): boolean {
-  return (
-    lines.some((line) => line.variant_id === variant.id) &&
-    (variant.tracking_mode === "batch" || variant.tracking_mode === "serial")
-  );
+  variants: SalesVariant[],
+  documentType: SalesDocument["document_type"],
+): Record<string, string> {
+  if (documentType !== "sales_invoice" && documentType !== "sales_return")
+    return {};
+
+  const errors: Record<string, string> = {};
+  const serialNumbers = new Set<string>();
+  let serialCount = 0;
+  let lastSerialLine = -1;
+
+  lines.forEach((line, index) => {
+    const trackingMode =
+      variants.find((variant) => variant.id === line.variant_id)
+        ?.tracking_mode ?? line.tracking_mode;
+
+    if (trackingMode === "batch") {
+      if (!line.batch_number.trim())
+        errors[`lines.${index}.batch_number`] = "Enter a batch number.";
+      if (documentType === "sales_return" && !line.expiry_date)
+        errors[`lines.${index}.expiry_date`] = "Enter the batch expiry date.";
+    }
+
+    if (trackingMode !== "serial") return;
+    lastSerialLine = index;
+
+    const quantity = Number(line.quantity);
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      errors[`lines.${index}.quantity`] =
+        "Serial-tracked quantities must be whole units.";
+    }
+
+    const lineSerials = parseSerialNumbers(line.serial_numbers);
+    if (lineSerials.length !== quantity) {
+      errors[`lines.${index}.serial_numbers`] =
+        "Enter one serial number for each unit.";
+    }
+    if (
+      new Set(lineSerials).size !== lineSerials.length ||
+      lineSerials.some((serial) => serialNumbers.has(serial))
+    ) {
+      errors[`lines.${index}.serial_numbers`] =
+        "Serial numbers must be unique within the document.";
+    }
+    lineSerials.forEach((serial) => serialNumbers.add(serial));
+    serialCount += lineSerials.length;
+  });
+
+  if (serialCount > 100 && lastSerialLine >= 0)
+    errors[`lines.${lastSerialLine}.serial_numbers`] =
+      "A document can contain at most 100 serialized units.";
+
+  return errors;
 }

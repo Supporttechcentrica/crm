@@ -56,7 +56,7 @@ const authenticated = {
       legal_name: "Example Company Two",
       trade_name: "Example Company Two",
       gstin: "27BBBBB0000A1Z5",
-      permissions: ["members.view"],
+      permissions: ["members.view", "sales.view", "sales.manage"],
     },
   ],
 };
@@ -412,11 +412,42 @@ describe("application flows", () => {
   });
 
   it.each([
+    [
+      "/sales/documents/new?type=sales_invoice#builder",
+      "/invoices/new?type=sales_invoice#builder",
+    ],
+    [
+      "/prototypes/invoices/new?type=sales_invoice#builder",
+      "/invoices/new?type=sales_invoice#builder",
+    ],
+    [
+      "/prototypes/invoices?status=draft#builder",
+      "/invoices?status=draft#builder",
+    ],
+  ])(
+    "redirects legacy invoice route %s to %s",
+    async (legacyPath, invoicePath) => {
+      authMocks.login.mockResolvedValue(authenticated);
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Dashboard" });
+
+      window.history.pushState({}, "", legacyPath);
+      fireEvent(window, new PopStateEvent("popstate"));
+
+      await waitFor(() => {
+        expect(
+          `${window.location.pathname}${window.location.search}${window.location.hash}`,
+        ).toBe(invoicePath);
+      });
+    },
+  );
+
+  it.each([
     "/",
     "/dashboard",
-    "/prototypes/invoices",
-    "/prototypes/invoices/new",
     "/invoices",
+    "/invoices/new",
     "/prototypes/receipts",
     "/prototypes/executive",
     "/prototypes/system-states",

@@ -236,10 +236,11 @@ describe("sales logic", () => {
   });
 
   it.each([
-    ["sales_quote", "Sales quote"],
+    ["sales_quote", "QUOTATION"],
+    ["sales_proforma", "PROFORMA INVOICE"],
     ["sales_order", "Sales order"],
     ["delivery_challan", "Delivery challan"],
-    ["sales_invoice", "Sales invoice"],
+    ["sales_invoice", "TAX INVOICE"],
     ["sales_return", "Sales return"],
     ["sales_credit_note", "Sales credit note"],
     ["unexpected", "unexpected"],
@@ -270,6 +271,164 @@ describe("sales logic", () => {
 });
 
 describe("real sales data source", () => {
+  it("distinguishes issued and approval-pending issue responses by HTTP status", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, {
+      data: {
+        ...sampleDocument,
+        status: "issued",
+        document_number: "INV-1TC/2026-27/065",
+      },
+    });
+    await expect(source.issue("C-7", "doc-1")).resolves.toMatchObject({
+      responseStatus: 200,
+      document: {
+        status: "issued",
+        document_number: "INV-1TC/2026-27/065",
+      },
+    });
+
+    respond(202, {
+      data: {
+        ...sampleDocument,
+        approval_status: "pending",
+      },
+      approval: { id: 12, status: "pending" },
+    });
+    await expect(source.issue("C-7", "doc-1")).resolves.toMatchObject({
+      responseStatus: 202,
+      document: { status: "draft", approval_status: "pending" },
+      approval: { id: "12", status: "pending" },
+    });
+  });
+
+  it("sends an optional warehouse fallback when issuing and parses the saved warehouse", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, {
+      data: {
+        ...sampleDocument,
+        status: "issued",
+        document_number: "INV-1TC/2026-27/065",
+        warehouse_id: "wh-1",
+        warehouse: { id: "wh-1", name: "Main warehouse" },
+      },
+    });
+
+    await expect(source.issue("C-7", "doc-1", "wh-1")).resolves.toMatchObject({
+      responseStatus: 200,
+      document: {
+        warehouse_id: "wh-1",
+        warehouse: { id: "wh-1", name: "Main warehouse" },
+      },
+    });
+    const [, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Content-Type")).toBe(
+      "application/json",
+    );
+    expect(JSON.parse(String(init.body))).toEqual({ warehouse_id: "wh-1" });
+  });
+
+  it("rejects malformed or contradictory issue response contracts", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, { data: sampleDocument });
+    await expect(source.issue("C-7", "doc-1")).rejects.toMatchObject({
+      status: 502,
+      kind: "contract",
+    });
+  });
+  it("normalizes the backend sales document resource returned after creation", async () => {
+    const source = new RealSalesDataSource();
+    respond(201, {
+      data: {
+        ...sampleDocument,
+        id: 8,
+        copy_label: "ORIGINAL FOR RECIPIENT",
+        financial_year_id: 1,
+        party_id: 9,
+        document_date: "2026-11-24T00:00:00.000000Z",
+        due_date: "2026-12-12T00:00:00.000000Z",
+        source_document: null,
+        totals: undefined,
+        subtotal: "1000.00",
+        cgst_total: "0.00",
+        sgst_total: "0.00",
+        igst_total: "0.00",
+        cess_total: "0.00",
+        grand_total: "1000.00",
+        lines: [
+          {
+            id: 8,
+            item_name: "Service",
+            hsn_sac_code: "998313",
+            description: "Service",
+            quantity: "1.000",
+            unit_price: "1000.00",
+            taxable_amount: "1000.00",
+            tax_rate: "18.00",
+            line_total: "1000.00",
+            cgst_amount: "90.00",
+            sgst_amount: "90.00",
+            igst_amount: "0.00",
+          },
+        ],
+      },
+      idempotent_replay: false,
+    });
+
+    await expect(
+      source.create(
+        "C-7",
+        {
+          financial_year_id: "1",
+          document_type: "sales_invoice",
+          document_date: "2026-11-24",
+          copy_label: "ORIGINAL FOR RECIPIENT",
+          party_id: "9",
+          place_of_supply: "27",
+          supply_category: "domestic",
+          lines: [
+            {
+              item_name: "Service",
+              hsn_sac_code: "998313",
+              quantity: "1.000",
+              unit_price: "1000.00",
+              tax_rate_id: "3",
+              tax_inclusive: true,
+            },
+          ],
+        },
+        "create-key-1",
+      ),
+    ).resolves.toMatchObject({
+      id: "8",
+      copy_label: "ORIGINAL FOR RECIPIENT",
+      financial_year_id: "1",
+      party_id: "9",
+      document_date: "2026-11-24",
+      due_date: "2026-12-12",
+      source_document: null,
+      totals: {
+        subtotal: "1000.00",
+        cgst_amount: "0.00",
+        grand_total: "1000.00",
+        total: "1000.00",
+      },
+      lines: [
+        {
+          id: "8",
+          item_name: "Service",
+          hsn_sac_code: "998313",
+          taxable_value: "1000.00",
+          tax_rate: "18.00",
+        },
+      ],
+    });
+  });
+
   it("sends list filters, company/auth headers, and accepts both cursor envelopes", async () => {
     const payload = {
       data: [sampleDocument],
@@ -336,19 +495,105 @@ describe("real sales data source", () => {
       "/api/v1/sales/documents/a%2Fb",
     );
 
+    respond(200, {
+      data: {
+        id: 12,
+        company_id: 2,
+        financial_year_id: 1,
+        branch_id: null,
+        party_id: 10,
+        warehouse_id: null,
+        source_document_id: null,
+        journal_entry_id: null,
+        direction: "sales",
+        document_type: "sales_invoice",
+        copy_label: "ORIGINAL FOR RECIPIENT",
+        document_number: null,
+        document_date: "2026-06-05T00:00:00.000000Z",
+        due_date: "2026-06-15T00:00:00.000000Z",
+        status: "draft",
+        approval_status: "not_requested",
+        place_of_supply: "22",
+        supply_category: "domestic",
+        subtotal: "13983.05",
+        discount_total: null,
+        taxable_value: "13983.05",
+        cgst_total: "1258.47",
+        sgst_total: "1258.48",
+        igst_total: "0.00",
+        cess_total: null,
+        tds_total: null,
+        tcs_total: null,
+        round_off: null,
+        grand_total: "16500.00",
+        paid_amount: "0.00",
+        balance: "16500.00",
+        payment_mode: null,
+        paid_on: null,
+        party: {
+          display_name: "Gitanjali Enterprises",
+          gstin: "22AAACG1234A1Z5",
+          email: "accounts@gitanjali.example",
+          state_code: "22",
+        },
+        lines: [
+          {
+            line_number: 1,
+            product_variant_id: null,
+            item_name: "Monthly Retainer",
+            description: "June 2026",
+            hsn_sac_code: "998313",
+            quantity: "1.000",
+            unit_price: "16500.00",
+            discount_percent: "0.00",
+            taxable_amount: "13983.05",
+            tax_rate: "18.00",
+            cgst_amount: "1258.47",
+            sgst_amount: "1258.48",
+            igst_amount: "0.00",
+            cess_amount: null,
+            line_total: "16500.00",
+            variant: null,
+          },
+        ],
+      },
+    });
+    await expect(source.get("C-7", "12")).resolves.toMatchObject({
+      id: "12",
+      document_type: "sales_invoice",
+      status: "draft",
+      document_date: "2026-06-05",
+      due_date: "2026-06-15",
+      totals: {
+        subtotal: "13983.05",
+        cgst_amount: "1258.47",
+        grand_total: "16500.00",
+      },
+      lines: [
+        {
+          item_name: "Monthly Retainer",
+          taxable_value: "13983.05",
+          cess_amount: null,
+        },
+      ],
+    });
+
     const createInput = {
       financial_year_id: "fy-1",
       document_type: "sales_invoice" as const,
       document_date: "2026-11-23",
+      copy_label: "ORIGINAL FOR RECIPIENT",
       party_id: "party-1",
       place_of_supply: "27",
       supply_category: "domestic" as const,
       lines: [
         {
-          variant_id: "v-1",
+          item_name: "Service",
+          hsn_sac_code: "998313",
           quantity: "1.250",
           unit_price: "100.00",
-          cess_rate_id: "cess-1",
+          tax_rate_id: "tax-1",
+          tax_inclusive: true,
         },
       ],
     };
@@ -398,7 +643,18 @@ describe("real sales data source", () => {
       },
     ];
     for (const mutation of mutations) {
-      respond(200, documentResponse);
+      respond(
+        200,
+        mutation.path.endsWith("/issue")
+          ? {
+              data: {
+                ...sampleDocument,
+                status: "issued",
+                document_number: "INV-1TC/2026-27/065",
+              },
+            }
+          : documentResponse,
+      );
       await mutation.run();
       const [url, init] = vi.mocked(fetch).mock.calls[0] as [
         RequestInfo | URL,
@@ -432,7 +688,12 @@ describe("real sales data source", () => {
 
   it("loads open years, warehouses, variants, shares and authenticated PDF blobs", async () => {
     const source = new RealSalesDataSource();
-    respond(200, { data: [{ id: "fy-1", name: "2026-27", status: "open" }] });
+    respond(200, {
+      data: [
+        { id: "fy-closed", name: "2025-26", status: "closed" },
+        { id: "fy-1", name: "2026-27", status: "open" },
+      ],
+    });
     await expect(source.listOpenFinancialYears("C-7")).resolves.toMatchObject([
       { id: "fy-1" },
     ]);
@@ -444,7 +705,7 @@ describe("real sales data source", () => {
       { id: "wh-1" },
     ]);
     expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(
-      "/api/v1/warehouses?is_active=1&per_page=100",
+      "/api/v1/warehouses?is_active=true&per_page=100",
     );
     respond(200, [{ id: "fy-2", name: "2027-28", status: "open" }]);
     await expect(source.listOpenFinancialYears("C-7")).resolves.toMatchObject([
@@ -950,7 +1211,9 @@ describe("mock sales data source", () => {
       lines: [],
     });
     expect(orphan.party).toBeUndefined();
-    expect((await source.issue("C-1", created.id)).status).toBe("issued");
+    expect((await source.issue("C-1", created.id)).document.status).toBe(
+      "issued",
+    );
     await expect(source.issue("C-1", "missing")).rejects.toThrow("404");
     expect(
       (

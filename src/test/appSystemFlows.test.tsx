@@ -97,6 +97,7 @@ describe("application system flows", () => {
   beforeEach(() => {
     sessionStorage.clear();
     localStorage.clear();
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
     setPath("/login");
     appMocks.login.mockReset();
     appMocks.me.mockReset();
@@ -115,6 +116,7 @@ describe("application system flows", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("recovers from a transient login network failure through explicit retry", async () => {
@@ -400,7 +402,7 @@ describe("application system flows", () => {
     await screen.findByRole("heading", { name: "Invoices" });
     fireEvent.click(screen.getByRole("link", { name: "New invoice" }));
     expect(
-      await screen.findByRole("heading", { name: "New invoice" }),
+      await screen.findByRole("heading", { name: "New sales invoice" }),
     ).toBeVisible();
 
     fireEvent.click(screen.getByRole("link", { name: "System states" }));
@@ -414,7 +416,9 @@ describe("application system flows", () => {
     window.history.pushState({}, "", "/_design");
     fireEvent(window, new PopStateEvent("popstate"));
     expect(await screen.findByText("Neutral scale")).toBeVisible();
-    expect(document.title).toBe("Design system | Finance CRM");
+    await waitFor(() =>
+      expect(document.title).toBe("Design system | Finance CRM"),
+    );
   });
 
   it("shows and dismisses the existing idle warning after renewed activity", async () => {

@@ -39,13 +39,10 @@ function ReceiptHarness({
               </>
             }
           />
-          <Route
-            path="/prototypes/invoices"
-            element={<h1>Invoices destination</h1>}
-          />
+          <Route path="/invoices" element={<h1>Invoices destination</h1>} />
         </Routes>
       </DashboardPreviewContext.Provider>
-      <Link to="/prototypes/invoices">Invoices</Link>
+      <Link to="/invoices">Invoices</Link>
     </MemoryRouter>
   );
 }

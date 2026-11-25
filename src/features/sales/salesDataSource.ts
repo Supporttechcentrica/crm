@@ -21,6 +21,27 @@ export type Warehouse = z.infer<typeof warehouseSchema>;
 export type SalesVariant = z.infer<typeof salesVariantSchema>;
 export type SalesShareCursor = z.infer<typeof shareCursorSchema>;
 export type SalesShare = z.infer<typeof shareCursorSchema>["data"][number];
+export const salesApprovalSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    status: z.string(),
+  })
+  .passthrough();
+export type SalesApproval = z.infer<typeof salesApprovalSchema>;
+export type SalesIssueResult =
+  | { responseStatus: 200; document: SalesDocument }
+  | {
+      responseStatus: 202;
+      document: SalesDocument;
+      approval: SalesApproval;
+    };
+
+const salesIssueResponseSchema = z
+  .object({
+    data: salesDocumentSchema,
+    approval: salesApprovalSchema.optional(),
+  })
+  .passthrough();
 
 export type SalesListParams = {
   document_type?: SalesDocument["document_type"] | "all";
@@ -32,9 +53,8 @@ export type SalesListParams = {
   cursor?: string;
 };
 
-export type SalesCreateInput = {
+type SalesCreateCommon = {
   financial_year_id: string;
-  document_type: SalesDocument["document_type"];
   document_date: string;
   due_date?: string;
   party_id: string;
@@ -43,15 +63,55 @@ export type SalesCreateInput = {
   warehouse_id?: string;
   reference?: string;
   notes?: string;
-  lines: Array<{
-    variant_id: string;
-    quantity: string;
-    unit_price: string;
-    description?: string;
-    discount_percent?: string;
-    tax_rate_id?: string;
-    cess_rate_id?: string;
-  }>;
+  terms?: string;
+};
+
+type SalesInvoiceLineInput = {
+  item_name: string;
+  hsn_sac_code: string;
+  quantity: string;
+  unit_price: string;
+  tax_inclusive?: boolean;
+  description?: string;
+  tax_rate_id: string;
+};
+
+type CatalogLineInput = {
+  variant_id: string;
+  quantity: string;
+  unit_price: string;
+  tax_inclusive?: boolean;
+  description?: string;
+  discount_percent?: string;
+  tax_rate_id?: string;
+  cess_rate_id?: string;
+  batch_number?: string;
+  expiry_date?: string;
+  serial_numbers?: string[];
+};
+
+export type SalesCreateInput = SalesCreateCommon &
+  (
+    | {
+        document_type: "sales_invoice";
+        copy_label: string;
+        lines: SalesInvoiceLineInput[];
+      }
+    | {
+        document_type: Exclude<SalesDocument["document_type"], "sales_invoice">;
+        copy_type?: "original" | "duplicate" | "triplicate";
+        lines: CatalogLineInput[];
+      }
+  );
+
+type SalesUpdateLineInput = SalesInvoiceLineInput | CatalogLineInput;
+
+export type SalesUpdateInput = Partial<
+  Omit<SalesCreateCommon, "financial_year_id">
+> & {
+  copy_label?: string;
+  copy_type?: "original" | "duplicate" | "triplicate";
+  lines?: SalesUpdateLineInput[];
 };
 
 export interface SalesDataSource {
@@ -73,10 +133,14 @@ export interface SalesDataSource {
   update(
     companyId: string,
     id: string,
-    input: Partial<SalesCreateInput>,
+    input: SalesUpdateInput,
   ): Promise<SalesDocument>;
   deleteDraft(companyId: string, id: string): Promise<void>;
-  issue(companyId: string, id: string): Promise<SalesDocument>;
+  issue(
+    companyId: string,
+    id: string,
+    warehouseId?: string,
+  ): Promise<SalesIssueResult>;
   convert(
     companyId: string,
     id: string,
@@ -198,11 +262,7 @@ export class RealSalesDataSource implements SalesDataSource {
       "The server returned a malformed sales document.",
     );
   }
-  async update(
-    companyId: string,
-    id: string,
-    input: Partial<SalesCreateInput>,
-  ) {
+  async update(companyId: string, id: string, input: SalesUpdateInput) {
     const response = await apiRequest<unknown>(
       `/api/v1/sales/documents/${encodeURIComponent(id)}`,
       {
@@ -225,16 +285,56 @@ export class RealSalesDataSource implements SalesDataSource {
       { scope: "company", companyId, method: "DELETE" },
     );
   }
-  async issue(companyId: string, id: string) {
+  async issue(
+    companyId: string,
+    id: string,
+    warehouseId?: string,
+  ): Promise<SalesIssueResult> {
+    let responseStatus = 0;
     const response = await apiRequest<unknown>(
       `/api/v1/sales/documents/${encodeURIComponent(id)}/issue`,
-      { scope: "company", companyId, method: "POST" },
+      {
+        scope: "company",
+        companyId,
+        method: "POST",
+        ...(warehouseId
+          ? {
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ warehouse_id: warehouseId }),
+            }
+          : {}),
+        onResponse: (result) => {
+          responseStatus = result.status;
+        },
+      },
     );
-    return unwrap(
-      salesDocumentSchema,
-      response,
-      "The server returned a malformed issued document.",
-    );
+    const parsed = salesIssueResponseSchema.safeParse(response);
+    if (!parsed.success) {
+      throw contractError("The server returned a malformed issue response.");
+    }
+    if (
+      responseStatus === 200 &&
+      parsed.data.data.status === "issued" &&
+      parsed.data.data.document_number
+    ) {
+      return {
+        responseStatus: 200,
+        document: parsed.data.data,
+      };
+    }
+    if (
+      responseStatus === 202 &&
+      parsed.data.data.status === "draft" &&
+      parsed.data.data.approval_status === "pending" &&
+      parsed.data.approval?.status === "pending"
+    ) {
+      return {
+        responseStatus: 202,
+        document: parsed.data.data,
+        approval: parsed.data.approval,
+      };
+    }
+    throw contractError("The server returned an invalid issue response.");
   }
   async convert(
     companyId: string,
@@ -280,16 +380,18 @@ export class RealSalesDataSource implements SalesDataSource {
     const envelope = z
       .object({ data: z.array(openFinancialYearSchema) })
       .safeParse(response);
-    if (envelope.success) return envelope.data.data;
+    if (envelope.success)
+      return envelope.data.data.filter((year) => year.status === "open");
     const direct = z.array(openFinancialYearSchema).safeParse(response);
-    if (direct.success) return direct.data;
+    if (direct.success)
+      return direct.data.filter((year) => year.status === "open");
     throw contractError(
       "The server returned a malformed financial-year response.",
     );
   }
   async listWarehouses(companyId: string, signal?: AbortSignal) {
     const response = await apiRequest<unknown>(
-      "/api/v1/warehouses?is_active=1&per_page=100",
+      "/api/v1/warehouses?is_active=true&per_page=100",
       { scope: "company", companyId, signal },
     );
     const envelope = z

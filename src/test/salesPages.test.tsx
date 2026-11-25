@@ -10,6 +10,7 @@ import {
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
+import type { Permission } from "../shared/permissions";
 import {
   SalesBuilderPage,
   SalesDetailPage,
@@ -36,8 +37,19 @@ const mocks = vi.hoisted(() => ({
   email: vi.fn(),
   whatsapp: vi.fn(),
   partyList: vi.fn(),
+  partyGet: vi.fn(),
+  states: vi.fn(),
+  listTaxRates: vi.fn(),
+  sellerSettings: vi.fn(),
   keyCounter: 0,
 }));
+
+vi.mock("../shared/api/httpClient", async () => {
+  const actual = await vi.importActual<
+    typeof import("../shared/api/httpClient")
+  >("../shared/api/httpClient");
+  return { ...actual, apiRequest: mocks.sellerSettings };
+});
 
 vi.mock("../features/sales/salesDataSource", async () => {
   const actual = await vi.importActual<
@@ -75,12 +87,20 @@ it("surfaces party lookup failures in the builder", async () => {
 vi.mock("../features/masters/partyDataSource", () => ({
   getPartyDataSource: vi.fn(async () => ({
     list: mocks.partyList,
+    get: mocks.partyGet,
   })),
+  getStates: mocks.states,
 }));
 
 vi.mock("../features/masters/productDataSource", () => ({
   getProductDataSource: vi.fn(async () => ({
     list: mocks.listProducts,
+  })),
+}));
+
+vi.mock("../features/masters/referenceDataSource", () => ({
+  getReferenceDataSource: vi.fn(async () => ({
+    listTaxRates: mocks.listTaxRates,
   })),
 }));
 
@@ -135,44 +155,54 @@ function LocationOutput() {
   );
 }
 
-function renderSales(initialEntry: string, page: ReactNode, companyId = "C-1") {
+function renderSales(
+  initialEntry: string,
+  page: ReactNode,
+  companyId = "C-1",
+  builderPermissions: Permission[] = ["sales.manage"],
+  role: string | null = null,
+) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <LocationOutput />
       <Routes>
         <Route
-          path="/sales/documents"
+          path="/invoices"
           element={
             <SalesListPage
               permissions={["sales.view", "sales.manage"]}
               companyId={companyId}
+              role={role}
             />
           }
         />
         <Route
-          path="/sales/documents/new"
+          path="/invoices/new"
           element={
             <SalesBuilderPage
-              permissions={["sales.manage"]}
+              permissions={builderPermissions}
               companyId={companyId}
+              role={role}
             />
           }
         />
         <Route
-          path="/sales/documents/:id/edit"
+          path="/invoices/:id/edit"
           element={
             <SalesBuilderPage
-              permissions={["sales.manage"]}
+              permissions={builderPermissions}
               companyId={companyId}
+              role={role}
             />
           }
         />
         <Route
-          path="/sales/documents/:id"
+          path="/invoices/:id"
           element={
             <SalesDetailPage
               permissions={["sales.view", "sales.manage", "output.view"]}
               companyId={companyId}
+              role={role}
             />
           }
         />
@@ -183,10 +213,25 @@ function renderSales(initialEntry: string, page: ReactNode, companyId = "C-1") {
 }
 
 function renderBuilder(
-  initialEntry = "/sales/documents/new?type=sales_invoice",
+  initialEntry = "/invoices/new?type=sales_invoice",
   companyId = "C-1",
+  permissions: Permission[] = ["sales.manage"],
 ) {
-  return renderSales(initialEntry, null, companyId);
+  return renderSales(initialEntry, null, companyId, permissions);
+}
+
+async function fillInvoiceLineDetails() {
+  await screen.findByLabelText("Item name");
+  fireEvent.change(screen.getByLabelText("Item name"), {
+    target: { value: "Notebook product" },
+  });
+  fireEvent.change(screen.getByLabelText("HSN/SAC code"), {
+    target: { value: "482010" },
+  });
+  await screen.findByRole("option", { name: "GST 18% (18%)" });
+  fireEvent.change(screen.getByLabelText("Tax rate"), {
+    target: { value: "gst-1" },
+  });
 }
 
 beforeEach(() => {
@@ -208,6 +253,10 @@ beforeEach(() => {
     mocks.email,
     mocks.whatsapp,
     mocks.partyList,
+    mocks.partyGet,
+    mocks.states,
+    mocks.listTaxRates,
+    mocks.sellerSettings,
   ].forEach((mock) => mock.mockReset());
   mocks.keyCounter = 0;
   mocks.list.mockResolvedValue({
@@ -229,6 +278,21 @@ beforeEach(() => {
   mocks.whatsapp.mockResolvedValue({
     url: "https://wa.me/919999999999",
   });
+  mocks.sellerSettings.mockResolvedValue({ data: {} });
+  mocks.partyGet.mockResolvedValue({
+    id: "party-1",
+    display_name: "Sample customer",
+    addresses: [
+      {
+        type: "billing",
+        address_line1: "12 Business Street",
+        city: "Mumbai",
+        state_code: "27",
+        postal_code: "400001",
+      },
+    ],
+  });
+  mocks.states.mockResolvedValue([{ code: "27", name: "Maharashtra" }]);
   mocks.create.mockImplementation(
     async (
       _company: string,
@@ -256,6 +320,28 @@ beforeEach(() => {
   mocks.listWarehouses.mockResolvedValue([
     { id: "wh-1", name: "Main warehouse", is_active: true },
   ]);
+  mocks.listTaxRates.mockResolvedValue({
+    data: [
+      {
+        id: "gst-1",
+        name: "GST 18%",
+        type: "gst",
+        rate: "18",
+        is_active: true,
+      },
+      {
+        id: "cess-1",
+        name: "Cess 1%",
+        type: "cess",
+        rate: "1",
+        is_active: true,
+      },
+    ],
+    current_page: 1,
+    last_page: 1,
+    per_page: 100,
+    total: 2,
+  });
   mocks.listProducts.mockResolvedValue({
     data: [
       {
@@ -265,6 +351,7 @@ beforeEach(() => {
         sku: "NB-P",
         unit_id: "unit-1",
         hsn_sac_code_id: "hsn-1",
+        hsnSacCode: { id: "hsn-1", code: "482010", type: "hsn" },
         tax_rate_id: "gst-1",
         tracking_mode: "none",
         is_active: true,
@@ -276,6 +363,7 @@ beforeEach(() => {
         sku: "SVC-P",
         unit_id: "unit-1",
         hsn_sac_code_id: "sac-1",
+        hsnSacCode: { id: "sac-1", code: "998313", type: "sac" },
         tax_rate_id: null,
         tracking_mode: "none",
         is_active: true,
@@ -287,15 +375,28 @@ beforeEach(() => {
         sku: "TR-P",
         unit_id: "unit-1",
         hsn_sac_code_id: "hsn-1",
+        hsnSacCode: { id: "hsn-1", code: "482010", type: "hsn" },
         tax_rate_id: "gst-1",
         tracking_mode: "batch",
+        is_active: true,
+      },
+      {
+        id: "serial-product-id",
+        type: "product",
+        name: "Serial product",
+        sku: "SR-P",
+        unit_id: "unit-1",
+        hsn_sac_code_id: "hsn-1",
+        hsnSacCode: { id: "hsn-1", code: "482010", type: "hsn" },
+        tax_rate_id: "gst-1",
+        tracking_mode: "serial",
         is_active: true,
       },
     ],
     current_page: 1,
     last_page: 1,
     per_page: 100,
-    total: 3,
+    total: 4,
   });
   mocks.listVariants.mockImplementation(
     async (_companyId: string, productId: string) => {
@@ -317,6 +418,14 @@ beforeEach(() => {
             id: "tracked-1",
             name: "Tracked item",
             sku: "TR-1",
+            is_active: true,
+          },
+        ],
+        "serial-product-id": [
+          {
+            id: "serial-1",
+            name: "Serialized item",
+            sku: "SR-1",
             is_active: true,
           },
         ],
@@ -364,12 +473,26 @@ beforeEach(() => {
 
 describe("sales screens", () => {
   it("renders list totals, filters, and cursor navigation", async () => {
-    renderBuilder("/sales/documents");
+    renderBuilder("/invoices");
     expect(await screen.findByText("SI-2026-27-000001")).toBeVisible();
-    expect(screen.getByText("₹ 1,180.00")).toBeVisible();
+    expect(screen.getAllByText("₹ 1,180.00").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Issued").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(
+      screen.getByRole("button", { name: "All, 1 on this page" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Draft, 0 on this page" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Issued, 1 on this page" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Cancelled, 0 on this page" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Previous page" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     await waitFor(() =>
       expect(mocks.list).toHaveBeenLastCalledWith(
         "C-1",
@@ -377,7 +500,7 @@ describe("sales screens", () => {
         expect.any(AbortSignal),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
     await waitFor(() =>
       expect(mocks.list).toHaveBeenLastCalledWith(
         "C-1",
@@ -388,10 +511,8 @@ describe("sales screens", () => {
     fireEvent.change(screen.getByLabelText("Document type"), {
       target: { value: "sales_invoice" },
     });
-    fireEvent.change(screen.getByLabelText("Status"), {
-      target: { value: "issued" },
-    });
-    fireEvent.change(screen.getByLabelText(/Party/), {
+    fireEvent.click(screen.getByRole("button", { name: /^Issued,/ }));
+    fireEvent.change(screen.getByLabelText("Filter by customer"), {
       target: { value: "party-1" },
     });
     fireEvent.change(screen.getByLabelText("From date"), {
@@ -415,16 +536,119 @@ describe("sales screens", () => {
     );
   });
 
+  it("issues draft invoices from the list and reports pending approval", async () => {
+    const pendingDocument = {
+      ...draftDocument,
+      approval_status: "pending",
+    };
+    mocks.list.mockResolvedValueOnce({
+      data: [draftDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.list.mockResolvedValue({
+      data: [pendingDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.issue.mockResolvedValue({
+      responseStatus: 202,
+      document: pendingDocument,
+      approval: { id: "12", status: "pending" },
+    });
+
+    renderBuilder("/invoices");
+    await screen.findByRole("link", { name: "Open draft details" });
+    fireEvent.click(screen.getByText("More"));
+    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+
+    await waitFor(() =>
+      expect(mocks.issue).toHaveBeenCalledWith("C-1", draftDocument.id),
+    );
+    expect(
+      await screen.findByText(
+        "Issue request #12 submitted; this invoice is pending approval.",
+      ),
+    ).toBeVisible();
+    expect(await screen.findAllByText("Pending Approval")).not.toHaveLength(0);
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["admin", "owner"])(
+    "does not show an approval-pending state when %s issue is misrouted",
+    async (role) => {
+      const pendingDocument = {
+        ...draftDocument,
+        approval_status: "pending",
+      };
+      mocks.get.mockResolvedValue(draftDocument);
+      mocks.issue.mockResolvedValue({
+        responseStatus: 202,
+        document: pendingDocument,
+        approval: { id: "12", status: "pending" },
+      });
+      renderSales("/invoices/doc-1", null, "C-1", ["sales.manage"], role);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Issue invoice" }),
+      );
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "The server routed an owner/admin issue request for approval. The invoice remains a draft; the backend must issue owner/admin requests directly.",
+      );
+      expect(screen.getByRole("heading", { name: "Draft" })).toBeVisible();
+      expect(screen.queryByText("Pending Approval")).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: "Issue unavailable" }),
+      ).toBeDisabled();
+    },
+  );
+
+  it("does not label a misrouted admin list issue as pending approval", async () => {
+    const pendingDocument = {
+      ...draftDocument,
+      approval_status: "pending",
+    };
+    mocks.list.mockResolvedValueOnce({
+      data: [draftDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.list.mockResolvedValue({
+      data: [pendingDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.issue.mockResolvedValue({
+      responseStatus: 202,
+      document: pendingDocument,
+      approval: { id: "12", status: "pending" },
+    });
+    renderSales("/invoices", null, "C-1", ["sales.manage"], "admin");
+
+    await screen.findByRole("link", { name: "Open draft details" });
+    fireEvent.click(screen.getByText("More"));
+    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The server routed an owner/admin issue request for approval.",
+    );
+    expect(screen.queryByText("Pending Approval")).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Issue unavailable" }),
+    ).toBeDisabled();
+  });
+
   it("aborts pending list work when the company changes", async () => {
     const { rerender } = render(
-      <MemoryRouter initialEntries={["/sales/documents"]}>
+      <MemoryRouter initialEntries={["/invoices"]}>
         <SalesListPage permissions={["sales.view"]} companyId="C-1" />
       </MemoryRouter>,
     );
     await waitFor(() => expect(mocks.list).toHaveBeenCalled());
     const firstSignal = mocks.list.mock.calls[0][2] as AbortSignal;
     rerender(
-      <MemoryRouter initialEntries={["/sales/documents"]}>
+      <MemoryRouter initialEntries={["/invoices"]}>
         <SalesListPage permissions={["sales.view"]} companyId="C-2" />
       </MemoryRouter>,
     );
@@ -440,12 +664,10 @@ describe("sales screens", () => {
 
   it("aborts variant lookup when the builder company changes", async () => {
     const renderForCompany = (companyId: string) => (
-      <MemoryRouter
-        initialEntries={["/sales/documents/new?type=sales_invoice"]}
-      >
+      <MemoryRouter initialEntries={["/invoices/new?type=sales_quote"]}>
         <Routes>
           <Route
-            path="/sales/documents/new"
+            path="/invoices/new"
             element={
               <SalesBuilderPage
                 permissions={["sales.manage"]}
@@ -485,10 +707,10 @@ describe("sales screens", () => {
       .mockResolvedValueOnce(issuedDocument)
       .mockResolvedValueOnce(draftDocument);
     const firstRender = render(
-      <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+      <MemoryRouter initialEntries={["/invoices/doc-1"]}>
         <Routes>
           <Route
-            path="/sales/documents/:id"
+            path="/invoices/:id"
             element={
               <SalesDetailPage
                 permissions={["sales.view", "sales.manage", "output.view"]}
@@ -509,10 +731,10 @@ describe("sales screens", () => {
     firstRender.unmount();
     mocks.get.mockResolvedValue(draftDocument);
     render(
-      <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+      <MemoryRouter initialEntries={["/invoices/doc-1"]}>
         <Routes>
           <Route
-            path="/sales/documents/:id"
+            path="/invoices/:id"
             element={
               <SalesDetailPage
                 permissions={["sales.view", "sales.manage"]}
@@ -526,6 +748,68 @@ describe("sales screens", () => {
     expect(
       await screen.findByRole("button", { name: "Edit draft" }),
     ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Issue invoice" })).toBeVisible();
+  });
+
+  it("issues a draft from its detail page and shows approval-pending responses", async () => {
+    mocks.get.mockResolvedValue(draftDocument);
+    mocks.issue.mockResolvedValue({
+      responseStatus: 202,
+      document: { ...draftDocument, approval_status: "pending" },
+      approval: { id: "12", status: "pending" },
+    });
+    renderSales("/invoices/doc-1", null);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Issue invoice" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.issue).toHaveBeenCalledWith("C-1", draftDocument.id),
+    );
+    expect(
+      await screen.findByText(
+        "Issue request #12 submitted; this invoice is pending approval.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Pending Approval" }),
+    ).toBeVisible();
+    expect(screen.getAllByText("Pending Approval")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "Issue invoice" }),
+    ).toBeDisabled();
+  });
+
+  it("shows a direct issue response as issued without an approval notice", async () => {
+    const newlyIssued = {
+      ...issuedDocument,
+      document_number: "INV-1TC/2026-27/065",
+      warehouse_id: "wh-1",
+    };
+    mocks.get.mockResolvedValue({
+      ...draftDocument,
+      warehouse_id: "wh-1",
+    });
+    mocks.issue.mockResolvedValue({
+      responseStatus: 200,
+      document: newlyIssued,
+    });
+    renderSales("/invoices/doc-1", null);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Issue invoice" }),
+    );
+
+    expect(
+      await screen.findByText("Invoice issued successfully."),
+    ).toBeVisible();
+    expect(mocks.issue).toHaveBeenCalledWith("C-1", draftDocument.id, "wh-1");
+    expect(
+      screen.getByRole("heading", { name: "INV-1TC/2026-27/065" }),
+    ).toBeVisible();
+    expect(screen.getByText("Issued")).toBeVisible();
+    expect(screen.queryByText("Pending Approval")).not.toBeInTheDocument();
   });
 
   it("renders detail errors and request IDs from server failures", async () => {
@@ -537,10 +821,10 @@ describe("sales screens", () => {
       }),
     );
     render(
-      <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+      <MemoryRouter initialEntries={["/invoices/doc-1"]}>
         <Routes>
           <Route
-            path="/sales/documents/:id"
+            path="/invoices/:id"
             element={
               <SalesDetailPage permissions={["sales.view"]} companyId="C-1" />
             }
@@ -562,28 +846,31 @@ describe("sales screens", () => {
         prev_cursor: null,
       });
     render(
-      <MemoryRouter initialEntries={["/sales/documents"]}>
+      <MemoryRouter initialEntries={["/invoices"]}>
         <SalesListPage permissions={["sales.view"]} companyId="C-1" />
       </MemoryRouter>,
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("offline");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("No sales documents")).toBeVisible();
+    expect(await screen.findByText("No matching documents")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "New document" }),
+      screen.queryByRole("button", { name: "New invoice" }),
     ).not.toBeInTheDocument();
   });
 
   it("explains when there is no open financial year", async () => {
     mocks.listOpenFinancialYears.mockResolvedValue([]);
-    renderBuilder();
+    renderBuilder(undefined, "C-1", ["sales.manage", "financial_year.manage"]);
     expect(
       await screen.findByText(/No OPEN financial year is available/),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Manage financial years" }),
+    ).toHaveAttribute("href", "/admin/financial-years");
     expect(screen.getByRole("button", { name: "Save draft" })).toBeVisible();
   });
 
-  it("loads financial years even when the warehouse lookup fails", async () => {
+  it("does not request warehouses while creating an invoice", async () => {
     mocks.listWarehouses.mockRejectedValue(
       new Error("Warehouse lookup failed"),
     );
@@ -592,10 +879,28 @@ describe("sales screens", () => {
       await screen.findByRole("option", { name: "2026-27" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Financial year")).toHaveValue("fy-1");
-    expect(await screen.findByText("Warehouse lookup failed")).toBeVisible();
+    expect(mocks.listWarehouses).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("Warehouse lookup failed"),
+    ).not.toBeInTheDocument();
   });
 
-  it("shows all available document statuses and a new-document action only with manage", async () => {
+  it("prefers the current open financial year", async () => {
+    mocks.listOpenFinancialYears.mockResolvedValueOnce([
+      { id: "fy-1", name: "2025-26", status: "open" },
+      {
+        id: "fy-2",
+        name: "2026-27",
+        status: "open",
+        is_current: true,
+      },
+    ]);
+    renderBuilder();
+    await screen.findByRole("option", { name: "2026-27" });
+    expect(screen.getByLabelText("Financial year")).toHaveValue("fy-2");
+  });
+
+  it("shows available document statuses", async () => {
     mocks.list.mockResolvedValue({
       data: [
         {
@@ -615,7 +920,7 @@ describe("sales screens", () => {
       prev_cursor: null,
     });
     render(
-      <MemoryRouter initialEntries={["/sales/documents"]}>
+      <MemoryRouter initialEntries={["/invoices"]}>
         <SalesListPage
           permissions={["sales.view", "sales.manage"]}
           companyId="C-1"
@@ -624,10 +929,27 @@ describe("sales screens", () => {
     );
     expect(await screen.findByText("Draft")).toBeVisible();
     expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "New document" })).toBeVisible();
   });
 
   it("renders issued detail output and server-snapshot line values", async () => {
+    mocks.sellerSettings
+      .mockResolvedValueOnce({
+        data: {
+          seller_settings: {
+            default_terms: "Payment is due within 15 days.",
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          legal_name: "Example Company",
+          gstin: "27AAAAA0000A1Z5",
+          address: "1 Business Road",
+          city: "Mumbai",
+          state_code: "27",
+          postal_code: "400001",
+        },
+      });
     mocks.get.mockResolvedValue({
       ...issuedDocument,
       reference: "Order ref",
@@ -651,24 +973,29 @@ describe("sales screens", () => {
         },
       ],
     });
-    const createUrl = vi.fn(() => "blob:test-sales-pdf");
-    const revokeUrl = vi.fn();
-    Object.defineProperty(URL, "createObjectURL", {
+    const previewPrint = vi.fn();
+    const previewWrite = vi.fn();
+    const open = vi.fn(
+      () =>
+        ({
+          document: {
+            open: vi.fn(),
+            write: previewWrite,
+            close: vi.fn(),
+          },
+          focus: vi.fn(),
+          print: previewPrint,
+        }) as unknown as Window,
+    );
+    Object.defineProperty(window, "open", {
       configurable: true,
-      value: createUrl,
+      value: open,
     });
-    Object.defineProperty(URL, "revokeObjectURL", {
-      configurable: true,
-      value: revokeUrl,
-    });
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => undefined);
     render(
-      <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+      <MemoryRouter initialEntries={["/invoices/doc-1"]}>
         <Routes>
           <Route
-            path="/sales/documents/:id"
+            path="/invoices/:id"
             element={
               <SalesDetailPage
                 permissions={["sales.view", "output.view"]}
@@ -685,12 +1012,35 @@ describe("sales screens", () => {
     expect(screen.getByText("Order ref")).toBeVisible();
     expect(screen.getByText("Delivery note")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
-    await waitFor(() =>
-      expect(mocks.downloadPdf).toHaveBeenCalledWith("C-1", "doc-1"),
+    await waitFor(() => expect(open).toHaveBeenCalledWith("", "_blank"));
+    expect(previewWrite).toHaveBeenCalled();
+    expect(previewWrite).toHaveBeenCalledWith(
+      expect.stringContaining("Payment is due within 15 days."),
     );
-    expect(createUrl).toHaveBeenCalled();
-    expect(click).toHaveBeenCalled();
-    expect(revokeUrl).toHaveBeenCalledWith("blob:test-sales-pdf");
+    expect(previewWrite).toHaveBeenCalledWith(
+      expect.stringContaining("Example Company"),
+    );
+    expect(previewWrite).toHaveBeenCalledWith(
+      expect.stringContaining("Mumbai, MAHARASHTRA, 400001"),
+    );
+    expect(mocks.downloadPdf).not.toHaveBeenCalled();
+  });
+
+  it("shows a clear PDF error when required seller data is unavailable", async () => {
+    mocks.sellerSettings.mockResolvedValueOnce({
+      data: { seller_settings: {} },
+    });
+    mocks.get.mockResolvedValue(issuedDocument);
+    renderDetail(["sales.view", "output.view"]);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download PDF" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not generate invoice PDF: Cannot print tax invoice. Missing required fields:",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("seller.company_name");
   });
 
   it("uses documented fallbacks for sparse detail fields and line values", async () => {
@@ -733,13 +1083,13 @@ describe("sales screens", () => {
       ],
       totals: { subtotal: "12.30", tax_total: 1, missing: undefined },
     });
-    renderBuilder("/sales/documents/doc-1");
+    renderBuilder("/invoices/doc-1");
     expect(await screen.findByRole("heading", { name: "Draft" })).toBeVisible();
     expect(screen.getByText("party-1")).toBeVisible();
     expect(screen.getByText("Manual item")).toBeVisible();
     expect(screen.getByText("variant-fallback")).toBeVisible();
     expect(
-      screen.getAllByText("Line", { selector: "td" }).length,
+      screen.getAllByText("Line", { selector: ".sx-item-name" }).length,
     ).toBeGreaterThan(0);
     expect(screen.getAllByText("—", { selector: "td" }).length).toBeGreaterThan(
       0,
@@ -754,10 +1104,10 @@ describe("sales screens", () => {
   it("renders the not-found detail fallback when no document is returned", async () => {
     mocks.get.mockResolvedValue(null);
     render(
-      <MemoryRouter initialEntries={["/sales/documents/missing"]}>
+      <MemoryRouter initialEntries={["/invoices/missing"]}>
         <Routes>
           <Route
-            path="/sales/documents/:id"
+            path="/invoices/:id"
             element={
               <SalesDetailPage permissions={["sales.view"]} companyId="C-1" />
             }
@@ -770,12 +1120,17 @@ describe("sales screens", () => {
     ).toBeVisible();
   });
 
-  it("renders the estimate without tax and replaces it with server totals after save", async () => {
+  it("uses tax-rate IDs from the selector and shows server totals after save", async () => {
     renderBuilder();
-    expect(await screen.findByText("Estimate before tax")).toBeVisible();
+    expect(await screen.findByText("Invoice summary")).toBeVisible();
     expect(
       screen.queryByText(/CGST|SGST|IGST|tax split/i),
     ).not.toBeInTheDocument();
+    await fillInvoiceLineDetails();
+    await screen.findByRole("option", { name: "GST 18% (18%)" });
+    fireEvent.change(screen.getByLabelText("Tax rate"), {
+      target: { value: "gst-1" },
+    });
     fireEvent.change(screen.getByLabelText(/Party/), {
       target: { value: "party-1" },
     });
@@ -787,9 +1142,37 @@ describe("sales screens", () => {
     expect(screen.getAllByText("₹ 50.00").length).toBeGreaterThan(0);
     expect(mocks.create).toHaveBeenCalledWith(
       "C-1",
-      expect.objectContaining({ party_id: "party-1", place_of_supply: "27" }),
+      expect.objectContaining({
+        party_id: "party-1",
+        place_of_supply: "27",
+        copy_label: "ORIGINAL FOR RECIPIENT",
+        lines: [
+          expect.objectContaining({
+            item_name: "Notebook product",
+            hsn_sac_code: "482010",
+            tax_rate_id: "gst-1",
+          }),
+        ],
+      }),
       expect.stringMatching(/^key/),
     );
+    expect(mocks.listProducts).not.toHaveBeenCalled();
+  });
+
+  it("does not submit an invoice line without its name and HSN/SAC code", async () => {
+    renderBuilder();
+    await screen.findByText("Invoice summary");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    expect(
+      await screen.findByText(
+        "Complete the item name, HSN/SAC code, and tax rate for line 1.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Enter an item name.")).toBeVisible();
+    expect(screen.getByText("Enter an HSN/SAC code.")).toBeVisible();
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("adds, removes, duplicates lines, and enforces the 100-line cap", async () => {
@@ -816,33 +1199,73 @@ describe("sales screens", () => {
     ).toBe(true);
   });
 
-  it("blocks tracked variants and requires a warehouse for product invoice lines only", async () => {
+  it("allows invoice creation without inventory variant or warehouse data", async () => {
     renderBuilder();
-    const productPicker = await screen.findByLabelText("Product");
-    await screen.findByRole("option", { name: "Tracked product" });
-    fireEvent.change(productPicker, {
-      target: { value: "tracked-product-id" },
+    await screen.findByText("Invoice summary");
+    fireEvent.change(screen.getByLabelText("Item name"), {
+      target: { value: "Monthly Retainer" },
     });
-    const variantPicker = screen.getByLabelText("Variant");
-    await screen.findByRole("option", { name: /Tracked item/ });
-    fireEvent.change(variantPicker, { target: { value: "tracked-1" } });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Batch- or serial-tracked variants are not supported in the builder.",
+    fireEvent.change(screen.getByLabelText("HSN/SAC code"), {
+      target: { value: "998313" },
+    });
+    fireEvent.change(screen.getByLabelText("Tax rate"), {
+      target: { value: "gst-1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0][1].lines[0]).toEqual(
+      expect.objectContaining({
+        item_name: "Monthly Retainer",
+        hsn_sac_code: "998313",
+      }),
     );
-    expect(variantPicker).toHaveValue("");
-    fireEvent.change(productPicker, { target: { value: "product-id-1" } });
-    await screen.findByRole("option", { name: "Notebook · NB-1" });
-    fireEvent.change(variantPicker, { target: { value: "product-1" } });
-    const warehouse = await screen.findByLabelText("Warehouse");
-    expect(warehouse).toBeRequired();
-    fireEvent.change(productPicker, { target: { value: "service-id-1" } });
-    await screen.findByRole("option", { name: /Consulting/ });
-    fireEvent.change(variantPicker, { target: { value: "service-1" } });
-    expect(screen.queryByLabelText("Warehouse")).not.toBeInTheDocument();
+    expect(mocks.create.mock.calls[0][1].lines[0]).not.toHaveProperty(
+      "variant_id",
+    );
+    expect(mocks.create.mock.calls[0][1]).not.toHaveProperty("warehouse_id");
+  });
+
+  it("limits new sales documents to invoice, quote, and proforma types", async () => {
+    renderBuilder("/invoices/new?type=sales_return");
+    const typeSelect = await screen.findByLabelText("Document type");
+    expect(typeSelect).toHaveValue("sales_invoice");
+    expect(
+      within(typeSelect)
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value")),
+    ).toEqual(["sales_invoice", "sales_quote", "sales_proforma"]);
+    expect(
+      screen.getByText(/journal vouchers belong to accounting/i),
+    ).toBeVisible();
+  });
+
+  it("preserves legacy document types when editing an existing draft", async () => {
+    mocks.get.mockResolvedValue({
+      ...draftDocument,
+      document_type: "sales_return",
+    });
+    renderBuilder("/invoices/doc-1/edit");
+    const typeSelect = await screen.findByLabelText("Document type");
+
+    expect(typeSelect).toHaveValue("sales_return");
+    expect(typeSelect).toBeDisabled();
+    expect(
+      within(typeSelect)
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value")),
+    ).toEqual([
+      "sales_invoice",
+      "sales_quote",
+      "sales_proforma",
+      "sales_return",
+    ]);
   });
 
   it("keeps a chosen variant selected", async () => {
-    renderBuilder();
+    renderBuilder("/invoices/new?type=sales_quote");
     const productPicker = await screen.findByLabelText("Product");
     fireEvent.change(productPicker, {
       target: { value: "product-id-1" },
@@ -853,45 +1276,80 @@ describe("sales screens", () => {
     expect(variantPicker).toHaveValue("product-1");
   });
 
-  it("keeps a previously saved tracked line read-only", async () => {
+  it("loads and saves invoice item fields when editing a draft", async () => {
     mocks.get.mockResolvedValue({
       ...draftDocument,
       lines: [
         {
           id: "line-1",
-          variant_id: "tracked-1",
-          variant: { product_id: "tracked-product-id" },
+          item_name: "Monthly Retainer",
+          hsn_sac_code: "998313",
+          tax_rate: "18.00",
           quantity: "1.000",
           unit_price: "10.00",
         },
       ],
     });
-    renderBuilder("/sales/documents/doc-1/edit");
+    renderBuilder("/invoices/doc-1/edit");
     const quantity = await screen.findByLabelText("Quantity");
-    await screen.findByText("Tracked line is read-only.");
-    expect(quantity).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeVisible();
+    expect(quantity).not.toBeDisabled();
+    expect(screen.getByLabelText("Item name")).toHaveValue("Monthly Retainer");
+    expect(screen.getByLabelText("HSN/SAC code")).toHaveValue("998313");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Tax rate")).toHaveValue("gst-1"),
+    );
+    fireEvent.change(screen.getByLabelText("Item name"), {
+      target: { value: "Monthly support" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(
-      await screen.findByText(
-        "Batch- or serial-tracked variants are not supported in the builder.",
-        { selector: "p" },
-      ),
-    ).toBeVisible();
-    expect(mocks.update).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    const updateInput = mocks.update.mock.calls[0][2];
+    expect(updateInput).not.toHaveProperty("document_type");
+    expect(updateInput).not.toHaveProperty("financial_year_id");
+    expect(updateInput.document_date).toBe(draftDocument.document_date);
+    expect(updateInput.due_date).toBe(draftDocument.due_date);
+    expect(mocks.update.mock.calls[0][2].lines?.[0]).toEqual(
+      expect.objectContaining({
+        item_name: "Monthly support",
+        hsn_sac_code: "998313",
+      }),
+    );
   });
 
-  it("shows a required warehouse for product lines on a return", async () => {
-    renderBuilder("/sales/documents/new?type=sales_return");
-    const productPicker = await screen.findByLabelText("Product");
-    await screen.findByRole("option", { name: "Notebook product" });
-    fireEvent.change(productPicker, {
-      target: { value: "product-id-1" },
+  it("prefills seller invoice defaults and saves per-invoice notes and terms", async () => {
+    mocks.sellerSettings.mockResolvedValueOnce({
+      data: {
+        seller_settings: {
+          default_notes: "Default invoice notes",
+          default_terms: "Default invoice terms",
+        },
+      },
     });
-    const variantPicker = await screen.findByLabelText("Variant");
-    await screen.findByRole("option", { name: "Notebook · NB-1" });
-    fireEvent.change(variantPicker, { target: { value: "product-1" } });
-    expect(await screen.findByLabelText(/Warehouse/)).toBeRequired();
+    renderBuilder();
+    expect(await screen.findByLabelText("Notes")).toHaveValue(
+      "Default invoice notes",
+    );
+    expect(await screen.findByLabelText("Terms and Conditions")).toHaveValue(
+      "Default invoice terms",
+    );
+    fireEvent.change(screen.getByLabelText("Notes"), {
+      target: { value: "Edited invoice notes" },
+    });
+    fireEvent.change(screen.getByLabelText("Terms and Conditions"), {
+      target: { value: "Edited invoice terms" },
+    });
+    await fillInvoiceLineDetails();
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        notes: "Edited invoice notes",
+        terms: "Edited invoice terms",
+      }),
+    );
   });
 
   it("marks server totals stale after changing a saved draft", async () => {
@@ -905,7 +1363,7 @@ describe("sales screens", () => {
         grand_total: "109.00",
       },
     });
-    renderBuilder("/sales/documents/doc-1/edit");
+    renderBuilder("/invoices/doc-1/edit");
     await screen.findByRole("button", { name: "Save changes" });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("Calculated by the server");
@@ -925,7 +1383,8 @@ describe("sales screens", () => {
       )
       .mockResolvedValueOnce(draftDocument);
     renderBuilder();
-    await screen.findByText("Estimate before tax");
+    await screen.findByText("Invoice summary");
+    await fillInvoiceLineDetails();
     fireEvent.change(screen.getByLabelText(/Party/), {
       target: { value: "party-1" },
     });
@@ -954,23 +1413,22 @@ describe("sales screens", () => {
           errors: {
             financial_year_id: ["Financial year is required"],
             party_id: ["Party is required"],
-            warehouse_id: ["Warehouse is required"],
             lines: ["At least one line is required"],
             "lines.0": ["Line is invalid"],
-            "lines.0.variant_id": ["Variant is required"],
+            "lines.0.item_name": ["Item name is invalid"],
+            "lines.0.hsn_sac_code": ["HSN/SAC code is invalid"],
             "lines.0.description": ["Description is invalid"],
             "lines.0.quantity": ["Quantity is invalid"],
             "lines.0.unit_price": ["Price is invalid"],
-            "lines.0.discount_percent": ["Discount is invalid"],
             "lines.0.tax_rate_id": ["Tax rate is invalid"],
-            "lines.0.cess_rate_id": ["Cess rate is invalid"],
           },
         }),
       )
       .mockRejectedValueOnce(new ApiError({ status: 409, message: "Conflict" }))
       .mockResolvedValueOnce(draftDocument);
     renderBuilder();
-    await screen.findByText("Estimate before tax");
+    await screen.findByText("Invoice summary");
+    await fillInvoiceLineDetails();
     fireEvent.change(screen.getByLabelText(/Party/), {
       target: { value: "party-1" },
     });
@@ -979,25 +1437,20 @@ describe("sales screens", () => {
     expect(await screen.findByText("Financial year is required")).toBeVisible();
     expect(screen.getByText("Party is required")).toBeVisible();
     expect(screen.getByText("At least one line is required")).toBeVisible();
-    expect(screen.getByText("Variant is required")).toBeVisible();
+    expect(screen.getByText("Item name is invalid")).toBeVisible();
+    expect(screen.getByText("HSN/SAC code is invalid")).toBeVisible();
     expect(screen.getByText("Line is invalid")).toBeVisible();
     expect(screen.getByText("Description is invalid")).toBeVisible();
     expect(await screen.findByText("Quantity is invalid")).toBeVisible();
     expect(screen.getByText("Price is invalid")).toBeVisible();
-    expect(screen.getByText("Discount is invalid")).toBeVisible();
     expect(screen.getByText("Tax rate is invalid")).toBeVisible();
-    expect(screen.getByText("Cess rate is invalid")).toBeVisible();
-    const productPicker = screen.getByLabelText("Product");
-    await screen.findByRole("option", { name: "Notebook product" });
-    fireEvent.change(productPicker, {
-      target: { value: "product-id-1" },
+    fireEvent.change(screen.getByDisplayValue("Notebook product"), {
+      target: { value: "Updated item" },
     });
-    await screen.findByRole("option", { name: "Notebook · NB-1" });
-    fireEvent.change(screen.getByLabelText(/Variant/), {
-      target: { value: "product-1" },
+    fireEvent.change(screen.getByDisplayValue("482010"), {
+      target: { value: "482011" },
     });
-    expect(await screen.findByLabelText(/Warehouse/)).toBeRequired();
-    expect(screen.getByText("Warehouse is required")).toBeVisible();
+    expect(screen.queryByLabelText(/Warehouse/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await screen.findByText(/Start a new save/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
@@ -1021,7 +1474,8 @@ describe("sales screens", () => {
         }),
       );
       renderBuilder();
-      await screen.findByText("Estimate before tax");
+      await screen.findByText("Invoice summary");
+      await fillInvoiceLineDetails();
       fireEvent.change(screen.getByLabelText(/Party/), {
         target: { value: "party-1" },
       });
@@ -1033,7 +1487,7 @@ describe("sales screens", () => {
 
   it("confirms issue and delete draft actions", async () => {
     mocks.get.mockResolvedValue(draftDocument);
-    renderBuilder("/sales/documents/doc-1/edit");
+    renderBuilder("/invoices/doc-1/edit");
     expect(await screen.findByRole("button", { name: "Issue" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Issue" }));
     expect(window.confirm).toHaveBeenCalledWith(
@@ -1055,24 +1509,25 @@ describe("sales screens", () => {
     ).toBeVisible();
   });
 
-  it("shows zero server totals when a saved draft has no totals", async () => {
+  it("does not fabricate totals when the saved draft has no totals", async () => {
     mocks.get.mockResolvedValue({ ...draftDocument, totals: undefined });
-    renderBuilder("/sales/documents/doc-1/edit");
+    renderBuilder("/invoices/doc-1/edit");
     await screen.findByText("Calculated by the server");
-    expect(screen.getAllByText("₹ 0.00")).toHaveLength(3);
+    expect(screen.queryByText("₹ 0.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("Grand total")).not.toBeInTheDocument();
   });
 
   it("returns to the document list when cancelling the builder", async () => {
     renderBuilder();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByLabelText("Current route")).toHaveTextContent(
-      "/sales/documents",
+      "/invoices",
     );
   });
 
   it("confirms and deletes a draft when the user approves", async () => {
     mocks.get.mockResolvedValue(draftDocument);
-    renderBuilder("/sales/documents/doc-1/edit");
+    renderBuilder("/invoices/doc-1/edit");
     fireEvent.click(
       await screen.findByRole("button", { name: "Delete draft" }),
     );
@@ -1085,7 +1540,7 @@ describe("sales screens", () => {
   it("cancels issue/delete when confirmation is declined", async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     mocks.get.mockResolvedValue(draftDocument);
-    renderBuilder("/sales/documents/doc-1/edit");
+    renderBuilder("/invoices/doc-1/edit");
     fireEvent.click(await screen.findByRole("button", { name: "Issue" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete draft" }));
     expect(mocks.issue).not.toHaveBeenCalled();
@@ -1094,7 +1549,7 @@ describe("sales screens", () => {
 
   it("shows a read-only state when a non-draft is opened through the edit URL", async () => {
     mocks.get.mockResolvedValue(issuedDocument);
-    renderBuilder("/sales/documents/doc-1/edit");
+    renderBuilder("/invoices/doc-1/edit");
     expect(await screen.findByText(/not a draft.*read-only/i)).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Save changes" }),
@@ -1104,9 +1559,7 @@ describe("sales screens", () => {
 
   it("fails closed for missing sales.manage permission", () => {
     render(
-      <MemoryRouter
-        initialEntries={["/sales/documents/new?type=sales_invoice"]}
-      >
+      <MemoryRouter initialEntries={["/invoices/new?type=sales_invoice"]}>
         <SalesBuilderPage permissions={["sales.view"]} companyId="C-1" />
       </MemoryRouter>,
     );
@@ -1132,19 +1585,17 @@ it("uses list response fallbacks, removes cleared filters, and defaults new docu
     previous: "previous-fallback",
   });
   renderBuilder(
-    "/sales/documents?document_type=sales_order&status=issued&party_id=party-1&from_date=2026-01-01&to_date=2026-12-31",
+    "/invoices?document_type=sales_order&status=issued&party_id=party-1&from_date=2026-01-01&to_date=2026-12-31",
   );
   expect(await screen.findByText("Draft")).toBeVisible();
-  expect(screen.getByText("Party party-1")).toBeVisible();
-  expect(screen.getByText("—")).toBeVisible();
-  expect(screen.getByText("₹ 0.00")).toBeVisible();
+  expect(screen.getByText("Customer party-1")).toBeVisible();
+  expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("₹ 0.00").length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText("Document type"), {
     target: { value: "all" },
   });
-  fireEvent.change(screen.getByLabelText("Status"), {
-    target: { value: "all" },
-  });
-  fireEvent.change(screen.getByLabelText(/Party/), {
+  fireEvent.click(screen.getByRole("button", { name: /^All,/ }));
+  fireEvent.change(screen.getByLabelText("Filter by customer"), {
     target: { value: "" },
   });
   fireEvent.change(screen.getByLabelText("From date"), {
@@ -1166,10 +1617,18 @@ it("uses list response fallbacks, removes cleared filters, and defaults new docu
       expect.any(AbortSignal),
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "New document" }));
-  expect(screen.getByLabelText("Current route")).toHaveTextContent(
-    "/sales/documents/new?type=sales_invoice",
-  );
+  expect(screen.getByLabelText("Document type")).toHaveValue("all");
+  expect(
+    within(screen.getByLabelText("Invoice filters")).queryByRole("button", {
+      name: "Clear filters",
+    }),
+  ).not.toBeInTheDocument();
+  const clearFiltersButton = screen.getByRole("button", {
+    name: "Clear filters",
+  });
+  expect(clearFiltersButton).toHaveClass("invoice-clear-filters");
+  fireEvent.click(clearFiltersButton);
+  expect(screen.getByLabelText("Current route")).toHaveTextContent("/invoices");
 });
 
 it("renders an empty list and retries a failed list request", async () => {
@@ -1180,12 +1639,10 @@ it("renders an empty list and retries a failed list request", async () => {
       next_cursor: null,
       prev_cursor: null,
     });
-  renderBuilder("/sales/documents");
-  expect(
-    await screen.findByText("Documents could not be loaded"),
-  ).toBeVisible();
+  renderBuilder("/invoices");
+  expect(await screen.findByText("Service unavailable")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByText("No sales documents")).toBeVisible();
+  expect(await screen.findByText("No matching documents")).toBeVisible();
 });
 
 function renderDetail(
@@ -1200,10 +1657,10 @@ function detailTree(
   companyId: string,
 ) {
   return (
-    <MemoryRouter initialEntries={["/sales/documents/doc-1"]}>
+    <MemoryRouter initialEntries={["/invoices/doc-1"]}>
       <Routes>
         <Route
-          path="/sales/documents/:id"
+          path="/invoices/:id"
           element={
             <SalesDetailPage
               key={companyId}
@@ -1213,7 +1670,7 @@ function detailTree(
           }
         />
         <Route
-          path="/sales/documents/:id/edit"
+          path="/invoices/:id/edit"
           element={<p>Editing converted draft</p>}
         />
       </Routes>
@@ -1265,7 +1722,9 @@ it("emails with default and override addresses and blocks double submit", async 
   await screen.findByText("SI-2026-27-000001");
   fireEvent.click(screen.getByText("Share"));
   fireEvent.click(screen.getByRole("button", { name: "Email document" }));
-  expect(screen.getByText("owner@example.com")).toBeVisible();
+  expect(
+    within(screen.getByRole("dialog")).getByText("owner@example.com"),
+  ).toBeVisible();
   const override = screen.getByLabelText("Email override");
   fireEvent.change(override, { target: { value: "override@" } });
   expect(
@@ -1414,8 +1873,8 @@ it("shows masked cursor-paginated shares and permission matrix", async () => {
 
 it.each([
   ["sales_quote", ["Convert to sales order"]],
-  ["sales_order", ["Convert to delivery challan", "Convert to sales invoice"]],
-  ["delivery_challan", ["Convert to sales invoice"]],
+  ["sales_order", ["Convert to delivery challan", "Convert to tax invoice"]],
+  ["delivery_challan", ["Convert to tax invoice"]],
   ["sales_invoice", ["Create return", "Create credit note"]],
   ["sales_return", []],
   ["sales_credit_note", []],
@@ -1435,7 +1894,7 @@ it.each([
     const allConversionActions = [
       "Convert to sales order",
       "Convert to delivery challan",
-      "Convert to sales invoice",
+      "Convert to tax invoice",
       "Create return",
       "Create credit note",
     ];
@@ -1716,17 +2175,17 @@ it("renders relationship links only when the API supplies related documents", as
   ).toBeVisible();
   expect(screen.getByRole("link", { name: "source-1" })).toHaveAttribute(
     "href",
-    "/sales/documents/source-1",
+    "/invoices/source-1",
   );
   expect(screen.getByRole("link", { name: "SI-DERIVED" })).toBeVisible();
 });
 
 it("clears the sales list rows when the company-scoped page is replaced", async () => {
   const listTree = (companyId: string) => (
-    <MemoryRouter initialEntries={["/sales/documents"]}>
+    <MemoryRouter initialEntries={["/invoices"]}>
       <Routes>
         <Route
-          path="/sales/documents"
+          path="/invoices"
           element={
             <SalesListPage
               key={companyId}
@@ -1748,11 +2207,11 @@ it("clears the sales list rows when the company-scoped page is replaced", async 
   const { rerender } = render(listTree("C-1"));
   expect(
     await screen.findByRole("link", {
-      name: issuedDocument.document_number ?? "",
+      name: `Open ${issuedDocument.document_number} details`,
     }),
   ).toBeVisible();
   rerender(listTree("C-2"));
-  expect(await screen.findByText("Loading documents…")).toBeVisible();
+  expect(await screen.findByText("Loading invoices.")).toBeVisible();
   expect(
     screen.queryByRole("link", { name: issuedDocument.document_number ?? "" }),
   ).not.toBeInTheDocument();
@@ -1760,10 +2219,10 @@ it("clears the sales list rows when the company-scoped page is replaced", async 
 
 it("clears unsaved sales builder fields when the company changes", async () => {
   const builderTree = (companyId: string) => (
-    <MemoryRouter initialEntries={["/sales/documents/new?type=sales_invoice"]}>
+    <MemoryRouter initialEntries={["/invoices/new?type=sales_invoice"]}>
       <Routes>
         <Route
-          path="/sales/documents/new"
+          path="/invoices/new"
           element={
             <SalesBuilderPage
               key={companyId}

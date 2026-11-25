@@ -59,6 +59,13 @@ async function preparePage(page: Page, theme: Theme, authenticate: boolean) {
   await page.route("**/api/v1/auth/logout", async (route) => {
     await route.fulfill({ status: 204 });
   });
+  await page.route("**/api/v1/financial-years**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data: [] }),
+    });
+  });
 
   await page.emulateMedia({ colorScheme: theme });
   await page.goto("/");
@@ -81,10 +88,10 @@ async function preparePage(page: Page, theme: Theme, authenticate: boolean) {
 const routes = [
   "/login",
   "/dashboard",
-  "/sales/documents",
-  "/sales/documents/new",
-  "/sales/documents/fake-doc-1",
-  "/sales/documents/fake-doc-1/edit",
+  "/invoices",
+  "/invoices/new",
+  "/invoices/fake-doc-1",
+  "/invoices/fake-doc-1/edit",
   "/accounting",
   "/masters/parties",
   "/masters/parties/new",
@@ -96,9 +103,8 @@ const routes = [
   "/masters/reference-data",
   "/masters/data-exchange",
   "/admin/team",
+  "/admin/financial-years",
   "/admin/roles",
-  "/prototypes/invoices",
-  "/prototypes/invoices/new",
   "/prototypes/receipts",
   "/prototypes/executive",
   "/prototypes/system-states",
@@ -154,20 +160,6 @@ for (const route of routes) {
         await page.getByRole("button", { name: "Save receipt" }).click();
         await checkAccessibility(page, "receipt save confirmation", theme);
         await page.getByRole("button", { name: "Review receipt" }).click();
-      }
-
-      if (route === "/prototypes/invoices/new") {
-        await page
-          .getByRole("combobox", { name: "Customer" })
-          .selectOption("sample-customer-01");
-        await page.getByRole("button", { name: "Add line" }).click();
-        await page.getByLabel("Item 1").fill("Sample consulting service");
-        await page.getByLabel("Rate 1", { exact: true }).fill("100.00");
-        await checkAccessibility(page, "invoice builder intra-state", theme);
-        await page
-          .getByRole("combobox", { name: "Customer" })
-          .selectOption("sample-customer-02");
-        await checkAccessibility(page, "invoice builder inter-state", theme);
       }
     });
   }

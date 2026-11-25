@@ -83,6 +83,11 @@ const RolesPage = lazy(() =>
     default: module.RolesPage,
   })),
 );
+const FinancialYearsPage = lazy(() =>
+  import("./features/admin/FinancialYearsPage").then((module) => ({
+    default: module.FinancialYearsPage,
+  })),
+);
 const ProductListPage = lazy(() =>
   import("./features/masters/ProductPages").then((module) => ({
     default: module.ProductListPage,
@@ -124,21 +129,33 @@ const SalesBuilderPage = lazy(() =>
   })),
 );
 
-const InvoiceListPage = lazy(() =>
-  import("./features/prototypes/InvoicePages").then((module) => ({
-    default: module.InvoiceListPage,
-  })),
-);
-const InvoiceBuilderPage = lazy(() =>
-  import("./features/prototypes/InvoicePages").then((module) => ({
-    default: module.InvoiceBuilderPage,
-  })),
-);
 const ReceiptPrototypePage = lazy(() =>
   import("./features/prototypes/PrototypePages").then((module) => ({
     default: module.ReceiptPrototypePage,
   })),
 );
+
+function LegacyInvoiceRouteRedirect() {
+  const location = useLocation();
+  const suffix = location.pathname.replace(/^\/prototypes\/invoices/, "");
+  return (
+    <Navigate
+      to={`/invoices${suffix}${location.search}${location.hash}`}
+      replace
+    />
+  );
+}
+
+function LegacySalesDocumentsRedirect() {
+  const location = useLocation();
+  const suffix = location.pathname.replace(/^\/sales\/documents/, "");
+  return (
+    <Navigate
+      to={`/invoices${suffix}${location.search}${location.hash}`}
+      replace
+    />
+  );
+}
 const ExecutiveDashboardPage = lazy(() =>
   import("./features/prototypes/ExecutivePage").then((module) => ({
     default: module.ExecutiveDashboardPage,
@@ -494,6 +511,8 @@ function AppContent() {
       ? permissionResolution.status
       : "loading";
   const effectivePermissions = permissionState === "ready" ? permissions : [];
+  const companyRole =
+    companies.find((company) => company.id === companyId)?.role ?? null;
   const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot>({
     state: "anonymous",
   });
@@ -882,60 +901,88 @@ function AppContent() {
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route
-            path="sales/documents"
-            element={
-              <PermissionGate permissions={effectivePermissions} required="sales.view">
-                <Suspense fallback={<RouteLoading />}><SalesListPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="sales/documents/new"
-            element={
-              <PermissionGate permissions={effectivePermissions} required="sales.manage">
-                <Suspense fallback={<RouteLoading />}><SalesBuilderPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="sales/documents/:id/edit"
-            element={
-              <PermissionGate permissions={effectivePermissions} required="sales.manage">
-                <Suspense fallback={<RouteLoading />}><SalesBuilderPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="sales/documents/:id"
-            element={
-              <PermissionGate permissions={effectivePermissions} required="sales.view">
-                <Suspense fallback={<RouteLoading />}><SalesDetailPage key={companyId} permissions={effectivePermissions} companyId={companyId} /></Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="prototypes/invoices"
-            element={
-              <Suspense fallback={<RouteLoading />}>
-                <InvoiceListPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="prototypes/invoices/new"
-            element={
-              <Suspense fallback={<RouteLoading />}>
-                <InvoiceBuilderPage />
-              </Suspense>
-            }
-          />
-          <Route
             path="invoices"
             element={
-              <Suspense fallback={<RouteLoading />}>
-                <InvoiceListPage />
-              </Suspense>
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="sales.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <SalesListPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    role={companyRole}
+                  />
+                </Suspense>
+              </PermissionGate>
             }
+          />
+          <Route
+            path="invoices/new"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="sales.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <SalesBuilderPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    role={companyRole}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="invoices/:id/edit"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="sales.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <SalesBuilderPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    role={companyRole}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="invoices/:id"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="sales.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <SalesDetailPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    role={companyRole}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="sales/documents/*"
+            element={<LegacySalesDocumentsRedirect />}
+          />
+          <Route
+            path="prototypes/invoices/*"
+            element={<LegacyInvoiceRouteRedirect />}
           />
           <Route
             path="prototypes/receipts"
@@ -976,6 +1023,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="party.view"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -992,6 +1040,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="party.manage"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1008,6 +1057,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="party.view"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1024,6 +1074,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="party.manage"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1040,6 +1091,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 anyOf={["master.view", "master.manage"]}
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1071,6 +1123,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="members.view"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1085,10 +1138,29 @@ function AppContent() {
             }
           />
           <Route
+            path="admin/financial-years"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                anyOf={["financial_year.view", "financial_year.manage"]}
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <FinancialYearsPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
             path="admin/roles"
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="members.view"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1106,6 +1178,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 anyOf={["product.view", "product.manage"]}
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1122,6 +1195,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="product.manage"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1138,6 +1212,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="product.manage"
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1154,6 +1229,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 anyOf={["product.view", "product.manage"]}
               >
                 <Suspense fallback={<RouteLoading />}>
@@ -1171,6 +1247,7 @@ function AppContent() {
               element={
                 <PermissionGate
                   permissions={effectivePermissions}
+                  permissionsAvailable={permissionState === "ready"}
                   required="accounting.view"
                 >
                   <Suspense fallback={<RouteLoading />}>
@@ -1185,6 +1262,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="members.view"
               >
                 <MembersPage />
@@ -1196,6 +1274,7 @@ function AppContent() {
             element={
               <PermissionGate
                 permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
                 required="audit.view"
               >
                 <AuditPage />

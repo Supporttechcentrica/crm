@@ -848,7 +848,7 @@ export function ReceiptPrototypePage() {
 
         <footer className="receipt-action-bar">
           <div>
-            <Link className="secondary-button" to="/prototypes/invoices">
+            <Link className="secondary-button" to="/invoices">
               Cancel
             </Link>
             <span className="receipt-dirty-state" aria-live="polite">
