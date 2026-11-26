@@ -448,7 +448,7 @@ describe("application flows", () => {
     "/dashboard",
     "/invoices",
     "/invoices/new",
-    "/prototypes/receipts",
+    "/money/receipts",
     "/prototypes/executive",
     "/prototypes/system-states",
     "/_design",

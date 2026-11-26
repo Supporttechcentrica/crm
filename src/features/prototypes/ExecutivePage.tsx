@@ -35,7 +35,7 @@ const metricCards: Array<{
   {
     key: "collections",
     label: "Collections",
-    destination: "/prototypes/receipts",
+    destination: "/money/receipts",
   },
   {
     key: "receivables",
@@ -45,7 +45,7 @@ const metricCards: Array<{
   {
     key: "payables",
     label: "Payables",
-    destination: "/prototypes/receipts",
+    destination: "/money/receipts",
   },
   {
     key: "overdue",

@@ -134,6 +134,22 @@ export default defineConfig(({ mode }) => {
             lines: 90,
             branches: 90,
           },
+          "src/features/payments/paymentDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/payments/paymentSchemas.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/payments/paymentMockDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/payments/ReceiptsPages.tsx": {
+            lines: 85,
+            branches: 85,
+          },
           "src/features/masters/DataExchangePage.tsx": {
             lines: 85,
             branches: 85,

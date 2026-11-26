@@ -70,7 +70,7 @@ const kpiData: Kpi[] = [
   //   currency: true,
   //   delta: "down 2.1% vs last month",
   //   direction: "down",
-  //   to: "/prototypes/receipts",
+  //   to: "/money/receipts",
   //   points: "1,4 11,9 21,6 31,12 41,10 51,16",
   // },
   {
@@ -88,7 +88,7 @@ const kpiData: Kpi[] = [
     currency: true,
     delta: "up 5.6% vs last month",
     direction: "up",
-    to: "/prototypes/receipts",
+    to: "/money/receipts",
     points: "1,17 11,12 21,13 31,8 41,7 51,2",
   },
   {

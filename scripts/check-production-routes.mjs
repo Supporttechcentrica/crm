@@ -21,6 +21,11 @@ const requiredRoutes = [
   "/admin/financial-years",
   "/admin/roles",
 ];
+const allowedReceiptRoutes = [
+  "money/receipts",
+  "money/receipts/new",
+  "money/receipts/:id",
+];
 const allowedInvoiceRoutes = [
   "invoices",
   "invoices/new",
@@ -82,6 +87,18 @@ if (
   )
 ) {
   throw new Error("Production 404 state is missing.");
+}
+
+const compiledReceiptRouteSet = new Set(routePaths);
+const compiledReceiptRoutes = allowedReceiptRoutes.filter((route) =>
+  compiledReceiptRouteSet.has(route),
+);
+if (
+  JSON.stringify(compiledReceiptRoutes) !== JSON.stringify(allowedReceiptRoutes)
+) {
+  throw new Error(
+    `Production receipt routes differ from the allow-list. Found: ${compiledReceiptRoutes.join(", ") || "(none)"}`,
+  );
 }
 
 process.stdout.write(

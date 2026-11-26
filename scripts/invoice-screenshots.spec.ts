@@ -155,11 +155,8 @@ test("capture invoice states at the required viewports and themes", async ({
       ).toBeVisible();
       await capture("design-system");
 
-      await page.goto("/prototypes/receipts");
+      await page.goto("/money/receipts");
       await expect(page.locator(".receipt-page")).toBeVisible();
-      const receiptStateControl = page.getByRole("group", {
-        name: "Preview receipts state",
-      });
       const customer = page.getByLabel("Customer");
       const amount = page.getByLabel("Amount (Rs)");
       const saveScreenshot = async (state: string) => {

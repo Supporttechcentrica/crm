@@ -128,10 +128,19 @@ const SalesBuilderPage = lazy(() =>
     default: module.SalesBuilderPage,
   })),
 );
-
-const ReceiptPrototypePage = lazy(() =>
-  import("./features/prototypes/PrototypePages").then((module) => ({
-    default: module.ReceiptPrototypePage,
+const ReceiptsListPage = lazy(() =>
+  import("./features/payments/ReceiptsPages").then((module) => ({
+    default: module.ReceiptsListPage,
+  })),
+);
+const ReceiptFormPage = lazy(() =>
+  import("./features/payments/ReceiptsPages").then((module) => ({
+    default: module.ReceiptFormPage,
+  })),
+);
+const ReceiptDetailPage = lazy(() =>
+  import("./features/payments/ReceiptsPages").then((module) => ({
+    default: module.ReceiptDetailPage,
   })),
 );
 
@@ -985,11 +994,57 @@ function AppContent() {
             element={<LegacyInvoiceRouteRedirect />}
           />
           <Route
-            path="prototypes/receipts"
+            path="money/receipts"
             element={
-              <Suspense fallback={<RouteLoading />}>
-                <ReceiptPrototypePage />
-              </Suspense>
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="payment.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <ReceiptsListPage
+                    key={companyId}
+                    companyId={companyId}
+                    permissions={effectivePermissions}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="money/receipts/new"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="payment.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <ReceiptFormPage
+                    key={companyId}
+                    companyId={companyId}
+                    permissions={effectivePermissions}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="money/receipts/:id"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="payment.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <ReceiptDetailPage
+                    key={companyId}
+                    companyId={companyId}
+                    permissions={effectivePermissions}
+                  />
+                </Suspense>
+              </PermissionGate>
             }
           />
           <Route

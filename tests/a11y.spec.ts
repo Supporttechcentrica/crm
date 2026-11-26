@@ -105,7 +105,7 @@ const routes = [
   "/admin/team",
   "/admin/financial-years",
   "/admin/roles",
-  "/prototypes/receipts",
+  "/money/receipts",
   "/prototypes/executive",
   "/prototypes/system-states",
   "/_design",
@@ -135,31 +135,6 @@ for (const route of routes) {
           await page.getByLabel("System screen preview").selectOption(screen);
           await checkAccessibility(page, `${route} ${screen}`, theme);
         }
-      }
-
-      if (route === "/prototypes/receipts") {
-        const receiptStates = page.getByRole("group", {
-          name: "Preview receipts state",
-        });
-        await receiptStates.getByRole("button", { name: "Loading" }).click();
-        await checkAccessibility(page, "receipts loading", theme);
-        await receiptStates.getByRole("button", { name: "Empty" }).click();
-        await checkAccessibility(page, "receipts empty", theme);
-        await receiptStates.getByRole("button", { name: "Error" }).click();
-        await checkAccessibility(page, "receipts error", theme);
-        await page.getByRole("button", { name: "Retry" }).click();
-
-        await page.getByLabel("Amount (Rs)").fill("150000.00");
-        await page
-          .getByRole("button", { name: "Allocate oldest first" })
-          .click();
-        await checkAccessibility(page, "receipts advance", theme);
-        await page.getByLabel("Amount (Rs)").fill("100000.00");
-        await checkAccessibility(page, "receipts over-allocation", theme);
-        await page.getByLabel("Amount (Rs)").fill("150000.00");
-        await page.getByRole("button", { name: "Save receipt" }).click();
-        await checkAccessibility(page, "receipt save confirmation", theme);
-        await page.getByRole("button", { name: "Review receipt" }).click();
       }
     });
   }

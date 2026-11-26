@@ -18,6 +18,10 @@ const forbidden = [
   "ZZ-TEST",
   "partyMockDataSource",
   "partyFixtures",
+  "SAMPLE-R-",
+  "SAMPLE-R-DRAFT",
+  "sample-receipt-invoice",
+  "fake-party",
 ];
 
 for (const file of files) {

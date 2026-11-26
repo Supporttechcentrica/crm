@@ -60,9 +60,9 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     items: [
       {
         label: "Receipts",
-        to: "/prototypes/receipts",
+        to: "/money/receipts",
         icon: "↔",
-        prototype: true,
+        permission: "payment.view",
       },
       ...(import.meta.env.DEV &&
       import.meta.env.VITE_ENABLE_ACCOUNTING_PREVIEW === "true"
@@ -215,9 +215,9 @@ const pageDetails: Record<
     description: "Create a product or service using configured reference data.",
     group: "Masters",
   },
-  "/prototypes/receipts": {
+  "/money/receipts": {
     title: "Receipts",
-    description: "Review sample receipts and their invoice allocations.",
+    description: "Record and review customer receipts.",
     group: "Money",
   },
   "/prototypes/executive": {
@@ -325,7 +325,6 @@ export function AppShell({
     location.pathname === "/dashboard" ||
     location.pathname.startsWith("/prototypes/");
   const invoiceListPage = location.pathname === "/invoices";
-  const receiptPage = location.pathname === "/prototypes/receipts";
   const statePreviewPage =
     location.pathname === "/prototypes/executive" ||
     location.pathname === "/prototypes/system-states";
@@ -532,27 +531,19 @@ export function AppShell({
                     onChange={setDashboardState}
                   />
                 ))
-              : receiptPage
+              : statePreviewPage
                 ? (prototypeStateControl ?? (
                     <DashboardStateControl
                       state={dashboardState}
                       onChange={setDashboardState}
-                      label="Preview receipts state"
+                      label={
+                        location.pathname === "/prototypes/executive"
+                          ? "Preview executive state"
+                          : "Preview system-state screen"
+                      }
                     />
                   ))
-                : statePreviewPage
-                  ? (prototypeStateControl ?? (
-                      <DashboardStateControl
-                        state={dashboardState}
-                        onChange={setDashboardState}
-                        label={
-                          location.pathname === "/prototypes/executive"
-                            ? "Preview executive state"
-                            : "Preview system-state screen"
-                        }
-                      />
-                    ))
-                  : null}
+                : null}
           </div>
         ) : null}
 

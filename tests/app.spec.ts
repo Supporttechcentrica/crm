@@ -203,7 +203,7 @@ test("receipt entry and confirmation are keyboard operable", async ({
   page,
 }) => {
   await signIn(page);
-  await page.goto("/prototypes/receipts");
+  await page.goto("/money/receipts");
 
   const customer = page.getByLabel("Customer");
   await customer.focus();
