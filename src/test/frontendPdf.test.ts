@@ -98,13 +98,10 @@ describe("frontend GST document PDFs", () => {
     const qrToString = vi.spyOn(QRCode, "toString");
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        {
-          ok: true,
-          blob: async () =>
-            new Blob(["logo"], { type: "image/webp" }),
-        },
-      ),
+      vi.fn().mockResolvedValue({
+        ok: true,
+        blob: async () => new Blob(["logo"], { type: "image/webp" }),
+      }),
     );
     const html = await buildFrontendDocumentPdfHtml(
       invoice,
@@ -171,12 +168,10 @@ describe("frontend GST document PDFs", () => {
     const qrToString = vi.spyOn(QRCode, "toString");
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        {
-          ok: true,
-          blob: async () => new Blob(["qr"], { type: "image/png" }),
-        },
-      ),
+      vi.fn().mockResolvedValue({
+        ok: true,
+        blob: async () => new Blob(["qr"], { type: "image/png" }),
+      }),
     );
     const html = await buildFrontendDocumentPdfHtml(
       invoice,
@@ -204,7 +199,7 @@ describe("frontend GST document PDFs", () => {
         blob: async () => new Blob(["logo"], { type: "image/webp" }),
       }),
     );
-    await buildFrontendDocumentPdfHtml(
+    const html = await buildFrontendDocumentPdfHtml(
       invoice,
       {
         data: {
@@ -226,6 +221,9 @@ describe("frontend GST document PDFs", () => {
     expect(fetch).toHaveBeenCalledWith(
       "/storage/upi-scanner.jpg",
       expect.objectContaining({ credentials: "omit" }),
+    );
+    expect(html.match(/src="data:image\/webp;base64,bG9nbw=="/g)).toHaveLength(
+      2,
     );
   });
 
@@ -518,9 +516,8 @@ describe("frontend GST document PDFs", () => {
         fonts: { ready: Promise.resolve() },
         images: [image],
       },
-      addEventListener: vi.fn(
-        (_type: string, handler: EventListener) =>
-          afterPrintHandlers.push(handler),
+      addEventListener: vi.fn((_type: string, handler: EventListener) =>
+        afterPrintHandlers.push(handler),
       ),
       print,
     } as unknown as Window;
@@ -582,9 +579,11 @@ describe("frontend GST document PDFs", () => {
       style: {},
       srcdoc: "",
       contentWindow: brokenPrintWindow,
-      addEventListener: vi.fn((type: "load" | "error", handler: EventListener) => {
-        if (type === "load") handler(new Event("load"));
-      }),
+      addEventListener: vi.fn(
+        (type: "load" | "error", handler: EventListener) => {
+          if (type === "load") handler(new Event("load"));
+        },
+      ),
       remove: vi.fn(),
     } as unknown as HTMLIFrameElement;
     vi.mocked(window.document.createElement).mockReturnValue(brokenFrame);
