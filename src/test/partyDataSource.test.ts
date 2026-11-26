@@ -63,7 +63,7 @@ describe("RealPartyDataSource", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe(
-      "/api/v1/parties?q=ZZ&type=customer&is_active=1&per_page=25&page=2",
+      "/api/v1/parties?q=ZZ&type=customer&is_active=true&per_page=25&page=2",
     );
     expect(init?.method).toBeUndefined();
     const headers = init?.headers as Headers;
@@ -91,7 +91,7 @@ describe("RealPartyDataSource", () => {
       page: 1,
     });
     expect(String(fetchMock.mock.calls[0][0])).toBe(
-      "/api/v1/parties?is_active=0&per_page=25&page=1",
+      "/api/v1/parties?is_active=false&per_page=25&page=1",
     );
   });
 

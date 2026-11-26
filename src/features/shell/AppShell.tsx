@@ -220,6 +220,12 @@ const pageDetails: Record<
     description: "Record and review customer receipts.",
     group: "Money",
   },
+  "/money/receipts/new": {
+    title: "New receipt",
+    description:
+      "Record customer money and allocate it to outstanding invoices.",
+    group: "Money",
+  },
   "/prototypes/executive": {
     title: "Executive view",
     description:
@@ -301,26 +307,33 @@ export function AppShell({
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
   const page =
     pageDetails[location.pathname] ??
-    (location.pathname.startsWith("/invoices/")
+    (location.pathname.startsWith("/money/receipts/")
       ? {
-          title: location.pathname.endsWith("/edit")
-            ? "Edit invoice"
-            : "Invoice",
-          description: "Review or update a customer invoice or sales document.",
-          group: "Sales",
+          title: location.pathname.endsWith("/new") ? "New receipt" : "Receipt",
+          description: "Record or review a customer receipt.",
+          group: "Money",
         }
-      : location.pathname.startsWith("/masters/items/")
+      : location.pathname.startsWith("/invoices/")
         ? {
-            title: "Item",
-            description: "View and manage an item and its variants.",
-            group: "Masters",
-          }
-        : {
-            title: "Page not found",
+            title: location.pathname.endsWith("/edit")
+              ? "Edit invoice"
+              : "Invoice",
             description:
-              "We could not find this page in the finance workspace.",
-            group: "Workspace",
-          });
+              "Review or update a customer invoice or sales document.",
+            group: "Sales",
+          }
+        : location.pathname.startsWith("/masters/items/")
+          ? {
+              title: "Item",
+              description: "View and manage an item and its variants.",
+              group: "Masters",
+            }
+          : {
+              title: "Page not found",
+              description:
+                "We could not find this page in the finance workspace.",
+              group: "Workspace",
+            });
   const prototypePage =
     location.pathname === "/dashboard" ||
     location.pathname.startsWith("/prototypes/");

@@ -164,17 +164,34 @@ export class RealPaymentDataSource implements PaymentDataSource {
       `/api/v1/accounts?${new URLSearchParams({ type: "asset", is_active: "true", per_page: "100" })}`,
       { scope: "company", companyId, signal },
     );
-    let value = response;
-    if (value && typeof value === "object" && "data" in value)
-      value = (value as { data: unknown }).data;
-    const parsed = z
-      .object({ data: z.array(depositAccountSchema) })
+    const envelope = z
+      .object({
+        data: z.union([
+          z.array(depositAccountSchema),
+          z.object({ data: z.array(depositAccountSchema) }).passthrough(),
+        ]),
+      })
+      .passthrough()
       .safeParse(response);
-    if (parsed.success)
-      return parsed.data.data.filter((account) => account.is_group !== true);
-    const array = z.array(depositAccountSchema).safeParse(value);
-    if (array.success)
-      return array.data.filter((account) => account.is_group !== true);
+    if (envelope.success) {
+      const rows = Array.isArray(envelope.data.data)
+        ? envelope.data.data
+        : envelope.data.data.data;
+      return rows.filter(
+        (account) =>
+          account.is_group !== true &&
+          account.is_active !== false &&
+          account.type === "asset",
+      );
+    }
+    const bare = z.array(depositAccountSchema).safeParse(response);
+    if (bare.success)
+      return bare.data.filter(
+        (account) =>
+          account.is_group !== true &&
+          account.is_active !== false &&
+          account.type === "asset",
+      );
     throw contractError("The server returned malformed deposit accounts.");
   }
 }

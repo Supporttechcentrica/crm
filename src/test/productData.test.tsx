@@ -288,7 +288,7 @@ describe("RealProductDataSource", () => {
     ).resolves.toMatchObject({ data: [product] });
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe(
-      "/api/v1/products?q=ZZ&type=product&is_active=1&per_page=25&page=2",
+      "/api/v1/products?q=ZZ&type=product&is_active=true&per_page=25&page=2",
     );
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       "Bearer test-token",
@@ -347,7 +347,7 @@ describe("RealProductDataSource", () => {
       "/api/v1/products?per_page=25&page=1",
     );
     expect(String(fetchMock.mock.calls[1][0])).toBe(
-      "/api/v1/products?is_active=0&per_page=50&page=3",
+      "/api/v1/products?is_active=false&per_page=50&page=3",
     );
   });
 

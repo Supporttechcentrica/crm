@@ -505,7 +505,6 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
             companyId,
             {
               q: partyQuery,
-              type: "customer",
               is_active: true,
               per_page: 25,
               page: 1,
@@ -513,7 +512,15 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
             controller.signal,
           ),
         )
-        .then((result) => !controller.signal.aborted && setParties(result.data))
+        .then(
+          (result) =>
+            !controller.signal.aborted &&
+            setParties(
+              result.data.filter(
+                (row) => row.type === "customer" || row.type === "both",
+              ),
+            ),
+        )
         .catch(
           (caught) => !controller.signal.aborted && setError(errorText(caught)),
         );
