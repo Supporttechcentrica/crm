@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import storageProxy from "../../api/storage/[...path]";
+import storageProxy from "../../api/storage";
 
 describe("Vercel storage proxy", () => {
   afterEach(() => {
@@ -26,7 +26,7 @@ describe("Vercel storage proxy", () => {
     };
 
     await storageProxy(
-      { method: "GET", url: "/api/storage/logo.webp" } as never,
+      { method: "GET", url: "/api/storage?path=logo.webp" } as never,
       response as never,
     );
 
@@ -63,7 +63,7 @@ describe("Vercel storage proxy", () => {
     };
 
     await storageProxy(
-      { method: "GET", url: "/api/storage/logo.webp" } as never,
+      { method: "GET", url: "/api/storage?path=logo.webp" } as never,
       response as never,
     );
 

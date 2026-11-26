@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/storage/:path*",
-      "destination": "/api/storage/:path*"
+      "destination": "/api/storage?path=:path*"
     },
     {
       "source": "/(.*)",

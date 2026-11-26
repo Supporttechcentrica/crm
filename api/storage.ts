@@ -16,19 +16,11 @@ export default async function handler(
   }
 
   const requestUrl = new URL(request.url ?? "/", "http://localhost");
-  const prefix = "/api/storage/";
-  if (!requestUrl.pathname.startsWith(prefix)) {
-    response.statusCode = 404;
-    response.end("Image not found.");
-    return;
-  }
-
+  const requestedPath = requestUrl.searchParams.get("path");
   let pathSegments: string[];
   try {
-    pathSegments = requestUrl.pathname
-      .slice(prefix.length)
-      .split("/")
-      .map(decodeURIComponent);
+    if (!requestedPath) throw new Error("Missing image path");
+    pathSegments = requestedPath.split("/").map(decodeURIComponent);
   } catch {
     response.statusCode = 400;
     response.end("Invalid image path.");
@@ -62,9 +54,12 @@ export default async function handler(
   }
 
   const upstreamUrl = new URL(
-    `/storage/${pathSegments.map(encodeURIComponent).join("/")}${requestUrl.search}`,
+    `/storage/${pathSegments.map(encodeURIComponent).join("/")}`,
     backendOrigin,
   );
+  const upstreamQuery = new URLSearchParams(requestUrl.searchParams);
+  upstreamQuery.delete("path");
+  upstreamUrl.search = upstreamQuery.toString();
 
   try {
     const upstream = await fetch(upstreamUrl, {
