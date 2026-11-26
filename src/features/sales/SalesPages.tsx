@@ -786,6 +786,17 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   row.party?.display_name ?? `Customer ${row.party_id}`;
                 const amount =
                   row.totals?.grand_total ?? row.totals?.total ?? "—";
+                const paidStatus =
+                  row.balance !== undefined &&
+                  row.balance !== null &&
+                  row.paid_amount !== undefined &&
+                  row.paid_amount !== null
+                    ? compareMoney(row.balance, "0") === 0
+                      ? "Paid"
+                      : compareMoney(row.paid_amount, "0") === 0
+                        ? "Unpaid"
+                        : "Partly paid"
+                    : null;
                 const unexpectedAdminApproval = adminIssueMismatchIds.has(
                   row.id,
                 );
@@ -865,6 +876,19 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                           ? "Pending Approval"
                           : row.status[0].toUpperCase() + row.status.slice(1)}
                       </span>
+                      {paidStatus ? (
+                        <span
+                          className="status-chip"
+                          style={{ marginInlineStart: "6px" }}
+                        >
+                          {paidStatus === "Paid"
+                            ? "✓"
+                            : paidStatus === "Partly paid"
+                              ? "◐"
+                              : "○"}{" "}
+                          {paidStatus}
+                        </span>
+                      ) : null}
                     </td>
                     <td>
                       <details className="invoice-row-menu">
@@ -1931,6 +1955,25 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       key !== "total",
   );
   const headlineTotal = totals.grand_total ?? totals.total;
+  const paidAmount = document.paid_amount ?? "0.00";
+  const invoiceBalance =
+    document.balance !== undefined && document.balance !== null
+      ? document.balance
+      : null;
+  const invoicePaidStatus =
+    invoiceBalance !== null
+      ? compareMoney(invoiceBalance, "0") === 0
+        ? "Paid"
+        : compareMoney(paidAmount, "0") === 0
+          ? "Unpaid"
+          : "Partly paid"
+      : null;
+  const canRecordReceipt =
+    document.document_type === "sales_invoice" &&
+    document.status === "issued" &&
+    invoiceBalance !== null &&
+    compareMoney(invoiceBalance, "0") > 0 &&
+    can("payment.manage", permissions);
 
   return (
     <section className="sales-page sx">
@@ -2094,6 +2137,19 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               Edit draft
             </button>
           ) : null}
+          {canRecordReceipt ? (
+            <button
+              type="button"
+              className="sx-btn sx-btn-primary"
+              onClick={() =>
+                navigate(
+                  `/money/receipts/new?party_id=${encodeURIComponent(document.party_id)}&invoice_id=${encodeURIComponent(document.id)}&amount=${encodeURIComponent(invoiceBalance ?? "0.00")}`,
+                )
+              }
+            >
+              Record receipt
+            </button>
+          ) : null}
         </div>
       </header>
       <MockModeBanner />
@@ -2135,6 +2191,15 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                     ) : null}
                   </div>
                 </div>
+                {document.party_id ? (
+                  <Link
+                    className="secondary-button"
+                    to={`/money/receipts?party_id=${encodeURIComponent(document.party_id)}`}
+                    style={{ marginTop: "8px", display: "inline-block" }}
+                  >
+                    View receipts for this customer
+                  </Link>
+                ) : null}
               </div>
               <dl className="sx-facts">
                 <div>
@@ -2167,6 +2232,31 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   <div>
                     <dt>Reference</dt>
                     <dd>{document.reference}</dd>
+                  </div>
+                ) : null}
+                {invoiceBalance !== null ? (
+                  <div>
+                    <dt>Paid</dt>
+                    <dd>{formatIndianRupees(paidAmount)}</dd>
+                  </div>
+                ) : null}
+                {invoiceBalance !== null ? (
+                  <div>
+                    <dt>Balance</dt>
+                    <dd>{formatIndianRupees(invoiceBalance)}</dd>
+                  </div>
+                ) : null}
+                {invoicePaidStatus ? (
+                  <div>
+                    <dt>Payment status</dt>
+                    <dd className="status-chip">
+                      {invoicePaidStatus === "Paid"
+                        ? "✓"
+                        : invoicePaidStatus === "Partly paid"
+                          ? "◐"
+                          : "○"}{" "}
+                      {invoicePaidStatus}
+                    </dd>
                   </div>
                 ) : null}
               </dl>
