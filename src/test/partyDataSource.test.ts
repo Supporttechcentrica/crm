@@ -6,7 +6,7 @@ import {
   mockStates,
   resetPartyMockData,
 } from "../features/masters/partyMockDataSource";
-import { getStates } from "../features/masters/partyDataSource";
+import { getGstStates, getStates } from "../features/masters/partyDataSource";
 
 const party = {
   id: "party-1",
@@ -267,6 +267,24 @@ describe("RealPartyDataSource", () => {
     await expect(getStates()).rejects.toMatchObject({
       kind: "contract",
     });
+  });
+
+  it("loads GST state options from the API even when party mocks are enabled", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    const fetchMock = vi.fn<
+      (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+    >(async () =>
+      jsonResponse(200, {
+        data: [{ code: "27", name: "Maharashtra" }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getGstStates()).resolves.toEqual([
+      { code: "27", name: "Maharashtra" },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/gst/states");
   });
 
   it("rejects malformed party shapes with a contract error", async () => {

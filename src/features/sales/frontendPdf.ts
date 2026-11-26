@@ -227,51 +227,11 @@ function assetUrl(value: unknown): string | undefined {
   }
 }
 
-async function embeddedAssetUrl(
-  value: unknown,
-  _companyId: string,
-): Promise<string | undefined> {
-  const url = assetUrl(value);
-  if (!url) return undefined;
-  if (/^data:/i.test(url)) return url;
-
-  const candidates = [url];
-  try {
-    const parsed = new URL(url);
-    if (parsed.pathname.startsWith("/storage/")) {
-      candidates.unshift(`${parsed.pathname}${parsed.search}`);
-    }
-  } catch {
-    // The URL is already relative or cannot be parsed.
-  }
-
-  for (const candidate of candidates) {
-    try {
-      const response = await fetch(candidate, {
-        method: "GET",
-        credentials: "omit",
-      });
-      if (!response.ok) continue;
-      const blob = await response.blob();
-      if (!blob.type.startsWith("image/")) continue;
-
-      if (typeof FileReader !== "undefined") {
-        return await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(blob);
-        });
-      }
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      let binary = "";
-      for (const byte of bytes) binary += String.fromCharCode(byte);
-      return `data:${blob.type};base64,${btoa(binary)}`;
-    } catch {
-      // Try the next candidate and then retain the original URL.
-    }
-  }
-  return url;
+function imageDataUri(value: unknown): string | undefined {
+  const source = text(value);
+  return /^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(source ?? "")
+    ? source
+    : undefined;
 }
 
 function invoiceType(value: unknown): "tax_invoice" | "quote" | "proforma" {
@@ -838,22 +798,8 @@ export async function buildFrontendDocumentPdfHtml(
       : String(reportedBalance);
   const showPayment = type === "tax_invoice";
   const upiId = text(paymentDetails.upi_id, seller.upi_id);
-  const upiQrCodePath = await embeddedAssetUrl(
-    text(
-      paymentDetails.upi_qr_code_path,
-      paymentDetails.upi_qr_path,
-      paymentDetails.qr_code_path,
-      paymentDetails.upi_qr_code_url,
-      paymentDetails.upi_qr_image_path,
-      paymentDetails.qr_code_url,
-      seller.upi_qr_code_path,
-      seller.upi_qr_path,
-      seller.qr_code_path,
-      seller.upi_qr_code_url,
-      seller.upi_qr_image_path,
-      seller.qr_code_url,
-    ),
-    companyId,
+  const upiQrCodeDataUri = imageDataUri(
+    text(paymentDetails.upi_qr_code_data_uri, seller.upi_qr_code_data_uri),
   );
   const qrAmount = String(paymentDetails.upi_qr_amount ?? grandTotal);
   const qrInvoiceNumber =
@@ -861,7 +807,7 @@ export async function buildFrontendDocumentPdfHtml(
   let qrSvg = "";
   if (
     showPayment &&
-    !upiQrCodePath &&
+    !upiQrCodeDataUri &&
     upiId &&
     /^[A-Za-z0-9._-]{2,256}@[A-Za-z0-9.-]{2,64}$/.test(upiId)
   ) {
@@ -1063,16 +1009,7 @@ export async function buildFrontendDocumentPdfHtml(
   const mobile = text(seller.mobile);
   const email = text(seller.email);
   const website = text(seller.website);
-  const logo = await embeddedAssetUrl(
-    text(
-      seller.logo_path,
-      seller.logo_url,
-      seller.logo,
-      seller.company_logo_path,
-      seller.company_logo_url,
-    ),
-    companyId,
-  );
+  const logo = imageDataUri(seller.logo_data_uri);
 
   /* ---------- footer / watermark ---------- */
   const watermark = text(seller.trade_name);
@@ -1190,7 +1127,7 @@ export async function buildFrontendDocumentPdfHtml(
         ${paymentBlock}
 
         <div class="inv-bottom">
-          <div class="inv-upi">${upiQrCodePath || qrSvg ? `<div class="t">Pay using UPI:</div>${upiQrCodePath ? `<img src="${escapeHtml(upiQrCodePath)}" alt="UPI payment QR code">` : qrSvg}` : ""}</div>
+          <div class="inv-upi">${upiQrCodeDataUri || qrSvg ? `<div class="t">Pay using UPI:</div>${upiQrCodeDataUri ? `<img src="${escapeHtml(upiQrCodeDataUri)}" alt="UPI payment QR code">` : qrSvg}` : ""}</div>
           <div class="inv-bank">${bankHtml ? `<div class="t">Bank Details:</div><dl>${bankHtml}</dl>` : ""}</div>
           <div class="inv-sign">
             <div class="for">For ${escapeHtml(sellerName)}</div>

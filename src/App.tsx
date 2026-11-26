@@ -45,9 +45,15 @@ import { ApiError } from "./shared/api/httpClient";
 import { resolveReturnTo } from "./shared/lib/returnTo";
 import { ThemeControl } from "./shared/ThemeControl";
 import { PasswordChangePage } from "./features/auth/PasswordChangePage";
+import type { CompanyProfile } from "./features/admin/companySettingsDataSource";
 const PartyListPage = lazy(() =>
   import("./features/masters/PartyPages").then((module) => ({
     default: module.PartyListPage,
+  })),
+);
+const CompanySettingsPage = lazy(() =>
+  import("./features/admin/CompanySettingsPage").then((module) => ({
+    default: module.CompanySettingsPage,
   })),
 );
 const PartyFormPage = lazy(() =>
@@ -502,6 +508,20 @@ function AppContent() {
   const [companyId, setCompanyId] = useState(
     () => storage.getSelectedCompany() ?? "",
   );
+  const handleCompanyUpdated = (company: CompanyProfile) => {
+    setCompanies((current) =>
+      current.map((membership) =>
+        membership.id === companyId
+          ? {
+              ...membership,
+              legal_name: company.legal_name,
+              trade_name: company.trade_name ?? null,
+              gstin: company.gstin ?? null,
+            }
+          : membership,
+      ),
+    );
+  };
   const [companyCache] = useState(() => new CompanyScopedCache(companyId));
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [mustChangePassword, setMustChangePassword] = useState(false);
@@ -739,12 +759,34 @@ function AppContent() {
     setPermissionRetryCount((count) => count + 1);
   };
 
-  const handleCompanyChange = (nextCompanyId: string) => {
+  const activateCompany = (nextCompanyId: string) => {
     storage.setSelectedCompany(nextCompanyId);
     setCompanyId(nextCompanyId);
     abortInFlightRequests();
     switchAllCompanyCaches(nextCompanyId);
     setPermissions([]);
+  };
+  const handleCompanyChange = (nextCompanyId: string) => {
+    activateCompany(nextCompanyId);
+  };
+  const handleCompanyCreated = async (createdCompanyId: string) => {
+    const profile = await authAdapter.me().catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 401)
+        sessionStore.logout("unauthorized");
+      throw error;
+    });
+
+    if (!profile.companies.some((company) => company.id === createdCompanyId)) {
+      throw new Error(
+        "The new company was not returned by the refreshed account profile.",
+      );
+    }
+    setUser(profile.user);
+    setCompanies(profile.companies);
+    setMustChangePassword(profile.user.must_change_password === true);
+    setAuthNotice("");
+    setProfileError(null);
+    activateCompany(createdCompanyId);
   };
 
   const handleLogin = async (email: string, password: string) => {
@@ -1205,6 +1247,26 @@ function AppContent() {
                     key={companyId}
                     permissions={effectivePermissions}
                     companyId={companyId}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="admin/company-settings"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                anyOf={["company.view", "company.manage"]}
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <CompanySettingsPage
+                    key={companyId}
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    onCompanyUpdated={handleCompanyUpdated}
+                    onCompanyCreated={handleCompanyCreated}
                   />
                 </Suspense>
               </PermissionGate>

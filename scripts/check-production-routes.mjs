@@ -19,6 +19,7 @@ const requiredRoutes = [
   "/masters/data-exchange",
   "/admin/team",
   "/admin/financial-years",
+  "/admin/company-settings",
   "/admin/roles",
 ];
 const allowedReceiptRoutes = [
@@ -103,5 +104,5 @@ if (
 
 process.stdout.write(
   "Production invoice route allow-list exact: invoices, invoices/new, invoices/:id/edit, invoices/:id. Legacy invoice routes redirect to the live workspace.\n" +
-    "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/roles. Normal 404 state is present.\n",
+    "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/company-settings, /admin/roles. Normal 404 state is present.\n",
 );

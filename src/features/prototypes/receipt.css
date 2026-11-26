@@ -82,6 +82,117 @@
   resize: vertical;
 }
 
+.receipt-customer-picker {
+  position: relative;
+}
+
+.receipt-customer-picker-control {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.receipt-customer-picker-control:focus-within {
+  outline: 2px solid var(--color-accent-strong);
+  outline-offset: 2px;
+}
+
+.receipt-customer-picker-control input {
+  flex: 1;
+  border: 0;
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+  background: transparent;
+}
+
+.receipt-customer-picker-control input:focus {
+  outline: none;
+}
+
+.receipt-customer-picker-toggle {
+  display: grid;
+  min-width: 38px;
+  min-height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 0;
+  border-left: 1px solid var(--color-border);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  color: var(--color-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.receipt-customer-picker-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.receipt-customer-picker-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.receipt-customer-picker-menu ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+.receipt-customer-picker-menu li {
+  padding: 8px 10px;
+  border-radius: calc(var(--radius-control) - 2px);
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.receipt-customer-picker-menu li:hover,
+.receipt-customer-picker-menu li.is-active {
+  background: var(--color-surface-muted);
+}
+
+.receipt-customer-picker-menu li[aria-selected="true"] {
+  font-weight: 700;
+}
+
+.receipt-customer-picker-menu > small,
+.receipt-customer-picker-menu > [role="alert"] {
+  display: block;
+  padding: 8px 10px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.receipt-customer-picker-menu > [role="alert"] p {
+  margin: 0 0 6px;
+  color: var(--color-danger);
+}
+
+.receipt-customer-picker-menu > .ghost-button {
+  justify-content: center;
+  margin: 4px 8px;
+  width: calc(100% - 16px);
+}
+
 .receipt-customer-facts {
   display: grid;
   grid-template-columns: 1fr 1fr;

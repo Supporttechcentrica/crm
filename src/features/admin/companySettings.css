@@ -1,0 +1,193 @@
+.company-settings-page > .notice-box {
+  margin-bottom: 20px;
+}
+
+.company-settings-form,
+.company-payment-form,
+.company-logo-form,
+.deposit-account-setup {
+  max-width: 980px;
+  margin-bottom: 20px;
+}
+
+.company-settings-form h2,
+.company-payment-form h2,
+.company-logo-form h2,
+.deposit-account-setup h2,
+.deposit-account-setup h3 {
+  margin: 0;
+}
+
+.deposit-account-setup h3 {
+  margin-bottom: 12px;
+}
+
+.deposit-account-create,
+.deposit-account-list,
+.deposit-account-methods {
+  margin-top: 24px;
+}
+
+.deposit-account-setup-hint {
+  margin: 12px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.deposit-account-list ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deposit-account-list li {
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.deposit-account-method-list {
+  display: grid;
+  gap: 12px;
+}
+
+.deposit-account-method-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(220px, 2fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.deposit-account-method-row small {
+  grid-column: 2;
+}
+
+.deposit-account-method-row select {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.company-settings-section-heading {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.company-settings-section-heading p {
+  margin: 6px 0 0;
+  color: var(--color-muted);
+}
+
+.company-settings-form .wide {
+  grid-column: 1 / -1;
+}
+
+.company-settings-field {
+  display: grid;
+  gap: 6px;
+}
+
+.company-settings-form textarea {
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+}
+
+.company-settings-form input,
+.company-settings-form textarea,
+.company-settings-form select,
+.company-payment-form input,
+.company-logo-form input,
+.deposit-account-create input {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.company-settings-form input:disabled,
+.company-settings-form textarea:disabled,
+.company-settings-form select:disabled,
+.company-payment-form input:disabled,
+.company-logo-form input:disabled,
+.deposit-account-create input:disabled {
+  opacity: 0.72;
+}
+
+.company-settings-form .field-error {
+  color: var(--color-danger);
+}
+
+.company-logo-editor {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.company-branding-field {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.company-signature-preview {
+  font-size: 13px;
+}
+
+.company-logo-editor label {
+  display: grid;
+  gap: 6px;
+}
+
+.company-logo-preview {
+  display: grid;
+  width: 132px;
+  height: 96px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font-size: 32px;
+  font-weight: 650;
+}
+
+.company-logo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 900px) {
+  .company-logo-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .company-settings-form .form-grid,
+  .company-payment-form .form-grid,
+  .deposit-account-create .form-grid,
+  .deposit-account-create .form-grid,
+  .deposit-account-method-row,
+  .company-logo-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .company-settings-form .wide {
+    grid-column: auto;
+  }
+}

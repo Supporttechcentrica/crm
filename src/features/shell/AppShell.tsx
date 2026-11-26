@@ -144,6 +144,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         icon: "⌘",
         permission: "members.view",
       },
+      {
+        label: "Company settings",
+        to: "/admin/company-settings",
+        anyOf: ["company.view", "company.manage"],
+        icon: "⚙",
+      },
     ],
   },
 ];
@@ -208,6 +214,11 @@ const pageDetails: Record<
   "/admin/roles": {
     title: "Roles",
     description: "Review role permissions for this company.",
+    group: "Admin",
+  },
+  "/admin/company-settings": {
+    title: "Company settings",
+    description: "Review and update company business details and logo.",
     group: "Admin",
   },
   "/masters/items/new": {

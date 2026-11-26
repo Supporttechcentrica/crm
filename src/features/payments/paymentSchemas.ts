@@ -105,11 +105,12 @@ export const outstandingCursorSchema = z
 
 export const depositAccountSchema = z
   .object({
-    id,
+    id: z.union([z.string(), z.number()]),
     name: z.string(),
     code: z.string().optional(),
     type: z.string().optional(),
     is_active: z.boolean().optional(),
     is_group: z.boolean().optional(),
+    is_payment_account: z.boolean().optional(),
   })
   .passthrough();

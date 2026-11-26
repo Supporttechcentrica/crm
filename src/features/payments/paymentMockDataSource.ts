@@ -4,6 +4,7 @@ import type {
   Payment,
   PaymentCursor,
   PaymentDataSource,
+  PaymentMethod,
   ReceiptCreateInput,
 } from "./paymentDataSource";
 import type { outstandingCursorSchema } from "./paymentSchemas";
@@ -13,6 +14,17 @@ import { addMoney, subtractMoney } from "../../shared/lib/money";
 const payments: Payment[] = [];
 
 export class MockPaymentDataSource implements PaymentDataSource {
+  async paymentMethods(): Promise<PaymentMethod[]> {
+    return [
+      { value: "upi", label: "UPI", is_active: true },
+      { value: "bank_transfer", label: "Bank transfer", is_active: true },
+      { value: "credit_card", label: "Credit card", is_active: true },
+      { value: "cheque", label: "Cheque", is_active: true },
+      { value: "cash", label: "Cash", is_active: true },
+      { value: "other", label: "Other", is_active: true },
+    ];
+  }
+
   async list(
     _companyId: string,
     params: Record<string, string | undefined>,
@@ -43,7 +55,7 @@ export class MockPaymentDataSource implements PaymentDataSource {
       direction: "receipt",
       payment_date: input.payment_date,
       party_id: input.party_id,
-      account_id: input.account_id,
+      account_id: String(input.account_id),
       payment_method: input.payment_method,
       reference: input.reference,
       amount: input.amount,
@@ -93,7 +105,7 @@ export class MockPaymentDataSource implements PaymentDataSource {
   async depositAccounts(): Promise<DepositAccount[]> {
     return [
       {
-        id: "mock-account-cash",
+        id: 1000,
         name: "Cash",
         code: "1000",
         type: "asset",
@@ -101,7 +113,7 @@ export class MockPaymentDataSource implements PaymentDataSource {
         is_group: false,
       },
       {
-        id: "mock-account-bank",
+        id: 1010,
         name: "Bank",
         code: "1010",
         type: "asset",

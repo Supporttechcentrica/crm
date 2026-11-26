@@ -23,3 +23,12 @@ This document records the current feature gaps and the adapter strategy used by 
 - Session data is kept in `sessionStorage` to avoid persisting financial data on the desk PC; a future HttpOnly session cookie design should replace this pattern once the backend supports it.
 - Backend logout is best-effort. The client always clears local token, company cache, and in-flight API requests. The current live smoke confirmed the old token receives HTTP 401 after logout.
 - `ServerPermissionSource` consumes the selected company membership from the validated login/profile response; its authorization semantics still need a cross-company negative check.
+
+## Receipts
+
+- Posted receipts cannot be edited or deleted.
+- Receipt PDF/email, refunds, write-offs, vendor payments, reminders, and Razorpay are not implemented.
+- Payments-by-invoice is not exposed as a dedicated frontend data source.
+- Receipts load active payment methods from `GET /payment-methods?is_active=true&per_page=100`, submit each returned `value`, and use the method's linked `deposit_account_id` as the suggested account when it is eligible.
+- Deposit accounts come from the selected company's active, non-group asset accounts marked `is_payment_account=true`. Unclassified assets are not offered.
+- Existing accounts and payment methods need the backend migration and configuration before these flags and suggested accounts are available in deployed environments.

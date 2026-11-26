@@ -19,6 +19,8 @@ import { getFinancialYearsDataSource } from "../admin/financialYearsDataSource";
 import {
   getPaymentDataSource,
   type Payment,
+  type PaymentMethod,
+  type DepositAccount,
   type OutstandingRow,
 } from "./paymentDataSource";
 import {
@@ -27,6 +29,30 @@ import {
 } from "../prototypes/receiptAllocation";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import "../prototypes/receipt.css";
+
+const customerPartyTypes = ["customer", "both"] as const;
+type CustomerPartyType = (typeof customerPartyTypes)[number];
+type CustomerPartyPages = Record<CustomerPartyType, number>;
+const defaultPaymentMethodLabels: Record<string, string> = {
+  upi: "UPI",
+  bank_transfer: "Bank transfer",
+  credit_card: "Credit card",
+  cheque: "Cheque",
+  cash: "Cash",
+  other: "Other",
+};
+
+function paymentMethodLabel(method: PaymentMethod): string {
+  return (
+    method.label?.trim() ||
+    method.name?.trim() ||
+    method.display_name?.trim() ||
+    defaultPaymentMethodLabels[method.value] ||
+    method.value
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (letter) => letter.toLocaleUpperCase())
+  );
+}
 
 type Props = { companyId: string; permissions: Permission[] };
 
@@ -439,6 +465,19 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   const today = new Date().toISOString().slice(0, 10);
   const [partyQuery, setPartyQuery] = useState("");
   const [parties, setParties] = useState<Party[]>([]);
+  const [partyPages, setPartyPages] = useState<CustomerPartyPages>({
+    customer: 1,
+    both: 1,
+  });
+  const [partyLastPages, setPartyLastPages] = useState<CustomerPartyPages>({
+    customer: 1,
+    both: 1,
+  });
+  const [partyLoading, setPartyLoading] = useState(true);
+  const [partyLookupError, setPartyLookupError] = useState("");
+  const [partyLoadAttempt, setPartyLoadAttempt] = useState(0);
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
+  const [activePartyIndex, setActivePartyIndex] = useState(-1);
   const [party, setParty] = useState<Party | null>(null);
   const [partyId, setPartyId] = useState(params.get("party_id") ?? "");
   const [receiptDate, setReceiptDate] = useState(today);
@@ -452,11 +491,13 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
     }>
   >([]);
   const [yearId, setYearId] = useState("");
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>(
-    [],
-  );
+  const [accounts, setAccounts] = useState<DepositAccount[]>([]);
   const [accountId, setAccountId] = useState("");
-  const [method, setMethod] = useState<"bank_transfer">("bank_transfer");
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [method, setMethod] = useState("");
+  const [methodLoading, setMethodLoading] = useState(true);
+  const [methodError, setMethodError] = useState("");
+  const [methodLoadAttempt, setMethodLoadAttempt] = useState(0);
   const [reference, setReference] = useState("");
   const [amount, setAmount] = useState(params.get("amount") ?? "");
   const [allocations, setAllocations] = useState<Record<string, string>>({});
@@ -470,6 +511,8 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   const [conflict, setConflict] = useState("");
   const [retrySeconds, setRetrySeconds] = useState(0);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const customerPickerRef = useRef<HTMLDivElement>(null);
+  const customerSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -496,48 +539,196 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   }, [companyId, receiptDate]);
 
   useEffect(() => {
-    if (!partyQuery.trim() || partyQuery.trim().length < 2) return;
+    const query = partyQuery.trim();
+    const searchQuery = query.length >= 2 ? query : undefined;
+    const firstPage = partyPages.customer === 1 && partyPages.both === 1;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void getPartyDataSource()
-        .then((source) =>
-          source.list(
-            companyId,
-            {
-              q: partyQuery,
-              is_active: true,
-              per_page: 25,
-              page: 1,
-            },
-            controller.signal,
-          ),
-        )
-        .then(
-          (result) =>
-            !controller.signal.aborted &&
-            setParties(
-              result.data.filter(
-                (row) => row.type === "customer" || row.type === "both",
+    const timer = window.setTimeout(
+      () => {
+        setPartyLoading(true);
+        setPartyLookupError("");
+        void getPartyDataSource()
+          .then((source) =>
+            Promise.all(
+              customerPartyTypes.map((type) =>
+                source.list(
+                  companyId,
+                  {
+                    q: searchQuery,
+                    type,
+                    is_active: true,
+                    per_page: 100,
+                    page: partyPages[type],
+                  },
+                  controller.signal,
+                ),
               ),
             ),
-        )
-        .catch(
-          (caught) => !controller.signal.aborted && setError(errorText(caught)),
-        );
-    }, 250);
+          )
+          .then(([customers, combinedParties]) => {
+            if (controller.signal.aborted) return;
+            setParties((current) => {
+              const next = new Map(
+                (firstPage ? [] : current).map((row) => [row.id, row]),
+              );
+              for (const row of [...customers.data, ...combinedParties.data]) {
+                next.set(row.id, row);
+              }
+              return [...next.values()].sort((left, right) =>
+                left.display_name.localeCompare(right.display_name),
+              );
+            });
+            setPartyLastPages({
+              customer: customers.last_page,
+              both: combinedParties.last_page,
+            });
+          })
+          .catch((caught: unknown) => {
+            if (controller.signal.aborted) return;
+            setPartyLookupError(errorText(caught));
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setPartyLoading(false);
+          });
+      },
+      searchQuery ? 250 : 0,
+    );
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [companyId, partyQuery]);
+  }, [companyId, partyLoadAttempt, partyPages, partyQuery]);
+
+  const hasMoreParties =
+    partyPages.customer < partyLastPages.customer ||
+    partyPages.both < partyLastPages.both;
+  const loadMoreParties = () => {
+    setPartyLoading(true);
+    setPartyPages((current) => ({
+      customer:
+        current.customer < partyLastPages.customer
+          ? current.customer + 1
+          : current.customer,
+      both:
+        current.both < partyLastPages.both ? current.both + 1 : current.both,
+    }));
+  };
+  const openCustomerPicker = () => {
+    setPartyQuery("");
+    setParties([]);
+    setPartyPages({ customer: 1, both: 1 });
+    setPartyLoading(true);
+    setPartyLookupError("");
+    setActivePartyIndex(-1);
+    setCustomerPickerOpen(true);
+  };
+  const selectCustomer = (selected: Party) => {
+    setPartyId(selected.id);
+    setParty(selected);
+    setPartyQuery("");
+    setAllocations({});
+    setInvoices([]);
+    setActivePartyIndex(-1);
+    setCustomerPickerOpen(false);
+  };
+  const selectedParty =
+    parties.find((row) => row.id === partyId) ??
+    (party?.id === partyId ? party : null);
+  const customerOptions =
+    selectedParty && !parties.some((row) => row.id === selectedParty.id)
+      ? [selectedParty, ...parties]
+      : parties;
+  const selectedPaymentMethod = paymentMethods.find(
+    (paymentMethod) => paymentMethod.value === method,
+  );
+  const methodAccountId =
+    selectedPaymentMethod?.deposit_account_id ??
+    selectedPaymentMethod?.deposit_account?.id;
+  const methodAccount =
+    methodAccountId === null || methodAccountId === undefined
+      ? undefined
+      : accounts.find(
+          (account) => String(account.id) === String(methodAccountId),
+        );
 
   useEffect(() => {
-    if (!accounting) return;
+    if (!accounting) {
+      setAccounts([]);
+      setAccountId("");
+      return;
+    }
+    const controller = new AbortController();
+    setAccounts([]);
+    setAccountId("");
     void getPaymentDataSource()
-      .then((source) => source.depositAccounts(companyId))
-      .then(setAccounts)
-      .catch((caught) => setError(errorText(caught)));
+      .then((source) => source.depositAccounts(companyId, controller.signal))
+      .then((nextAccounts) => {
+        if (controller.signal.aborted) return;
+        setAccounts(nextAccounts);
+        setAccountId((current) =>
+          nextAccounts.some((account) => String(account.id) === current)
+            ? current
+            : "",
+        );
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) {
+          setAccounts([]);
+          setAccountId("");
+          setError(errorText(caught));
+        }
+      });
+    return () => controller.abort();
   }, [companyId, accounting]);
+
+  useEffect(() => {
+    if (!accounting || !method || methodLoading) {
+      setAccountId("");
+      return;
+    }
+    const selectedMethod = paymentMethods.find(
+      (paymentMethod) => paymentMethod.value === method,
+    );
+    const defaultAccountId =
+      selectedMethod?.deposit_account_id ?? selectedMethod?.deposit_account?.id;
+    if (defaultAccountId !== null && defaultAccountId !== undefined) {
+      const linkedAccount = accounts.find(
+        (account) => String(account.id) === String(defaultAccountId),
+      );
+      setAccountId(linkedAccount ? String(linkedAccount.id) : "");
+      return;
+    }
+    setAccountId(accounts.length === 1 ? String(accounts[0].id) : "");
+  }, [accounting, accounts, method, methodLoading, paymentMethods]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setPaymentMethods([]);
+    setMethodLoading(true);
+    setMethodError("");
+    void getPaymentDataSource()
+      .then((source) => source.paymentMethods(companyId, controller.signal))
+      .then((methods) => {
+        if (controller.signal.aborted) return;
+        setPaymentMethods(methods);
+        setMethod((current) =>
+          methods.some((paymentMethod) => paymentMethod.value === current)
+            ? current
+            : (methods.find(
+                (paymentMethod) => paymentMethod.value === "bank_transfer",
+              )?.value ??
+              methods[0]?.value ??
+              ""),
+        );
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) setMethodError(errorText(caught));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMethodLoading(false);
+      });
+    return () => controller.abort();
+  }, [companyId, methodLoadAttempt]);
 
   useEffect(() => {
     if (!partyId) return;
@@ -620,9 +811,20 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
     if (!accounting)
       nextErrors.account_id =
         "You need accounting access to choose the deposit account.";
-    if (!accountId) nextErrors.account_id = "Select a deposit account.";
-    if (!reference.trim())
-      nextErrors.reference = "Reference is required for bank transfer.";
+    const selectedAccount = accounts.find(
+      (account) => String(account.id) === accountId,
+    );
+    const numericAccountId = Number(selectedAccount?.id);
+    if (
+      !selectedAccount ||
+      !Number.isSafeInteger(numericAccountId) ||
+      numericAccountId <= 0
+    )
+      nextErrors.account_id = "Select a valid deposit account.";
+    if (!paymentMethods.some((paymentMethod) => paymentMethod.value === method))
+      nextErrors.payment_method = "Select an active payment method.";
+    if (method !== "cash" && !reference.trim())
+      nextErrors.reference = "Reference is required for this payment method.";
     if (!amountValid)
       nextErrors.amount = "Enter a valid amount greater than zero.";
     if (over)
@@ -644,8 +846,8 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
       financial_year_id: yearId,
       payment_date: receiptDate,
       party_id: partyId,
-      account_id: accountId,
-      payment_method: "bank_transfer" as const,
+      account_id: Number(accountId),
+      payment_method: method,
       reference: reference.trim(),
       amount,
       allocations: Object.entries(allocations).flatMap(
@@ -726,32 +928,190 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                 <h2 id="receipt-details-title">Receipt details</h2>
               </div>
             </div>
-            <label className="receipt-field">
-              <span>Customer</span>
-              <input
-                id="receipt-party-search"
-                value={partyQuery}
-                onChange={(event) => setPartyQuery(event.target.value)}
-                placeholder="Search customer (at least 2 characters)"
-              />
-              {partyQuery.length >= 2 ? (
-                <select
-                  aria-label="Customer"
-                  value={partyId}
-                  onChange={(event) => {
-                    setPartyId(event.target.value);
-                    setAllocations({});
-                  }}
-                >
-                  <option value="">Select a customer</option>
-                  {parties.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-            </label>
+            <div className="receipt-field">
+              <label htmlFor="receipt-party-search">Customer</label>
+              <div
+                className="receipt-customer-picker"
+                ref={customerPickerRef}
+                onBlur={(event) => {
+                  const nextTarget = event.relatedTarget;
+                  if (
+                    nextTarget instanceof Node &&
+                    event.currentTarget.contains(nextTarget)
+                  ) {
+                    return;
+                  }
+                  setCustomerPickerOpen(false);
+                  setActivePartyIndex(-1);
+                }}
+              >
+                <div className="receipt-customer-picker-control">
+                  <input
+                    id="receipt-party-search"
+                    ref={customerSearchRef}
+                    type="search"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-haspopup="listbox"
+                    aria-expanded={customerPickerOpen}
+                    aria-controls={
+                      customerPickerOpen
+                        ? "receipt-customer-options"
+                        : undefined
+                    }
+                    aria-activedescendant={
+                      customerPickerOpen && customerOptions[activePartyIndex]
+                        ? `receipt-customer-option-${activePartyIndex}`
+                        : undefined
+                    }
+                    aria-busy={partyLoading}
+                    value={
+                      customerPickerOpen
+                        ? partyQuery
+                        : (selectedParty?.display_name ?? "")
+                    }
+                    autoComplete="off"
+                    onFocus={() => {
+                      if (!customerPickerOpen) openCustomerPicker();
+                    }}
+                    onChange={(event) => {
+                      setPartyId("");
+                      setParty(null);
+                      setAllocations({});
+                      setInvoices([]);
+                      setParties([]);
+                      setPartyLoading(true);
+                      setPartyLookupError("");
+                      setPartyPages({ customer: 1, both: 1 });
+                      setPartyQuery(event.target.value);
+                      setCustomerPickerOpen(true);
+                      setActivePartyIndex(-1);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        if (!customerPickerOpen) {
+                          openCustomerPicker();
+                          return;
+                        }
+                        setActivePartyIndex((current) =>
+                          Math.min(current + 1, customerOptions.length - 1),
+                        );
+                      } else if (event.key === "ArrowUp") {
+                        event.preventDefault();
+                        if (!customerPickerOpen) {
+                          openCustomerPicker();
+                        } else {
+                          setActivePartyIndex((current) =>
+                            current <= 0
+                              ? customerOptions.length - 1
+                              : current - 1,
+                          );
+                        }
+                      } else if (event.key === "Enter" && customerPickerOpen) {
+                        event.preventDefault();
+                        const active = customerOptions[activePartyIndex];
+                        if (active) selectCustomer(active);
+                      } else if (event.key === "Escape" && customerPickerOpen) {
+                        event.preventDefault();
+                        setCustomerPickerOpen(false);
+                        setActivePartyIndex(-1);
+                      }
+                    }}
+                    placeholder="Select or search customer"
+                  />
+                  <button
+                    type="button"
+                    className="receipt-customer-picker-toggle"
+                    aria-label={
+                      customerPickerOpen
+                        ? "Hide customer options"
+                        : "Show customer options"
+                    }
+                    aria-expanded={customerPickerOpen}
+                    onClick={() => {
+                      if (customerPickerOpen) {
+                        setCustomerPickerOpen(false);
+                        setActivePartyIndex(-1);
+                      } else {
+                        customerSearchRef.current?.focus();
+                      }
+                    }}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 16 16"
+                      focusable="false"
+                    >
+                      <path d="m3.5 6 4.5 4 4.5-4" />
+                    </svg>
+                  </button>
+                </div>
+                {customerPickerOpen ? (
+                  <div className="receipt-customer-picker-menu">
+                    <ul
+                      id="receipt-customer-options"
+                      role="listbox"
+                      aria-label="Customers"
+                    >
+                      {customerOptions.map((row, index) => (
+                        <li
+                          id={`receipt-customer-option-${index}`}
+                          key={row.id}
+                          role="option"
+                          aria-selected={row.id === partyId}
+                          className={
+                            index === activePartyIndex ? "is-active" : undefined
+                          }
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setActivePartyIndex(index)}
+                          onClick={() => selectCustomer(row)}
+                        >
+                          {row.display_name}
+                        </li>
+                      ))}
+                    </ul>
+                    {partyLoading ? (
+                      <small role="status">Loading customers…</small>
+                    ) : null}
+                    {partyQuery.trim().length === 1 ? (
+                      <small role="status">
+                        Enter one more character to search all customers.
+                      </small>
+                    ) : null}
+                    {partyLookupError ? (
+                      <div role="alert">
+                        <p>{partyLookupError}</p>
+                        <button
+                          type="button"
+                          className="ghost-button"
+                          onClick={() =>
+                            setPartyLoadAttempt((attempt) => attempt + 1)
+                          }
+                        >
+                          Retry loading customers
+                        </button>
+                      </div>
+                    ) : null}
+                    {!partyLoading &&
+                    !partyLookupError &&
+                    customerOptions.length === 0 ? (
+                      <small role="status">No customers found.</small>
+                    ) : null}
+                    {hasMoreParties && !partyLookupError ? (
+                      <button
+                        type="button"
+                        className="ghost-button"
+                        disabled={partyLoading}
+                        onClick={loadMoreParties}
+                      >
+                        Load more customers
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
             {party ? (
               <dl className="receipt-customer-facts">
                 <div>
@@ -801,8 +1161,10 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
               >
                 <option value="">Select deposit account</option>
                 {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
+                  <option key={account.id} value={String(account.id)}>
+                    {account.code
+                      ? `${account.name} (${account.code})`
+                      : account.name}
                   </option>
                 ))}
               </select>
@@ -810,26 +1172,96 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                 <small>
                   You need accounting access to choose the deposit account
                 </small>
+              ) : methodAccountId !== null &&
+                methodAccountId !== undefined &&
+                methodAccount ? (
+                <small>
+                  Suggested by the selected payment method. You can change it.
+                </small>
+              ) : methodAccountId !== null && methodAccountId !== undefined ? (
+                <small role="alert">
+                  The payment method&apos;s default account is not an active
+                  payment account. Choose another account or update the method
+                  configuration.
+                </small>
+              ) : accounts.length > 1 && !methodLoading ? (
+                <small>
+                  No default account is configured for this payment method.
+                  Choose an account.
+                </small>
               ) : null}
             </label>
-            <label className="receipt-field">
-              <span>Payment method</span>
+            <div className="receipt-field">
+              <label htmlFor="receipt-payment_method">Payment method</label>
               <select
                 id="receipt-payment_method"
-                value={method}
-                onChange={(event) =>
-                  setMethod(event.target.value as "bank_transfer")
+                aria-invalid={Boolean(fieldErrors.payment_method)}
+                aria-describedby={
+                  fieldErrors.payment_method
+                    ? "receipt-payment_method-error"
+                    : undefined
                 }
+                value={method}
+                disabled={methodLoading || Boolean(methodError)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setMethod(value);
+                  setFieldErrors((current) => {
+                    const next = { ...current };
+                    delete next.payment_method;
+                    if (value === "cash") delete next.reference;
+                    return next;
+                  });
+                }}
               >
-                <option value="bank_transfer">Bank transfer</option>
+                <option value="">
+                  {methodLoading
+                    ? "Loading payment methods…"
+                    : "Select a payment method"}
+                </option>
+                {paymentMethods.map((paymentMethod) => (
+                  <option key={paymentMethod.value} value={paymentMethod.value}>
+                    {paymentMethodLabel(paymentMethod)}
+                  </option>
+                ))}
               </select>
-            </label>
+              {fieldErrors.payment_method ? (
+                <small
+                  className="receipt-field-error"
+                  id="receipt-payment_method-error"
+                >
+                  {fieldErrors.payment_method}
+                </small>
+              ) : null}
+              {methodError ? (
+                <div role="alert">
+                  <small className="receipt-field-error">
+                    Payment methods could not be loaded: {methodError}
+                  </small>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={() =>
+                      setMethodLoadAttempt((attempt) => attempt + 1)
+                    }
+                  >
+                    Retry payment methods
+                  </button>
+                </div>
+              ) : null}
+              {!methodLoading && !methodError && paymentMethods.length === 0 ? (
+                <small role="status">
+                  No active payment methods are available.
+                </small>
+              ) : null}
+            </div>
             <label className="receipt-field">
               <span>Reference</span>
               <input
                 id="receipt-reference"
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
+                required={method !== "cash"}
               />
             </label>
             <label className="receipt-field">
@@ -1009,7 +1441,17 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
           <button
             type="submit"
             className="primary-button"
-            disabled={!manage || !accounting || busy || over}
+            disabled={
+              !manage ||
+              !accounting ||
+              busy ||
+              over ||
+              methodLoading ||
+              Boolean(methodError) ||
+              !paymentMethods.some(
+                (paymentMethod) => paymentMethod.value === method,
+              )
+            }
           >
             Save receipt
           </button>

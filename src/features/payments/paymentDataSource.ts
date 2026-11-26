@@ -13,15 +13,44 @@ export type PaymentCursor = z.infer<typeof paymentCursorSchema>;
 export type OutstandingRow = z.infer<typeof outstandingRowSchema>;
 export type DepositAccount = z.infer<typeof depositAccountSchema>;
 
+const paymentMethodSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).optional(),
+    value: z.string().min(1),
+    label: z.string().nullable().optional(),
+    name: z.string().nullable().optional(),
+    display_name: z.string().nullable().optional(),
+    is_active: z.boolean().optional(),
+    deposit_account_id: z.union([z.string(), z.number()]).nullable().optional(),
+    deposit_account: depositAccountSchema.nullable().optional(),
+  })
+  .passthrough();
+const paymentMethodsResponseSchema = z.union([
+  z.array(paymentMethodSchema),
+  z.object({ data: z.array(paymentMethodSchema) }).passthrough(),
+  z
+    .object({
+      data: z.object({ data: z.array(paymentMethodSchema) }).passthrough(),
+    })
+    .passthrough(),
+]);
+
+export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
+
 export type ReceiptCreateInput = {
   financial_year_id: string;
   payment_date: string;
   party_id: string;
-  account_id: string;
-  payment_method: "bank_transfer";
+  account_id: number;
+  payment_method: string;
   reference: string;
   amount: string;
   allocations?: Array<{ document_id: string; amount: string }>;
+};
+
+export type PaymentAccountCreateInput = {
+  code: string;
+  name: string;
 };
 
 export type AllocateAdvanceInput = {
@@ -31,6 +60,10 @@ export type AllocateAdvanceInput = {
 };
 
 export interface PaymentDataSource {
+  paymentMethods(
+    companyId: string,
+    signal?: AbortSignal,
+  ): Promise<PaymentMethod[]>;
   list(
     companyId: string,
     params: Record<string, string | undefined>,
@@ -72,6 +105,23 @@ function unwrap<T>(schema: ZodType<T>, value: unknown, message: string): T {
 }
 
 export class RealPaymentDataSource implements PaymentDataSource {
+  async paymentMethods(companyId: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ is_active: "true", per_page: "100" });
+    const response = await apiRequest<unknown>(
+      `/api/v1/payment-methods?${query}`,
+      { scope: "company", companyId, signal },
+    );
+    const parsed = paymentMethodsResponseSchema.safeParse(response);
+    if (!parsed.success)
+      throw contractError("The server returned malformed payment methods.");
+    const methods = Array.isArray(parsed.data)
+      ? parsed.data
+      : Array.isArray(parsed.data.data)
+        ? parsed.data.data
+        : parsed.data.data.data;
+    return methods.filter((method) => method.is_active !== false);
+  }
+
   async list(
     companyId: string,
     params: Record<string, string | undefined>,
@@ -160,10 +210,17 @@ export class RealPaymentDataSource implements PaymentDataSource {
     );
   }
   async depositAccounts(companyId: string, signal?: AbortSignal) {
-    const response = await apiRequest<unknown>(
-      `/api/v1/accounts?${new URLSearchParams({ type: "asset", is_active: "true", per_page: "100" })}`,
-      { scope: "company", companyId, signal },
-    );
+    const query = new URLSearchParams({
+      type: "asset",
+      is_active: "true",
+      is_payment_account: "true",
+      per_page: "100",
+    });
+    const response = await apiRequest<unknown>(`/api/v1/accounts?${query}`, {
+      scope: "company",
+      companyId,
+      signal,
+    });
     const envelope = z
       .object({
         data: z.union([
@@ -179,6 +236,7 @@ export class RealPaymentDataSource implements PaymentDataSource {
         : envelope.data.data.data;
       return rows.filter(
         (account) =>
+          account.is_payment_account === true &&
           account.is_group !== true &&
           account.is_active !== false &&
           account.type === "asset",
@@ -188,11 +246,47 @@ export class RealPaymentDataSource implements PaymentDataSource {
     if (bare.success)
       return bare.data.filter(
         (account) =>
+          account.is_payment_account === true &&
           account.is_group !== true &&
           account.is_active !== false &&
           account.type === "asset",
       );
     throw contractError("The server returned malformed deposit accounts.");
+  }
+
+  async createPaymentAccount(
+    companyId: string,
+    input: PaymentAccountCreateInput,
+  ) {
+    await apiRequest<unknown>("/api/v1/accounts", {
+      scope: "company",
+      companyId,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...input,
+        type: "asset",
+        is_group: false,
+        is_payment_account: true,
+      }),
+    });
+  }
+
+  async updatePaymentMethodDepositAccount(
+    companyId: string,
+    methodId: string | number,
+    accountId: number,
+  ) {
+    await apiRequest<unknown>(
+      `/api/v1/payment-methods/${encodeURIComponent(String(methodId))}`,
+      {
+        scope: "company",
+        companyId,
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deposit_account_id: accountId }),
+      },
+    );
   }
 }
 

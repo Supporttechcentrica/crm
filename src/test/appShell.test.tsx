@@ -50,6 +50,29 @@ describe("ui foundations", () => {
     expect(screen.getByRole("link", { name: "Financial years" })).toBeVisible();
   });
 
+  it("shows Company settings navigation only with company access", () => {
+    const renderShell = (
+      permissions: Array<"company.view" | "company.manage">,
+    ) => (
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppShell
+          userName="Finance Admin"
+          onLogout={vi.fn()}
+          permissions={permissions}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(renderShell([]));
+    expect(
+      screen.queryByRole("link", { name: "Company settings" }),
+    ).not.toBeInTheDocument();
+
+    rerender(renderShell(["company.view"]));
+    expect(
+      screen.getByRole("link", { name: "Company settings" }),
+    ).toHaveAttribute("href", "/admin/company-settings");
+  });
+
   it("renders the app shell with navigation and a company switcher", () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/dashboard"]}>

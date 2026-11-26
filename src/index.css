@@ -525,31 +525,40 @@ button:disabled {
 }
 
 .app-shell {
+  --sidebar-width: 248px;
   display: grid;
   min-height: 100vh;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   background: var(--color-canvas);
 }
 
 .app-shell.is-collapsed {
-  grid-template-columns: 72px minmax(0, 1fr);
+  --sidebar-width: 72px;
 }
 
 .sidebar {
-  position: sticky;
-  top: 0;
+  position: fixed;
+  z-index: 5;
+  inset: 0 auto 0 0;
   display: flex;
+  width: var(--sidebar-width);
   height: 100vh;
-  min-height: 500px;
+  height: 100dvh;
+  min-height: 0;
   flex-direction: column;
-  padding: 16px 12px;
+  overflow: hidden;
+  padding: 12px 10px;
   border-right: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
+.main-content {
+  grid-column: 2;
+}
+
 .brand-wrap {
   min-height: 40px;
-  margin: 0 4px 24px;
+  margin: 0 4px 10px;
 }
 
 .brand-copy {
@@ -566,25 +575,30 @@ button:disabled {
 .sidebar-toggle {
   width: 100%;
   justify-content: flex-start;
-  margin: 0 0 14px;
+  margin: 0 0 8px;
   color: var(--color-muted);
 }
 
 .nav {
   display: flex;
-  flex: 1;
+  min-height: 0;
+  flex: 1 1 0;
   flex-direction: column;
-  gap: 18px;
+  gap: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .nav-group {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .nav-group-label {
-  padding: 0 10px 6px;
+  padding: 0 10px 3px;
   color: var(--color-muted);
   font-size: 10px;
   font-weight: 700;
@@ -595,13 +609,14 @@ button:disabled {
 .nav-link {
   position: relative;
   display: flex;
-  min-height: 36px;
+  min-height: 28px;
   align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
+  gap: 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-control);
   color: var(--color-muted);
   font-weight: 550;
+  font-size: 12px;
   text-decoration: none;
 }
 
@@ -1516,12 +1531,12 @@ button:disabled {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .sidebar {
-    padding-inline: 9px;
+  .app-shell {
+    --sidebar-width: 220px;
   }
 
-  .app-shell {
-    grid-template-columns: 220px minmax(0, 1fr);
+  .app-shell.is-collapsed {
+    --sidebar-width: 72px;
   }
 }
 
@@ -1537,7 +1552,10 @@ button:disabled {
 
   .sidebar {
     position: static;
+    z-index: auto;
+    width: auto;
     height: auto;
+    max-height: none;
     min-height: auto;
     padding: 8px 12px;
     border-right: 0;
@@ -1589,6 +1607,7 @@ button:disabled {
   }
 
   .main-content {
+    grid-column: auto;
     padding-bottom: 24px;
   }
 

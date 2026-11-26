@@ -157,17 +157,24 @@ export async function getPartyDataSource(): Promise<PartyDataSource> {
 
 export type StateOption = { code: string; name: string };
 
-export async function getStates(
-  scope: "public" = "public",
+export async function getGstStates(
+  signal?: AbortSignal,
 ): Promise<StateOption[]> {
+  const response = await apiRequest<unknown>("/api/v1/gst/states", {
+    scope: "public",
+    signal,
+  });
+  const parsed = gstStatesResponseSchema.safeParse(response);
+  if (!parsed.success)
+    throw contractError("The server returned a malformed GST states response.");
+  return parsed.data.data as StateOption[];
+}
+
+export async function getStates(): Promise<StateOption[]> {
   if (import.meta.env.DEV && isPartyMockMode()) {
     const parts = ["./party", "Mock", "DataSource"];
     const module = await import(/* @vite-ignore */ parts.join(""));
     return module.mockStates;
   }
-  const response = await apiRequest<unknown>("/api/v1/gst/states", { scope });
-  const parsed = gstStatesResponseSchema.safeParse(response);
-  if (!parsed.success)
-    throw contractError("The server returned a malformed GST states response.");
-  return parsed.data.data as StateOption[];
+  return getGstStates();
 }

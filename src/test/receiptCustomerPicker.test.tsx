@@ -1,0 +1,349 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Party } from "../features/masters/types";
+
+const mocks = vi.hoisted(() => ({
+  listParties: vi.fn(),
+  getParty: vi.fn(),
+  listPaymentMethods: vi.fn(),
+  listDepositAccounts: vi.fn(),
+  outstanding: vi.fn(),
+}));
+
+vi.mock("../features/masters/partyDataSource", () => ({
+  getPartyDataSource: async () => ({
+    list: (...args: unknown[]) => mocks.listParties(...args),
+    get: (...args: unknown[]) => mocks.getParty(...args),
+  }),
+}));
+
+vi.mock("../features/admin/financialYearsDataSource", () => ({
+  getFinancialYearsDataSource: async () => ({
+    list: vi.fn().mockResolvedValue([]),
+  }),
+}));
+
+vi.mock("../features/payments/paymentDataSource", () => ({
+  getPaymentDataSource: async () => ({
+    paymentMethods: (...args: unknown[]) => mocks.listPaymentMethods(...args),
+    depositAccounts: (...args: unknown[]) => mocks.listDepositAccounts(...args),
+    outstanding: (...args: unknown[]) => mocks.outstanding(...args),
+  }),
+}));
+
+import { ReceiptFormPage } from "../features/payments/ReceiptsPages";
+
+const customers = {
+  id: "customer-1",
+  type: "customer" as const,
+  display_name: "Acme Retail",
+  is_active: true,
+  addresses: [],
+};
+const combinedParty = {
+  id: "customer-vendor-1",
+  type: "both" as const,
+  display_name: "Northwind Trading",
+  is_active: true,
+  addresses: [],
+};
+
+function listResult(data: Party[], page: number, lastPage: number) {
+  return {
+    data,
+    current_page: page,
+    last_page: lastPage,
+    per_page: 100,
+    total: 200,
+  };
+}
+
+function renderReceiptForm(
+  permissions: Array<"payment.manage" | "accounting.view"> = ["payment.manage"],
+) {
+  render(
+    <MemoryRouter initialEntries={["/money/receipts/new"]}>
+      <ReceiptFormPage companyId="company-1" permissions={permissions} />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  mocks.listParties.mockReset().mockResolvedValue(listResult([], 1, 1));
+  mocks.getParty.mockResolvedValue(customers);
+  mocks.listPaymentMethods.mockResolvedValue([
+    { value: "bank_transfer", label: "Bank transfer", is_active: true },
+    {
+      value: "custom_wire_method",
+      label: "Custom wire method",
+      is_active: true,
+    },
+  ]);
+  mocks.listDepositAccounts.mockResolvedValue([]);
+  mocks.outstanding.mockResolvedValue({
+    data: [],
+    next_cursor: null,
+    prev_cursor: null,
+  });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("receipt customer picker", () => {
+  it("shows customer and customer/vendor records in the dropdown and loads more on demand", async () => {
+    mocks.listParties.mockImplementation(
+      async (_companyId: string, params: { type: string; page: number }) => {
+        const row =
+          params.type === "customer"
+            ? params.page === 1
+              ? customers
+              : { ...customers, id: "customer-2", display_name: "Contoso" }
+            : params.page === 1
+              ? combinedParty
+              : {
+                  ...combinedParty,
+                  id: "customer-vendor-2",
+                  display_name: "Woodgrove",
+                };
+        return listResult([row], params.page, 2);
+      },
+    );
+    renderReceiptForm();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show customer options" }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "Acme Retail" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("option", { name: "Northwind Trading" }),
+    ).toBeVisible();
+    expect(mocks.listParties).toHaveBeenCalledWith(
+      "company-1",
+      expect.objectContaining({ type: "customer", page: 1 }),
+      expect.any(AbortSignal),
+    );
+    expect(mocks.listParties).toHaveBeenCalledWith(
+      "company-1",
+      expect.objectContaining({ type: "both", page: 1 }),
+      expect.any(AbortSignal),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Load more customers" }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "Contoso" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("option", { name: "Woodgrove" }),
+    ).toBeVisible();
+    const picker = screen.getByRole("combobox", { name: "Customer" });
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+    fireEvent.keyDown(picker, { key: "Enter" });
+    await waitFor(() => expect(picker).toHaveValue("Acme Retail"));
+  });
+
+  it("searches both customer categories through the company-scoped API", async () => {
+    mocks.listParties.mockImplementation(
+      async (
+        _companyId: string,
+        params: { type: string; q?: string; page: number },
+      ) =>
+        listResult(
+          params.q
+            ? [
+                params.type === "customer"
+                  ? {
+                      ...customers,
+                      id: "search-customer",
+                      display_name: "Sea Shop",
+                    }
+                  : {
+                      ...combinedParty,
+                      id: "search-combined",
+                      display_name: "Sea Trading",
+                    },
+              ]
+            : [],
+          params.page,
+          1,
+        ),
+    );
+    renderReceiptForm();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Customer" }), {
+      target: { value: "Sea" },
+    });
+
+    expect(
+      await screen.findByRole("option", { name: "Sea Shop" }),
+    ).toBeVisible();
+    expect(screen.getByRole("option", { name: "Sea Trading" })).toBeVisible();
+    await waitFor(() => {
+      expect(mocks.listParties).toHaveBeenCalledWith(
+        "company-1",
+        expect.objectContaining({
+          q: "Sea",
+          type: "customer",
+          is_active: true,
+          per_page: 100,
+          page: 1,
+        }),
+        expect.any(AbortSignal),
+      );
+      expect(mocks.listParties).toHaveBeenCalledWith(
+        "company-1",
+        expect.objectContaining({
+          q: "Sea",
+          type: "both",
+          is_active: true,
+          per_page: 100,
+          page: 1,
+        }),
+        expect.any(AbortSignal),
+      );
+    });
+  });
+
+  it("uses values from the active payment-method response", async () => {
+    renderReceiptForm();
+
+    const select = screen.getByLabelText("Payment method");
+    expect(
+      await screen.findByRole("option", { name: "Custom wire method" }),
+    ).toBeInTheDocument();
+    expect(select).toHaveValue("bank_transfer");
+
+    fireEvent.change(select, { target: { value: "custom_wire_method" } });
+    expect(select).toHaveValue("custom_wire_method");
+  });
+
+  it("defaults the deposit account when the backend returns exactly one eligible account", async () => {
+    mocks.listDepositAccounts.mockResolvedValue([
+      {
+        id: 51,
+        name: "Operating account",
+        code: "1010",
+        type: "asset",
+        is_active: true,
+        is_group: false,
+        is_payment_account: true,
+      },
+    ]);
+    renderReceiptForm(["payment.manage", "accounting.view"]);
+
+    const select = await screen.findByLabelText("Deposit account");
+    await waitFor(() => expect(select).toHaveValue("51"));
+    expect(
+      screen.getByRole("option", { name: "Operating account (1010)" }),
+    ).toBeInTheDocument();
+    expect(mocks.listDepositAccounts).toHaveBeenCalledWith(
+      "company-1",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("keeps multiple deposit accounts selectable without guessing a default", async () => {
+    mocks.listDepositAccounts.mockResolvedValue([
+      {
+        id: 50,
+        name: "Cash on hand",
+        code: "1000",
+        type: "asset",
+        is_active: true,
+        is_group: false,
+        is_payment_account: true,
+      },
+      {
+        id: 51,
+        name: "Operating account",
+        code: "1010",
+        type: "asset",
+        is_active: true,
+        is_group: false,
+        is_payment_account: true,
+      },
+    ]);
+    renderReceiptForm(["payment.manage", "accounting.view"]);
+
+    const select = await screen.findByLabelText("Deposit account");
+    await waitFor(() => expect(select).toHaveValue(""));
+    expect(
+      screen.getByRole("option", { name: "Cash on hand (1000)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Operating account (1010)" }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: "51" } });
+    expect(select).toHaveValue("51");
+  });
+
+  it("uses the payment method's linked account as a suggestion and permits an override", async () => {
+    mocks.listDepositAccounts.mockResolvedValue([
+      {
+        id: 51,
+        name: "Operating Bank",
+        code: "BANK-01",
+        type: "asset",
+        is_active: true,
+        is_group: false,
+        is_payment_account: true,
+      },
+      {
+        id: 52,
+        name: "Secondary Bank",
+        code: "BANK-02",
+        type: "asset",
+        is_active: true,
+        is_group: false,
+        is_payment_account: true,
+      },
+    ]);
+    mocks.listPaymentMethods.mockResolvedValue([
+      {
+        value: "bank_transfer",
+        name: "Bank Transfer",
+        is_active: true,
+        deposit_account_id: 51,
+        deposit_account: {
+          id: 51,
+          code: "BANK-01",
+          name: "Operating Bank",
+        },
+      },
+      {
+        value: "custom_wire_method",
+        name: "Custom Wire",
+        is_active: true,
+        deposit_account_id: 52,
+        deposit_account: {
+          id: 52,
+          code: "BANK-02",
+          name: "Secondary Bank",
+        },
+      },
+    ]);
+    renderReceiptForm(["payment.manage", "accounting.view"]);
+
+    const accountSelect = await screen.findByLabelText("Deposit account");
+    await waitFor(() => expect(accountSelect).toHaveValue("51"));
+    fireEvent.change(screen.getByLabelText("Payment method"), {
+      target: { value: "custom_wire_method" },
+    });
+    await waitFor(() => expect(accountSelect).toHaveValue("52"));
+    expect(
+      screen.getByText(
+        "Suggested by the selected payment method. You can change it.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.change(accountSelect, { target: { value: "51" } });
+    expect(accountSelect).toHaveValue("51");
+  });
+});

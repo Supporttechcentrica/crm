@@ -8,3 +8,18 @@
 - A sanitized earlier field-presence check found an `/auth/me` key containing `mfa`, but its exact name and type were not captured. The key is metadata only and is not evidence of MFA enforcement. MFA is deferred by owner decision.
 - `/permissions` is treated as a global catalogue, not a source of effective grants.
 - Permission checks fail closed when the server has not yet returned membership-level permission data.
+
+## Payments
+- `GET /payments`: cursor response; filters `direction`, `party_id`, `status`, `from_date`, `to_date`, `per_page`.
+- `GET /payments/{id}`: payment, optional journal and invoice allocations.
+- `POST /payments/receipts`: body `financial_year_id`, `payment_date`, `party_id`, `account_id`, `payment_method`, `reference`, `amount`, optional `allocations[{document_id, amount}]`; header `Idempotency-Key`.
+- `POST /payments/{id}/allocations`: body `financial_year_id`, `allocation_date`, `allocations[{document_id, amount}]`.
+- `GET /payments/outstanding-aging`: cursor response; filters `direction=receivable`, `as_of_date`, `party_id`, `per_page`.
+- `GET /accounts?type=asset&is_active=true&per_page=100`: deposit-account candidates.
+- Money is a decimal string with at most two fractional digits.
+- Confirmed payment method: `bank_transfer`.
+
+## [TBC]
+- Exact payment, journal and allocation field names beyond tolerant normalized fields.
+- Whether receipt creation accepts `notes`.
+- Exact account collection envelope returned by the deployed API.

@@ -248,8 +248,8 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
 - `GET /companies` lists the signed-in user's companies (paginated).
 - `POST /companies` creates an additional company for the signed-in user.
 
-When a user has several companies, provide a company selector. Changing company should update the selected ID and reload all company-scoped data.
-Bearer tokens are scoped to the user's company memberships and permissions at issuance, and server-side role checks still apply on every request. Sign in again after a company membership is added or a role gains permissions to obtain a token with the updated scope. Company removal or permission removal takes effect immediately through the server-side membership and role checks. Use `expires_at` to display the token's absolute expiration; do not infer it from client-side timers.
+After `POST /companies`, call `/auth/me`, confirm the new company is in the refreshed `companies` array, then select it. When a user has several companies, provide a company selector. Changing company should update the selected ID, clear or switch company-scoped caches, and reload company-scoped data.
+Bearer tokens are scoped to the user's company memberships and permissions at issuance, and server-side role checks still apply on every request. The API supports selecting a newly created company after refreshing `/auth/me`; for membership or permission changes made elsewhere, sign in again to obtain an updated scope. Company removal or permission removal takes effect immediately through the server-side membership and role checks. Use `expires_at` to display the token's absolute expiration; do not infer it from client-side timers.
 
 ### Company branding and invoice settings
 
@@ -270,8 +270,8 @@ The seller-settings payload includes:
   "mobile": "9876543210",
   "email": "finance@example.com",
   "website": "https://example.com",
-  "logo_path": "/storage/company/logo.png",
-  "upi_qr_code_path": "/storage/company/upi-qr.png",
+  "logo_data_uri": "data:image/png;base64,<base64-logo-data>",
+  "upi_qr_code_data_uri": "data:image/png;base64,<base64-qr-data>",
   "signature_data_uri": "data:image/png;base64,<base64-signature-data>",
   "upi_id": "business@upi",
   "bank_name": "Example Bank",
@@ -286,7 +286,7 @@ The seller-settings payload includes:
 }
 ```
 
-Paths are paths or URLs understood by the frontend asset host; Laravel does not expose a dedicated seller-logo upload endpoint in this API. Use the existing file/upload process for an authenticated asset system, or configure pre-existing paths.
+Use `logo_data_uri` and `upi_qr_code_data_uri` as the image sources; do not use their legacy `*_path` fields for company logo or QR previews or invoice rendering. The company settings page provides PNG, JPEG, and WebP file pickers (maximum 1 MB per image) and sends each selected image as a base64 data URI through `PATCH /company/seller-settings`. The signature picker uses `signature_data_uri` in the same way. Ensure the API's normal CORS configuration permits the frontend origin and JSON PATCH requests.
 
 The company update payload also accepts `company_code`, `pan`, and `website`. Set `company_code`, for example `1TC`, to produce the GST numbering format `INV-1TC/2026-27/065`. If no company code is configured, the legacy numbered format remains in use.
 
@@ -405,7 +405,7 @@ API responses include `Cache-Control: private, no-store, max-age=0` by default t
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State selector              | `GET /gst/states`                                                                                                                                               |
 | Optional GSTIN format check | `POST /gst/validate-gstin` with `{ "gstin": "27AAPFU0939F1ZV" }`                                                                                                |
-| Company profile             | `GET /company`; `PATCH /company`                                                                                                                                |
+| Company settings (`/admin/company-settings`) | `GET/PATCH /company`; `GET/PATCH /company/seller-settings` for invoice branding, including logo and QR data URIs |
 | Branches                    | `GET/POST /branches`; `GET/PUT/PATCH/DELETE /branches/{branch}`                                                                                                 |
 | Financial years             | `GET/POST /financial-years`; `GET/PUT/PATCH/DELETE /financial-years/{financial_year}`                                                                           |
 | Units, HSN/SAC, tax rates   | `GET/POST /masters/units`, `/masters/hsn-sac-codes`, `/masters/tax-rates`; each resource also supports item `GET`, `PUT/PATCH`, and `DELETE`                    |
@@ -646,11 +646,15 @@ Create an account with:
 
 Account types are `asset`, `liability`, `equity`, `income`, and `expense`. A parent must be an active group of the same type; group accounts cannot receive journal lines. Accounts with children cannot be archived, and an account with posted journal history cannot change its type or parent.
 
+Accounts expose `is_payment_account`; receipts should use `GET /accounts?type=asset&is_active=true&is_payment_account=true&per_page=100` so receivables, tax, and other asset accounts are not offered as deposit accounts. Authorized admins can set the flag with `PATCH /accounts/{account}` and `{"is_payment_account": true}`.
+
 Use `GET /accounts/{account}/ledger?financial_year_id={id}&from_date=2026-04-01&to_date=2026-04-30&per_page=50`. Dates are optional and default to the selected financial year's range. The ledger contains posted entries only and uses cursor pagination. Each row includes debit, credit, document details, `running_balance`, and `balance_side`; send the returned `next_cursor` as `cursor` to load more rows.
 
 ### Draft and posted journals
 
 Routes: `GET/POST /journals`; `GET/PUT/PATCH/DELETE /journals/{journal}`; `POST /journals/{journal}/post`. List filters include `financial_year_id`, `status` (`draft` or `posted`), `from_date`, `to_date`, and `per_page`.
+
+Journal list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
 
 Create a draft:
 
@@ -712,6 +716,8 @@ Supported `document_type` values:
 | `sales_credit_note` |                       |
 
 The standard sales create form offers only `sales_invoice`, `sales_quote`, and `sales_proforma`. Sales orders, delivery challans, returns, and credit notes remain valid API/history types and should be created through the supported conversion flows where applicable; existing records remain readable. Journal vouchers belong to accounting and must not be sent to `/sales/documents`.
+
+Sales and purchase document list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
 
 For `sales_invoice` creation, use the company’s open `financial_year_id` and an active customer `party_id` (`both` parties are also valid). Each line supplies `item_name`, `hsn_sac_code`, `quantity`, and `unit_price`; `description`, `tax_rate_id`, and `tax_inclusive` are optional. Do not send `variant_id`, `copy_type`, or `warehouse_id` for this invoice contract. `copy_label` is the printed copy label (for example, `ORIGINAL FOR RECIPIENT`). Monetary calculations use minor currency units and round at line/tax calculation boundaries; display returned line and document totals as authoritative instead of recomputing them in the browser.
 
@@ -810,10 +816,13 @@ All payment management routes except the Razorpay webhook require authentication
 
 ### Receipts and supplier payments
 
+- `GET /payment-methods?is_active=true&per_page=100` — active payment methods for the selected company. Use each method's returned `value` for the payment record's `payment_method`; do not submit its display label. Each method may include `deposit_account_id` and `deposit_account` (`id`, `code`, `name`) as its suggested account. Configure the suggestion with `PATCH /payment-methods/{id}` and `{"deposit_account_id": 51}`. Defaults include `upi`, `bank_transfer`, `credit_card`, `cheque`, `cash`, and `other`; custom methods use the generated `value` returned by the API.
 - `GET /payments` — cursor-paginated payments; optional `direction` (`receipt` or `payment`), `party_id`, `status=posted`, `from_date`, `to_date`, and `per_page` (1–100).
 - `GET /payments/{id}` — payment, journal, and invoice allocation details.
 - `POST /payments/receipts` — record money received from a customer.
 - `POST /payments/payments` — record money paid to a vendor.
+
+Payment list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
 
 Both write endpoints require an `Idempotency-Key` header (8–100 characters, letters/numbers/`.`/`_`/`:`/`-`). A retry with the same key and payload returns the original payment; reuse with a changed payload returns `409`.
 
@@ -832,7 +841,7 @@ Receipt example:
 }
 ```
 
-`account_id` must be an active, non-group asset account (cash/bank) in the selected company. Receipts require an active customer; payments require an active vendor; a `both` party is valid for either direction. The selected financial year must be open, the payment date must fall within it, and that date must not be period-locked.
+`account_id` must be the numeric ID of an active, non-group asset account (cash/bank) in the selected company. Receipts require an active customer; payments require an active vendor; a `both` party is valid for either direction. The selected financial year must be open, the payment date must fall within it, and that date must not be period-locked.
 
 `allocations` is optional and accepts up to 100 issued invoices for that same party: sales invoices for receipts, purchase invoices for payments. Amounts must be positive, cannot exceed an invoice's outstanding balance, and cannot be allocated before the invoice date. Any amount not allocated immediately remains an advance (`unallocated_amount`). The API returns the payment number, posted journal, allocations, allocated/unallocated totals, and payment status. Document `paid_amount`, `balance`, `payment_mode`, and `paid_on` update in the same transaction as the journal and allocation. Derive the UI payment badge as Paid when balance is zero, Partially Paid when both paid amount and balance are positive, and Unpaid when paid amount is zero.
 

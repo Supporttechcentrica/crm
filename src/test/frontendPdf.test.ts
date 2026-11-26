@@ -112,7 +112,7 @@ describe("frontend GST document PDFs", () => {
             trade_name: "Techcentrica Retail",
             website: "www.example.com",
             default_terms: "Full terms from seller settings.",
-            logo_path: "logos/company.webp",
+            logo_data_uri: "data:image/webp;base64,bG9nbw==",
             signature_data_uri: "data:image/png;base64,c2lnbmF0dXJl",
           },
         },
@@ -164,7 +164,7 @@ describe("frontend GST document PDFs", () => {
     expect(html).not.toContain("GSTIN: ");
   });
 
-  it("uses the configured UPI QR image path when available", async () => {
+  it("uses the configured UPI QR data URI when available", async () => {
     const qrToString = vi.spyOn(QRCode, "toString");
     vi.stubGlobal(
       "fetch",
@@ -178,7 +178,7 @@ describe("frontend GST document PDFs", () => {
       {
         data: {
           seller_settings: {
-            upi_qr_code_path: "/storage/company/upi-qr.png",
+            upi_qr_code_data_uri: "data:image/png;base64,cXI=",
           },
         },
       },
@@ -191,40 +191,30 @@ describe("frontend GST document PDFs", () => {
     expect(qrToString).not.toHaveBeenCalled();
   });
 
-  it("tries same-origin storage proxy before backend storage URLs", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        blob: async () => new Blob(["logo"], { type: "image/webp" }),
-      }),
-    );
+  it("uses company image data URIs instead of legacy storage paths", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const logo = "data:image/webp;base64,bG9nbw==";
+    const qr = "data:image/jpeg;base64,cXI=";
     const html = await buildFrontendDocumentPdfHtml(
       invoice,
       {
         data: {
           seller_settings: {
-            logo_path:
-              "https://recreate-veal-bullish.ngrok-free.dev/storage/logo.webp",
-            upi_qr_code_path:
-              "https://recreate-veal-bullish.ngrok-free.dev/storage/upi-scanner.jpg",
+            logo_data_uri: logo,
+            logo_path: "/storage/legacy-logo.webp",
+            upi_qr_code_data_uri: qr,
+            upi_qr_code_path: "/storage/legacy-qr.png",
           },
         },
       },
       "C-1",
     );
 
-    expect(fetch).toHaveBeenCalledWith(
-      "/storage/logo.webp",
-      expect.objectContaining({ credentials: "omit" }),
-    );
-    expect(fetch).toHaveBeenCalledWith(
-      "/storage/upi-scanner.jpg",
-      expect.objectContaining({ credentials: "omit" }),
-    );
-    expect(html.match(/src="data:image\/webp;base64,bG9nbw=="/g)).toHaveLength(
-      2,
-    );
+    expect(html).toContain(`src="${logo}"`);
+    expect(html).toContain(`src="${qr}"`);
+    expect(html).not.toContain("legacy-logo.webp");
+    expect(html).not.toContain("legacy-qr.png");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("preserves logo and QR data URI values", async () => {
@@ -236,8 +226,8 @@ describe("frontend GST document PDFs", () => {
       {
         data: {
           seller_settings: {
-            logo_path: logo,
-            upi_qr_code_path: qr,
+            logo_data_uri: logo,
+            upi_qr_code_data_uri: qr,
           },
         },
       },
@@ -249,8 +239,8 @@ describe("frontend GST document PDFs", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("falls back to the configured storage URL when authenticated image fetching fails", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("CORS")));
+  it("does not use legacy logo or QR paths without data URI values", async () => {
+    vi.stubGlobal("fetch", vi.fn());
     const html = await buildFrontendDocumentPdfHtml(
       invoice,
       {
@@ -264,8 +254,9 @@ describe("frontend GST document PDFs", () => {
       "C-1",
     );
 
-    expect(html).toContain("/storage/company/logo.png");
-    expect(html).toContain("/storage/company/upi-qr.png");
+    expect(html).not.toContain("/storage/company/logo.png");
+    expect(html).not.toContain("/storage/company/upi-qr.png");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("hides payment data for quotations and marks proformas as non-tax invoices", async () => {
