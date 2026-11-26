@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/storage/:path*",
-      "destination": "https://recreate-veal-bullish.ngrok-free.dev/storage/:path*"
+      "destination": "/api/storage/:path*"
     },
     {
       "source": "/(.*)",
