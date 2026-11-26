@@ -201,6 +201,7 @@ function stateText(code: unknown, name?: unknown): string {
 function assetUrl(value: unknown): string | undefined {
   const path = text(value)?.replaceAll("\\", "/");
   if (!path) return undefined;
+  if (/^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(path)) return path;
 
   try {
     const url = new URL(path);
@@ -224,6 +225,53 @@ function assetUrl(value: unknown): string | undefined {
   } catch {
     return storagePath;
   }
+}
+
+async function embeddedAssetUrl(
+  value: unknown,
+  _companyId: string,
+): Promise<string | undefined> {
+  const url = assetUrl(value);
+  if (!url) return undefined;
+  if (/^data:/i.test(url)) return url;
+
+  const candidates = [url];
+  try {
+    const parsed = new URL(url);
+    if (parsed.pathname.startsWith("/storage/")) {
+      candidates.unshift(`${parsed.pathname}${parsed.search}`);
+    }
+  } catch {
+    // The URL is already relative or cannot be parsed.
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const response = await fetch(candidate, {
+        method: "GET",
+        credentials: "omit",
+      });
+      if (!response.ok) continue;
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/")) continue;
+
+      if (typeof FileReader !== "undefined") {
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+      }
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return `data:${blob.type};base64,${btoa(binary)}`;
+    } catch {
+      // Try the next candidate and then retain the original URL.
+    }
+  }
+  return url;
 }
 
 function invoiceType(value: unknown): "tax_invoice" | "quote" | "proforma" {
@@ -644,7 +692,7 @@ const INVOICE_CSS = `
       .inv-sign .for { color: var(--muted); font-size: 12px; line-height: 16px; }
       .inv-sign-img { display: flex; justify-content: flex-end; height: 70px; margin-top: 6px; position: relative; }
       .inv-sign-img img { height: 70px; width: 70px; object-fit: contain; }
-      .inv-sign-img img.sig { position: absolute; right: 10px; top: 10px; height: 50px; width: auto; }
+      .inv-sign-img img.sig { position: absolute; right: 10px; top: 6px; height: 58px; width: auto; }
       .inv-sign .cap { color: var(--muted); font-size: 12px; margin-top: 13.8px; }
       .inv-notes { margin-top: 14.1px; }
       .inv-notes .t { font-weight: 700; font-size: 12px; line-height: 16px; }
@@ -790,8 +838,22 @@ export async function buildFrontendDocumentPdfHtml(
       : String(reportedBalance);
   const showPayment = type === "tax_invoice";
   const upiId = text(paymentDetails.upi_id, seller.upi_id);
-  const upiQrCodePath = assetUrl(
-    text(paymentDetails.upi_qr_code_path, seller.upi_qr_code_path),
+  const upiQrCodePath = await embeddedAssetUrl(
+    text(
+      paymentDetails.upi_qr_code_path,
+      paymentDetails.upi_qr_path,
+      paymentDetails.qr_code_path,
+      paymentDetails.upi_qr_code_url,
+      paymentDetails.upi_qr_image_path,
+      paymentDetails.qr_code_url,
+      seller.upi_qr_code_path,
+      seller.upi_qr_path,
+      seller.qr_code_path,
+      seller.upi_qr_code_url,
+      seller.upi_qr_image_path,
+      seller.qr_code_url,
+    ),
+    companyId,
   );
   const qrAmount = String(paymentDetails.upi_qr_amount ?? grandTotal);
   const qrInvoiceNumber =
@@ -949,13 +1011,10 @@ export async function buildFrontendDocumentPdfHtml(
     .map(([label, value]) => `<dt>${label}</dt><dd>${escapeHtml(value)}</dd>`)
     .join("");
 
-  const combinedSignatureStamp = assetUrl(
-    text(signature.signature_stamp_path, seller.signature_stamp_path),
+  const signatureDataUri = text(
+    signature.signature_data_uri,
+    seller.signature_data_uri,
   );
-  const signaturePath = assetUrl(
-    text(signature.signature_path, seller.signature_path),
-  );
-  const stampPath = assetUrl(text(signature.stamp_path, seller.stamp_path));
   const authorizedSignatory = "Authorized Signatory";
 
   /* ---------- notes / terms ---------- */
@@ -1004,7 +1063,16 @@ export async function buildFrontendDocumentPdfHtml(
   const mobile = text(seller.mobile);
   const email = text(seller.email);
   const website = text(seller.website);
-  const logo = assetUrl(seller.logo_path);
+  const logo = await embeddedAssetUrl(
+    text(
+      seller.logo_path,
+      seller.logo_url,
+      seller.logo,
+      seller.company_logo_path,
+      seller.company_logo_url,
+    ),
+    companyId,
+  );
 
   /* ---------- footer / watermark ---------- */
   const watermark = text(seller.trade_name);
@@ -1127,7 +1195,7 @@ export async function buildFrontendDocumentPdfHtml(
           <div class="inv-sign">
             <div class="for">For ${escapeHtml(sellerName)}</div>
             <div class="inv-sign-img">
-              ${combinedSignatureStamp ? `<img src="${escapeHtml(combinedSignatureStamp)}" alt="">` : `${stampPath ? `<img src="${escapeHtml(stampPath)}" alt="">` : ""}${signaturePath ? `<img class="sig" src="${escapeHtml(signaturePath)}" alt="Signature">` : ""}`}
+              ${signatureDataUri ? `<img class="sig" src="${escapeHtml(signatureDataUri)}" alt="Authorized Signatory">` : ""}
             </div>
             <div class="cap">${escapeHtml(authorizedSignatory)}</div>
           </div>
@@ -1218,10 +1286,7 @@ export function buildJournalVoucherPdfHtml(
 
 async function waitForImage(image: HTMLImageElement): Promise<void> {
   const loaded = () => {
-    if (image.naturalWidth > 0) return;
-    throw new Error(
-      `Could not load PDF image: ${image.currentSrc || image.src}`,
-    );
+    if (image.naturalWidth <= 0 && image.style) image.style.display = "none";
   };
   if (image.complete) {
     loaded();
@@ -1242,7 +1307,10 @@ async function waitForImage(image: HTMLImageElement): Promise<void> {
     );
     image.addEventListener(
       "error",
-      () => reject(new Error(`Could not load PDF image: ${image.src}`)),
+      () => {
+        if (image.style) image.style.display = "none";
+        resolve();
+      },
       { once: true },
     );
     if (image.complete) {
@@ -1271,39 +1339,30 @@ export async function printFrontendDocument(
   const html = isJournal(record(input) ?? {})
     ? buildJournalVoucherPdfHtml(input, sellerResponse, companyId)
     : await buildFrontendDocumentPdfHtml(input, sellerResponse, companyId);
-  const preview = window.open("", "_blank");
-  if (preview) {
-    preview.document.open();
-    preview.document.write(html);
-    preview.document.close();
-    preview.focus();
-    await printWhenReady(preview);
-  } else {
-    const frame = window.document.createElement("iframe");
-    frame.style.position = "fixed";
-    frame.style.width = "1px";
-    frame.style.height = "1px";
-    frame.style.opacity = "0";
-    const loaded = new Promise<void>((resolve, reject) => {
-      frame.addEventListener("load", () => resolve(), { once: true });
-      frame.addEventListener(
-        "error",
-        () => reject(new Error("The PDF print frame failed to load.")),
-        { once: true },
-      );
-    });
-    frame.srcdoc = html;
-    window.document.body.appendChild(frame);
-    const printWindow = frame.contentWindow;
-    printWindow?.addEventListener("afterprint", () => frame.remove(), {
-      once: true,
-    });
-    try {
-      await loaded;
-      await printWhenReady(printWindow);
-    } catch (error) {
-      frame.remove();
-      throw error;
-    }
+  const frame = window.document.createElement("iframe");
+  frame.style.position = "fixed";
+  frame.style.width = "1px";
+  frame.style.height = "1px";
+  frame.style.opacity = "0";
+  const loaded = new Promise<void>((resolve, reject) => {
+    frame.addEventListener("load", () => resolve(), { once: true });
+    frame.addEventListener(
+      "error",
+      () => reject(new Error("The PDF print frame failed to load.")),
+      { once: true },
+    );
+  });
+  frame.srcdoc = html;
+  window.document.body.appendChild(frame);
+  const printWindow = frame.contentWindow;
+  printWindow?.addEventListener("afterprint", () => frame.remove(), {
+    once: true,
+  });
+  try {
+    await loaded;
+    await printWhenReady(printWindow);
+  } catch (error) {
+    frame.remove();
+    throw error;
   }
 }

@@ -63,15 +63,16 @@ const kpiData: Kpi[] = [
     to: "/invoices",
     points: "1,16 11,12 21,14 31,8 41,11 51,3",
   },
-  {
-    label: "Payables",
-    value: "982340.00",
-    currency: true,
-    delta: "down 2.1% vs last month",
-    direction: "down",
-    to: "/prototypes/receipts",
-    points: "1,4 11,9 21,6 31,12 41,10 51,16",
-  },
+  // Payables is hidden temporarily.
+  // {
+  //   label: "Payables",
+  //   value: "982340.00",
+  //   currency: true,
+  //   delta: "down 2.1% vs last month",
+  //   direction: "down",
+  //   to: "/prototypes/receipts",
+  //   points: "1,4 11,9 21,6 31,12 41,10 51,16",
+  // },
   {
     label: "Cash position",
     value: "1245320.45",
@@ -116,14 +117,15 @@ const kpiData: Kpi[] = [
     to: "/invoices",
     points: "1,8 11,8 21,11 31,8 41,8 51,5",
   },
-  {
-    label: "Reconciliation exceptions",
-    value: "3",
-    delta: "1 fewer than last month",
-    direction: "down",
-    to: "/prototypes/executive",
-    points: "1,4 11,7 21,7 31,10 41,13 51,16",
-  },
+  // Reconciliation exceptions is hidden temporarily.
+  // {
+  //   label: "Reconciliation exceptions",
+  //   value: "3",
+  //   delta: "1 fewer than last month",
+  //   direction: "down",
+  //   to: "/prototypes/executive",
+  //   points: "1,4 11,7 21,7 31,10 41,13 51,16",
+  // },
 ];
 
 const ageingRows = [
@@ -214,11 +216,12 @@ const attentionItems = [
     label: "Vendor GSTIN checks need review",
     to: "/prototypes/executive",
   },
-  {
-    count: "3",
-    label: "Reconciliation exceptions to review",
-    to: "/prototypes/executive",
-  },
+  // Reconciliation exceptions is hidden temporarily.
+  // {
+  //   count: "3",
+  //   label: "Reconciliation exceptions to review",
+  //   to: "/prototypes/executive",
+  // },
 ];
 
 const activityRows = [
@@ -359,7 +362,7 @@ function DashboardUnavailableCards({
   onRetry: () => void;
 }) {
   if (state === "loading") {
-    return Array.from({ length: 8 }, (_, index) => (
+    return Array.from({ length: 6 }, (_, index) => (
       <article className="stat-card skeleton-card" key={index} aria-busy="true">
         <span className="loading-skeleton skeleton-label" />
         <span className="loading-skeleton skeleton-value" />

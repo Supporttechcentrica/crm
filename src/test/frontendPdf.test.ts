@@ -91,10 +91,21 @@ const invoice = {
 describe("frontend GST document PDFs", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("renders GST invoice data and a local payment QR without excluded line fields", async () => {
     const qrToString = vi.spyOn(QRCode, "toString");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        {
+          ok: true,
+          blob: async () =>
+            new Blob(["logo"], { type: "image/webp" }),
+        },
+      ),
+    );
     const html = await buildFrontendDocumentPdfHtml(
       invoice,
       {
@@ -105,7 +116,7 @@ describe("frontend GST document PDFs", () => {
             website: "www.example.com",
             default_terms: "Full terms from seller settings.",
             logo_path: "logos/company.webp",
-            signature_stamp_path: "signatures/stamp.webp",
+            signature_data_uri: "data:image/png;base64,c2lnbmF0dXJl",
           },
         },
       },
@@ -129,8 +140,11 @@ describe("frontend GST document PDFs", () => {
     expect(qrToString.mock.calls[0]?.[0]).toContain(
       "pn=TECHCENTRICA%20INDIA%20PRIVATE%20LIMITED",
     );
-    expect(html).toContain('src="/storage/logos/company.webp"');
-    expect(html).toContain('src="/storage/signatures/stamp.webp"');
+    expect(html).toContain('src="data:image/webp;base64,bG9nbw=="');
+    expect(html).toContain(
+      '<img class="sig" src="data:image/png;base64,c2lnbmF0dXJl" alt="Authorized Signatory">',
+    );
+    expect(html).not.toContain("/storage/signatures/");
     expect(html).toContain("Full terms from seller settings.");
     expect(html).toContain('class="inv-watermark"');
     expect(html).toMatch(
@@ -155,6 +169,15 @@ describe("frontend GST document PDFs", () => {
 
   it("uses the configured UPI QR image path when available", async () => {
     const qrToString = vi.spyOn(QRCode, "toString");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        {
+          ok: true,
+          blob: async () => new Blob(["qr"], { type: "image/png" }),
+        },
+      ),
+    );
     const html = await buildFrontendDocumentPdfHtml(
       invoice,
       {
@@ -168,9 +191,83 @@ describe("frontend GST document PDFs", () => {
     );
 
     expect(html).toContain(
-      '<img src="/storage/company/upi-qr.png" alt="UPI payment QR code">',
+      '<img src="data:image/png;base64,cXI=" alt="UPI payment QR code">',
     );
     expect(qrToString).not.toHaveBeenCalled();
+  });
+
+  it("tries same-origin storage proxy before backend storage URLs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        blob: async () => new Blob(["logo"], { type: "image/webp" }),
+      }),
+    );
+    await buildFrontendDocumentPdfHtml(
+      invoice,
+      {
+        data: {
+          seller_settings: {
+            logo_path:
+              "https://recreate-veal-bullish.ngrok-free.dev/storage/logo.webp",
+            upi_qr_code_path:
+              "https://recreate-veal-bullish.ngrok-free.dev/storage/upi-scanner.jpg",
+          },
+        },
+      },
+      "C-1",
+    );
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/storage/logo.webp",
+      expect.objectContaining({ credentials: "omit" }),
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/storage/upi-scanner.jpg",
+      expect.objectContaining({ credentials: "omit" }),
+    );
+  });
+
+  it("preserves logo and QR data URI values", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const logo = "data:image/png;base64,bG9nbw==";
+    const qr = "data:image/jpeg;base64,L3FUcg==";
+    const html = await buildFrontendDocumentPdfHtml(
+      invoice,
+      {
+        data: {
+          seller_settings: {
+            logo_path: logo,
+            upi_qr_code_path: qr,
+          },
+        },
+      },
+      "C-1",
+    );
+
+    expect(html).toContain(`src="${logo}"`);
+    expect(html).toContain(`src="${qr}"`);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the configured storage URL when authenticated image fetching fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("CORS")));
+    const html = await buildFrontendDocumentPdfHtml(
+      invoice,
+      {
+        data: {
+          seller_settings: {
+            logo_path: "/storage/company/logo.png",
+            upi_qr_code_path: "/storage/company/upi-qr.png",
+          },
+        },
+      },
+      "C-1",
+    );
+
+    expect(html).toContain("/storage/company/logo.png");
+    expect(html).toContain("/storage/company/upi-qr.png");
   });
 
   it("hides payment data for quotations and marks proformas as non-tax invoices", async () => {
@@ -397,9 +494,9 @@ describe("frontend GST document PDFs", () => {
     expect(html).not.toContain("Seller address not provided");
   });
 
-  it("waits for print images and surfaces image load failures", async () => {
+  it("waits for print images and hides unavailable images", async () => {
     let naturalWidth = 0;
-    const handlers: Partial<Record<"load" | "error", EventListener>> = {};
+    const imageHandlers: Partial<Record<"load" | "error", EventListener>> = {};
     const image = {
       complete: false,
       get naturalWidth() {
@@ -409,25 +506,47 @@ describe("frontend GST document PDFs", () => {
       src: "/storage/company.webp",
       addEventListener: vi.fn(
         (type: "load" | "error", handler: EventListener) => {
-          handlers[type] = handler;
+          imageHandlers[type] = handler;
         },
       ),
     } as unknown as HTMLImageElement;
     const print = vi.fn();
-    const preview = {
+    const afterPrintHandlers: EventListener[] = [];
+    const frameHandlers: Partial<Record<"load" | "error", EventListener>> = {};
+    const printWindow = {
       document: {
-        open: vi.fn(),
-        write: vi.fn(),
-        close: vi.fn(),
         fonts: { ready: Promise.resolve() },
         images: [image],
       },
-      focus: vi.fn(),
+      addEventListener: vi.fn(
+        (_type: string, handler: EventListener) =>
+          afterPrintHandlers.push(handler),
+      ),
       print,
     } as unknown as Window;
-    vi.spyOn(window, "open").mockReturnValue(preview);
+    const removeFrame = vi.fn();
+    const frame = {
+      style: {},
+      srcdoc: "",
+      contentWindow: printWindow,
+      addEventListener: vi.fn(
+        (type: "load" | "error", handler: EventListener) => {
+          frameHandlers[type] = handler;
+        },
+      ),
+      remove: removeFrame,
+    } as unknown as HTMLIFrameElement;
+    vi.spyOn(window.document, "createElement").mockReturnValue(frame);
+    vi.spyOn(window.document.body, "appendChild").mockImplementation(
+      (child) => {
+        frameHandlers.load?.(new Event("load"));
+        return child;
+      },
+    );
+    const open = vi.spyOn(window, "open");
 
     const pendingPrint = printFrontendDocument(invoice, {}, "C-1");
+    frameHandlers.load?.(new Event("load"));
     await vi.waitFor(() => {
       expect(image.addEventListener).toHaveBeenCalledWith(
         "load",
@@ -435,11 +554,14 @@ describe("frontend GST document PDFs", () => {
         { once: true },
       );
     });
+    expect(open).not.toHaveBeenCalled();
     expect(print).not.toHaveBeenCalled();
     naturalWidth = 100;
-    handlers.load?.(new Event("load"));
+    imageHandlers.load?.(new Event("load"));
     await pendingPrint;
     expect(print).toHaveBeenCalledOnce();
+    afterPrintHandlers[0]?.(new Event("afterprint"));
+    expect(removeFrame).toHaveBeenCalledOnce();
 
     const brokenImage = {
       complete: true,
@@ -447,22 +569,27 @@ describe("frontend GST document PDFs", () => {
       currentSrc: "/storage/missing.webp",
       src: "/storage/missing.webp",
     } as HTMLImageElement;
-    const brokenPreview = {
+    const brokenPrint = vi.fn();
+    const brokenPrintWindow = {
       document: {
-        open: vi.fn(),
-        write: vi.fn(),
-        close: vi.fn(),
         fonts: { ready: Promise.resolve() },
         images: [brokenImage],
       },
-      focus: vi.fn(),
-      print: vi.fn(),
+      addEventListener: vi.fn(),
+      print: brokenPrint,
     } as unknown as Window;
-    vi.spyOn(window, "open").mockReturnValue(brokenPreview);
-    await expect(printFrontendDocument(invoice, {}, "C-1")).rejects.toThrow(
-      "Could not load PDF image: /storage/missing.webp",
-    );
-    expect(brokenPreview.print).not.toHaveBeenCalled();
+    const brokenFrame = {
+      style: {},
+      srcdoc: "",
+      contentWindow: brokenPrintWindow,
+      addEventListener: vi.fn((type: "load" | "error", handler: EventListener) => {
+        if (type === "load") handler(new Event("load"));
+      }),
+      remove: vi.fn(),
+    } as unknown as HTMLIFrameElement;
+    vi.mocked(window.document.createElement).mockReturnValue(brokenFrame);
+    await printFrontendDocument(invoice, {}, "C-1");
+    expect(brokenPrint).toHaveBeenCalledOnce();
   });
 
   it("renders balanced journal voucher columns and rejects unbalanced entries", () => {
