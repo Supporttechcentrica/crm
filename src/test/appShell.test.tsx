@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { DesignPage } from "../features/design/DesignPage";
 import { PermissionGate } from "../features/permissions/PermissionGate";
-import { AppShell, DashboardPage } from "../features/shell/AppShell";
+import { AppShell } from "../features/shell/AppShell";
 import { MockPermissionSource } from "../shared/permissions";
 
 describe("ui foundations", () => {
@@ -169,62 +169,46 @@ describe("ui foundations", () => {
     expect(screen.queryByText(/Session expires in about/)).toBeNull();
   });
 
-  it("drives dashboard preview states and shell navigation controls", () => {
+  it("keeps live dashboard routes free of prototype controls", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
         <AppShell
           userName="Finance Admin"
           onLogout={vi.fn()}
-          permissions={["sales.view"]}
+          permissions={[
+            "sales.view",
+            "payment.view",
+            "purchase.view",
+            "accounting.report.view",
+            "approval.view",
+            "compliance.view",
+            "party.view",
+          ]}
         >
-          <DashboardPage />
+          <div>Dashboard route content</div>
         </AppShell>
       </MemoryRouter>,
     );
 
-    const stateControl = screen.getByRole("group", {
-      name: "Preview dashboard state",
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Loading" }));
-    expect(screen.getByText("Loading dashboard sample data.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Empty" }));
+    expect(screen.getByText("Dashboard route content")).toBeVisible();
     expect(
-      screen.getByText("No finance activity is available for this period."),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Error" }));
-    expect(
-      screen.getByText("Dashboard sample data could not be loaded."),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Normal" }));
-    expect(
-      screen.getByRole("heading", { name: "Receivables ageing" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("region", { name: "Recent activity table" }),
-    ).toHaveAttribute("tabindex", "0");
+      screen.queryByRole("group", { name: "Preview dashboard state" }),
+    ).toBeNull();
+    expect(screen.queryByText(/Prototype: sample data only/)).toBeNull();
 
     const dashboardLink = screen.getByRole("link", { name: /^Dashboard$/ });
     expect(dashboardLink).not.toHaveAttribute("aria-label");
-    const executiveLink = screen.getByRole("link", {
-      name: /^Executive view$/,
-    });
-    const systemStatesLink = screen.getByRole("link", {
-      name: /^System states$/,
-    });
     const invoiceLink = screen.getByRole("link", { name: /^Invoices$/ });
     const receiptsLink = screen.getByRole("link", { name: /^Receipts$/ });
+    const partiesLink = screen.getByRole("link", {
+      name: /^Customers and vendors$/,
+    });
     fireEvent.keyDown(dashboardLink, { key: "ArrowRight" });
     expect(invoiceLink).toHaveFocus();
     fireEvent.keyDown(invoiceLink, { key: "ArrowDown" });
     expect(receiptsLink).toHaveFocus();
     fireEvent.keyDown(dashboardLink, { key: "ArrowLeft" });
-    expect(systemStatesLink).toHaveFocus();
-    fireEvent.keyDown(dashboardLink, { key: "End" });
-    expect(systemStatesLink).toHaveFocus();
-    fireEvent.keyDown(systemStatesLink, { key: "Home" });
-    expect(dashboardLink).toHaveFocus();
-    fireEvent.keyDown(executiveLink, { key: "ArrowRight" });
-    expect(systemStatesLink).toHaveFocus();
+    expect(partiesLink).toHaveFocus();
     dashboardLink.focus();
     fireEvent.keyDown(dashboardLink, { key: "Tab" });
     expect(dashboardLink).toHaveFocus();
@@ -244,49 +228,6 @@ describe("ui foundations", () => {
     expect(document.querySelector(".app-shell")).not.toHaveClass(
       "is-collapsed",
     );
-    expect(stateControl).toBeVisible();
-  });
-
-  it("renders dashboard loading, empty and error states", () => {
-    const { rerender } = render(<DashboardPage state="loading" />);
-    expect(screen.getByText("Loading dashboard sample data.")).toBeVisible();
-    expect(screen.getByLabelText("Dashboard content")).toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
-
-    rerender(<DashboardPage state="empty" />);
-    expect(
-      screen.getByText("No finance activity is available for this period."),
-    ).toBeVisible();
-
-    rerender(<DashboardPage state="error" />);
-    expect(
-      screen.getByText("Dashboard sample data could not be loaded."),
-    ).toBeVisible();
-  });
-
-  it("renders sample dashboard KPIs, exact amount labels and widget alternatives", () => {
-    const { container } = render(
-      <MemoryRouter>
-        <DashboardPage />
-      </MemoryRouter>,
-    );
-    expect(container.querySelectorAll(".stat-card")).toHaveLength(8);
-    expect(
-      screen.getByRole("link", {
-        name: /Receivables.*₹ 18\.20L.*Exact amount: ₹ 18,20,450\.75/,
-      }),
-    ).toBeVisible();
-    expect(screen.getByText("₹ 18.20L")).toHaveAttribute(
-      "title",
-      "Exact amount: ₹ 18,20,450.75",
-    );
-    expect(
-      screen.getByRole("heading", { name: "Receivables ageing" }),
-    ).toBeVisible();
-    expect(screen.getByText("View cash flow as table")).toBeVisible();
-    expect(screen.getAllByText("Demo Finance User")).toHaveLength(2);
   });
 
   it("renders the design system sample page", () => {

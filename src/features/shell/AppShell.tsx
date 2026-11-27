@@ -161,7 +161,7 @@ const pageDetails: Record<
   "/dashboard": {
     title: "Dashboard",
     description:
-      "A sample overview of finance activity and items needing attention.",
+      "Finance activity, receivables, cash position, and items needing attention.",
     group: "Overview",
   },
   "/invoices": {
@@ -240,7 +240,7 @@ const pageDetails: Record<
   "/prototypes/executive": {
     title: "Executive view",
     description:
-      "A sample company-level view of sales, collections, and compliance.",
+      "Company-level sales, collections, balances, and compliance status.",
     group: "Reports",
   },
   "/prototypes/system-states": {
@@ -345,13 +345,12 @@ export function AppShell({
                 "We could not find this page in the finance workspace.",
               group: "Workspace",
             });
-  const prototypePage =
+  const liveSummaryPage =
     location.pathname === "/dashboard" ||
-    location.pathname.startsWith("/prototypes/");
+    location.pathname === "/prototypes/executive";
+  const prototypePage = location.pathname === "/prototypes/system-states";
   const invoiceListPage = location.pathname === "/invoices";
-  const statePreviewPage =
-    location.pathname === "/prototypes/executive" ||
-    location.pathname === "/prototypes/system-states";
+  const statePreviewPage = location.pathname === "/prototypes/system-states";
 
   useEffect(() => {
     document.title = `${page.title} | Finance CRM`;
@@ -548,26 +547,26 @@ export function AppShell({
                 sent.
               </span>
             </div>
-            {location.pathname === "/dashboard"
+            {statePreviewPage
               ? (prototypeStateControl ?? (
                   <DashboardStateControl
                     state={dashboardState}
                     onChange={setDashboardState}
+                    label="Preview system-state screen"
                   />
                 ))
-              : statePreviewPage
-                ? (prototypeStateControl ?? (
-                    <DashboardStateControl
-                      state={dashboardState}
-                      onChange={setDashboardState}
-                      label={
-                        location.pathname === "/prototypes/executive"
-                          ? "Preview executive state"
-                          : "Preview system-state screen"
-                      }
-                    />
-                  ))
-                : null}
+              : null}
+          </div>
+        ) : null}
+        {liveSummaryPage ? (
+          <div className="prototype-banner" role="status">
+            <div className="prototype-banner-copy">
+              <span aria-hidden="true">ⓘ</span>
+              <span>
+                Live company data. Unsupported feeds are identified in the
+                widgets.
+              </span>
+            </div>
           </div>
         ) : null}
 

@@ -950,7 +950,17 @@ function AppContent() {
           }
         >
           <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<DashboardPage />} />
+          <Route
+            path="dashboard"
+            element={
+              <DashboardPage
+                key={companyId}
+                companyId={companyId}
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+              />
+            }
+          />
           <Route
             path="invoices"
             element={
@@ -1093,7 +1103,12 @@ function AppContent() {
             path="prototypes/executive"
             element={
               <Suspense fallback={<RouteLoading />}>
-                <ExecutiveDashboardPage />
+                <ExecutiveDashboardPage
+                  key={companyId}
+                  companyId={companyId}
+                  permissions={effectivePermissions}
+                  permissionsAvailable={permissionState === "ready"}
+                />
               </Suspense>
             }
           />

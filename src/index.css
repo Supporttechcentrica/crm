@@ -1049,6 +1049,29 @@ button:disabled {
   margin: 0;
 }
 
+.dashboard-state-banner h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.dashboard-summary-note,
+.dashboard-metric-note {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.dashboard-summary-note {
+  margin: 10px 0 0;
+}
+
+.dashboard-metric-note {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .dashboard-kpi-empty {
   grid-column: 1 / -1;
 }

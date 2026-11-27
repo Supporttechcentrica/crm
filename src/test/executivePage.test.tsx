@@ -1,97 +1,147 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
-import { DashboardStateControl } from "../features/shell/DashboardPage";
-import { DashboardPreviewContext } from "../features/shell/DashboardPreviewContext";
-import type { DashboardState } from "../features/shell/DashboardPreviewContext";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutiveDashboardPage } from "../features/prototypes/ExecutivePage";
-import { getExecutivePeriodData } from "../features/prototypes/executiveModel";
-import { formatIndianRupees } from "../shared/lib/money";
+import { dashboardSummaryFixture } from "./fixtures/dashboardSummary";
 
-function ExecutiveHarness() {
-  const [state, setState] = useState<DashboardState>("ready");
-  return (
-    <MemoryRouter>
-      <DashboardPreviewContext.Provider value={{ state, setState }}>
-        <DashboardStateControl state={state} onChange={setState} />
-        <ExecutiveDashboardPage />
-      </DashboardPreviewContext.Provider>
-    </MemoryRouter>
-  );
-}
+const permissions = [
+  "accounting.report.view",
+  "sales.view",
+  "payment.view",
+  "purchase.view",
+  "compliance.view",
+  "party.view",
+  "approval.view",
+] as const;
 
 describe("executive dashboard", () => {
-  it("updates KPI totals when the reporting period changes", () => {
-    render(<ExecutiveHarness />);
-    const billedSales = () =>
-      screen.getByRole("link", { name: /^Billed sales / });
-    const monthValue = billedSales().getAttribute("aria-label");
+  beforeEach(() => {
+    sessionStorage.setItem("finance-crm:token", "test-bearer");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const companyId =
+          new Headers(init?.headers).get("X-Company-ID") ?? "company-1";
+        return new Response(
+          JSON.stringify(dashboardSummaryFixture(companyId)),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        );
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  function renderExecutive(
+    overrides: Partial<{
+      companyId: string;
+      pagePermissions: (typeof permissions)[number][];
+      permissionsAvailable: boolean;
+    }> = {},
+  ) {
+    return render(
+      <MemoryRouter>
+        <ExecutiveDashboardPage
+          companyId={overrides.companyId ?? "company-1"}
+          permissions={overrides.pagePermissions ?? [...permissions]}
+          permissionsAvailable={overrides.permissionsAvailable ?? true}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it("restores the executive layout while rendering live API values", async () => {
+    const { container } = renderExecutive();
+
+    expect(await screen.findByText("Acme Retail")).toBeVisible();
+    expect(container.querySelector(".executive-kpi-grid")).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "Executive reporting period" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Revenue vs collections" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Top customers by outstanding" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Compliance overview" }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("From")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Billed sales/ })).toBeVisible();
+
+    fireEvent.click(screen.getByText("View exact values"));
+    expect(screen.getByText("₹ 400.00")).toBeVisible();
+    expect(screen.getByText("₹ 200.00")).toBeVisible();
+    expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
+  });
+
+  it("maps executive period selections to supported date filters", async () => {
+    renderExecutive();
+    await screen.findByText("Acme Retail");
 
     fireEvent.click(screen.getByRole("button", { name: "This quarter" }));
-    expect(billedSales().getAttribute("aria-label")).not.toBe(monthValue);
-    fireEvent.click(screen.getByRole("button", { name: "FY 2026-27" }));
-    expect(billedSales().getAttribute("aria-label")).not.toBe(monthValue);
-  });
-
-  it("exposes each KPI exact amount in its tooltip and accessible name", () => {
-    render(<ExecutiveHarness />);
-    const billedSales = screen.getByRole("link", { name: /^Billed sales / });
-    const exactAmount = billedSales
-      .querySelector("strong")
-      ?.getAttribute("title");
-
-    expect(exactAmount).toMatch(/^Exact amount: ₹ /);
-    expect(billedSales.getAttribute("aria-label")).toContain(
-      exactAmount?.replace("Exact amount: ", ""),
-    );
-  });
-
-  it("shows sorted top customers and the compliance checklist with unconfirmed dates", () => {
-    render(<ExecutiveHarness />);
-    const customerList = screen.getByRole("list");
-    const rows = within(customerList).getAllByRole("listitem");
-    expect(rows).toHaveLength(5);
-    expect(rows[0]).toHaveTextContent("Sample Customer B");
-
-    expect(
-      screen.getByRole("heading", { name: "GST compliance checklist" }),
-    ).toBeVisible();
-    expect(
-      screen.getAllByText(/Due date: \[TBC: CA to confirm\]/).length,
-    ).toBeGreaterThanOrEqual(3);
-    expect(screen.getByText(/GSTR-3B values are estimates/)).toBeVisible();
-  });
-
-  it("provides an exact table alternative for the selected chart period", () => {
-    render(<ExecutiveHarness />);
-    fireEvent.click(screen.getByText("View as table"));
-    const table = screen.getByRole("table", {
-      name: "Exact billed sales and collections for the selected period",
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      const [input] = calls[calls.length - 1];
+      expect(String(input)).toContain("from_date=2026-10-01");
+      expect(String(input)).toContain("to_date=2026-11-27");
     });
-    const month = getExecutivePeriodData("month");
-    expect(
-      within(table).getByText(formatIndianRupees(month.billedSales)),
-    ).toBeVisible();
-    expect(
-      within(table).getByText(formatIndianRupees(month.collections)),
-    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Financial year" }));
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      const [input, init] = calls[calls.length - 1];
+      expect(String(input)).toContain("from_date=2026-04-01");
+      expect(String(input)).toContain("financial_year_id=fy-2026");
+      expect(new Headers(init?.headers).get("X-Company-ID")).toBe("company-1");
+    });
   });
 
-  it("makes loading, empty, and error states reachable with retry", () => {
-    render(<ExecutiveHarness />);
+  it("shows unsupported compliance data as unavailable, not fabricated", async () => {
+    renderExecutive();
 
-    fireEvent.click(screen.getByRole("button", { name: "Loading" }));
-    expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
+    expect(await screen.findByText("Acme Retail")).toBeVisible();
+    expect(
+      screen.getByText(/This data is not available from the backend yet/),
+    ).toBeVisible();
+    expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Filed \(sample\)/)).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Empty" }));
-    expect(screen.getAllByText("No sample data for this period.")).toHaveLength(
-      4,
+  it("does not make the report request without its route permission", () => {
+    renderExecutive({ pagePermissions: ["sales.view"] });
+    expect(screen.getByText(/accounting\.report\.view/)).toBeVisible();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("reloads when the selected company changes", async () => {
+    const { rerender } = renderExecutive();
+    await screen.findByText("Acme Retail");
+
+    rerender(
+      <MemoryRouter>
+        <ExecutiveDashboardPage
+          companyId="company-2"
+          permissions={[...permissions]}
+          permissionsAvailable
+        />
+      </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Error" }));
-    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[0]);
-    expect(screen.getByRole("link", { name: /^Billed sales / })).toBeVisible();
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      expect(
+        new Headers(calls[calls.length - 1][1]?.headers).get("X-Company-ID"),
+      ).toBe("company-2");
+    });
+    expect(screen.getByText("Acme Retail")).toBeVisible();
   });
 });

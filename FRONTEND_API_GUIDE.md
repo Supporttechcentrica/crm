@@ -1,8 +1,26 @@
 # Frontend API Integration Guide
 
-**Guide version:** 1.4 | **Last updated:** 2026-11-24
+**Guide version:** 1.6 | **Last updated:** 2026-11-27
 
-This guide describes the existing Laravel API so the frontend can build screens against the implemented behavior. It is an API integration guide, not a UI design specification. The server is the source of truth for validation, permissions, and company access. Section 16 records current comparison items and outstanding backend/business decisions; proposed contracts there are not available API behavior.
+This guide describes the existing Laravel API so the frontend can build screens against the implemented behavior. It is an API integration guide, not a UI design specification. The server is the source of truth for validation, permissions, and company access. Section 15 records current comparison items and outstanding backend/business decisions; proposed contracts there are not available API behavior.
+
+## API changes made in audit phases
+
+- **Phase 1:** No registered route was removed. The former stock request/response fields were removed: document requests no longer accept `warehouse_id`; document responses no longer include `warehouse`; document lines no longer include `batch_number`, `expiry_date`, or `serial_numbers`; product records and product CSV/XLSX exchange no longer include `tracking_mode`.
+- **Phase 2:** Company-scoped bearer tokens must include the selected company ability. After creating a company, sign in again before sending its ID in `X-Company-ID`. A payment requiring approval returns `202 Accepted` with a pending approval request; it is not posted until a different authorized user approves it. A payment posted immediately returns `201 Created`; an idempotent replay returns `200 OK`.
+- **Phase 2 operations:** `APP_ENV=production` requires `APP_DEBUG=false`. The admin seeder reads `ADMIN_SEED_PASSWORD`; seeded administrators must change the password. Login lockout applies to administrators and other accounts equally.
+- **Phase 2 product contract clarification:** `POST /products` does not accept `type`, `sku`, or a caller-provided `variants` array. Use the supported request fields documented in Section 5. Creation requires `item_name` or `name`; partial updates may omit both. Updates persist company-scoped `unit_id` and `hsn_sac_code_id` values (the unit must be active). No route was renamed and no response envelope was changed.
+- **Phase 3 allocation retry protection:** `POST /payments/{id}/allocations` now requires `Idempotency-Key` (8–100 allowed characters, same format as payment writes). Missing key returns `422`; same key with a different validated request returns `409`; same key and request returns the original `200` response without creating another allocation or journal. Request fields and the `{ "data": <payment detail> }` response envelope are unchanged.
+- **Phase 3 approval policy:** When `auth.approval_required` is true, owner/admin no longer bypass approval for vendor payments or document issue. `POST /payments/payments` now returns the existing `202` pending-approval contract rather than `201` posted; sales/purchase issue returns the existing `202` pending contract rather than `200` issued. `GET /company` and its `PUT/PATCH` endpoint add `allow_self_approval` (default `false`); only an owner may update it. When enabled, an owner/admin may approve their own request via the existing approval endpoint, with `self_approved: true` recorded in the audit event. The exact request/response fields are listed in Sections 2, 6, and 8 below.
+
+| Endpoint | Before (approvals enabled) | After (approvals enabled) |
+|---|---|---|
+| `GET /company`; `PATCH /company` | No `allow_self_approval` field. | `GET` adds a boolean `allow_self_approval` (default `false`). `PATCH` accepts `{ "allow_self_approval": true }`; response remains `{ "data": <company> }` with the field. Only a company owner may submit it; others receive `403`. |
+| `POST /payments/payments` | Owner/admin could post immediately: `201` `{ "data": <Payment detail>, "idempotent_replay": false }`. Other authorized roles already received the pending response. | All roles receive the existing pending response: `202` `{ "data": <ApprovalRequest>, "approval_required": true, "idempotent_replay": false }`. Replays with the same key/body remain `200` and `idempotent_replay: true`. |
+| `POST /sales/documents/{id}/issue`; `POST /purchases/documents/{id}/issue` | Owner/admin could issue immediately: `200` `{ "data": <issued document> }`. Other authorized roles already received `202` with the draft and approval request. | All roles receive `202` `{ "data": <draft document>, "approval": <ApprovalRequest> }`; the document remains draft and has no posted journal until approval. |
+| `POST /journals/{id}/post` | Posted immediately with `200` `{ "data": <posted journal> }`. | With approvals enabled, returns `202` `{ "data": <draft journal>, "approval": <ApprovalRequest> }`. The journal stays draft and does not affect the ledger until approved. |
+
+With `auth.approval_required=false`, the payment and document issue behavior/statuses remain unchanged. No route was added or renamed.
 
 ## 1. Base URL and request conventions
 
@@ -35,6 +53,7 @@ Frontend API clients should:
 - Avoid sending the bearer token in URLs or logging it.
 - Send only fields relevant to the action; updates generally support partial payloads.
 - Treat IDs as opaque identifiers and use the IDs returned by the API.
+- For boolean fields and filters, send JSON `true`/`false`; the API also accepts case-insensitive `"true"`/`"false"` and `"1"`/`"0"` for known boolean fields. An omitted filter does not filter results; `is_active=true` returns active rows and `is_active=false` returns inactive rows. Other values remain validation errors rather than silently becoming false.
 
 ### Shared TypeScript request helper
 
@@ -177,7 +196,7 @@ Registration creates the user, company, owner membership, default units, and a b
 }
 ```
 
-Use the returned token and company ID in subsequent requests. Passwords must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. This is a public self-registration endpoint in the current API; production enablement, bootstrap protection, and first-admin provisioning are not implemented or specified. Do not treat this endpoint as an approved-user invitation flow.
+Use the returned token and company ID in subsequent requests. Passwords must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. The route is public and throttled, but the handler returns `403` when `AUTH_SELF_REGISTRATION_ENABLED=false`; the config default is disabled in production and enabled otherwise. Production bootstrap policy and first-admin provisioning remain deployment decisions. Do not treat this endpoint as an approved-user invitation flow.
 
 ### Login and restore a session
 
@@ -248,8 +267,8 @@ Use the returned token and company ID in subsequent requests. Passwords must be 
 - `GET /companies` lists the signed-in user's companies (paginated).
 - `POST /companies` creates an additional company for the signed-in user.
 
-After `POST /companies`, call `/auth/me`, confirm the new company is in the refreshed `companies` array, then select it. When a user has several companies, provide a company selector. Changing company should update the selected ID, clear or switch company-scoped caches, and reload company-scoped data.
-Bearer tokens are scoped to the user's company memberships and permissions at issuance, and server-side role checks still apply on every request. The API supports selecting a newly created company after refreshing `/auth/me`; for membership or permission changes made elsewhere, sign in again to obtain an updated scope. Company removal or permission removal takes effect immediately through the server-side membership and role checks. Use `expires_at` to display the token's absolute expiration; do not infer it from client-side timers.
+When a user has several companies, provide a company selector. Changing company should update the selected ID and reload all company-scoped data. `POST /companies` automatically gives the creator an owner membership, but it does not expand an already-issued scoped token. A token issued before that membership receives `403` for company-scoped requests to the new company; sign in again to obtain a token with that company's ability before sending its ID in `X-Company-ID`.
+Company membership and role permissions are checked from the database for each request, and users without membership remain unable to access a company. The token's company ability is an additional boundary: switching `X-Company-ID` to a company not granted to that token is denied even when the user has membership. `/auth/me` and `/companies` remain available to refresh the company selector; after creating a company, re-authenticate before loading its scoped resources. Use `expires_at` to display the token's absolute expiration; do not infer it from client-side timers.
 
 ### Company branding and invoice settings
 
@@ -270,8 +289,10 @@ The seller-settings payload includes:
   "mobile": "9876543210",
   "email": "finance@example.com",
   "website": "https://example.com",
+  "logo_path": "/storage/company/logo.png",
   "logo_data_uri": "data:image/png;base64,<base64-logo-data>",
-  "upi_qr_code_data_uri": "data:image/png;base64,<base64-qr-data>",
+  "upi_qr_code_path": "/storage/company/upi-qr.png",
+  "upi_qr_code_data_uri": "data:image/png;base64,<base64-scanner-data>",
   "signature_data_uri": "data:image/png;base64,<base64-signature-data>",
   "upi_id": "business@upi",
   "bank_name": "Example Bank",
@@ -286,51 +307,82 @@ The seller-settings payload includes:
 }
 ```
 
-Use `logo_data_uri` and `upi_qr_code_data_uri` as the image sources; do not use their legacy `*_path` fields for company logo or QR previews or invoice rendering. The company settings page provides PNG, JPEG, and WebP file pickers (maximum 1 MB per image) and sends each selected image as a base64 data URI through `PATCH /company/seller-settings`. The signature picker uses `signature_data_uri` in the same way. Ensure the API's normal CORS configuration permits the frontend origin and JSON PATCH requests.
+For images on the backend's public storage disk, `logo_data_uri`, `signature_data_uri`, and `upi_qr_code_data_uri` contain base64 data URLs; use them as the image source in the frontend PDF to avoid separate image requests and their CORS restrictions. They are `null` when the configured file is missing or is not an image. The API still needs its normal CORS configuration. Laravel does not expose a dedicated seller-image upload endpoint in this API; use the existing file/upload process or configure paths to files already on public storage.
 
-The company update payload also accepts `company_code`, `pan`, and `website`. Set `company_code`, for example `1TC`, to produce the GST numbering format `INV-1TC/2026-27/065`. If no company code is configured, the legacy numbered format remains in use.
+`PATCH /company/seller-settings` accepts `logo_path`, `signature_stamp_path`, `upi_id`, `bank_name`, `account_holder`, `account_number`, `ifsc`, `branch`, `upi_qr_code_path`, `default_notes`, `default_terms`, `watermark_text`, `powered_by_logo_path`, and `powered_by_url`. These are optional nullable strings except `powered_by_url`, which must be a URL; path fields are validated as strings, not uploaded files.
+
+Company create/update accepts `company_code`, `pan`, and `website` as well as the profile and banking fields listed in the foundation table. Set `company_code`, for example `1TC`, to produce the GST numbering format `INV-1TC/2026-27/065`. If no company code is configured, the legacy numbered format remains in use.
+
+The company response includes `allow_self_approval` as a boolean (new field; defaults to `false`). An owner can change it with `PATCH /company`:
+
+```json
+{ "allow_self_approval": true }
+```
+
+The update returns the existing `{ "data": <company> }` envelope with the new boolean field. A non-owner who submits this field receives `403`; the field is audit-logged with its previous and new values. Enabling it does not skip the approval request: the owner/admin must still submit and then approve through `POST /approvals/{approval}/approve`. Every allowed self-approval is audit-logged with `self_approved: true`, actor/requester IDs, action, subject, amount (where available), and decision time.
 
 ### Route access and permission gates
 
-All routes below are relative to `/api/v1`. “Bearer” means send the bearer token; “Company” means send both the bearer token and `X-Company-ID`.
+Routes below are relative to `/api/v1`; methods and middleware were checked against `php artisan route:list --json`. “Company” means send a bearer token and `X-Company-ID`. Company routes also run `EnsureCompanyAccess` and the named `CompanyPermissionMiddleware`; routes use permission middleware rather than route-level role middleware.
 
-| Route group                                                                                           | Access                                                    | Permission                                                                  |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `/gst/states`, `/gst/validate-gstin`, `/gst/fetch-details`                                           | Public                                                    | None                                                                        |
-| `/auth/register`, `/auth/login`                                                                       | Public; limited to 6 requests/minute                      | None                                                                        |
-| `/auth/me`, `/auth/logout`, `/auth/password/change`, `/auth/sessions`, `/companies`, `POST /companies`, `/permissions` | Bearer                                                    | Authenticated user                                                          |
-| `/company` GET/PATCH                                                                                  | Company                                                   | `company.view` / `company.manage`                                           |
-| `/company/seller-settings` GET/PATCH                                                                  | Company                                                   | `company.view` / `company.manage`                                           |
-| `/roles`, `/members` GET                                                                              | Company                                                   | `members.view`                                                              |
-| `/members` POST/PUT/DELETE; `/members/{userId}/password/reset`                                        | Company                                                   | `members.manage`                                                            |
-| `/branches` and `/branches/{id}`                                                                      | Company                                                   | `branch.view` for GET; `branch.manage` for writes                           |
-| `/financial-years` and `/financial-years/{id}`                                                        | Company                                                   | `financial_year.view` for GET; `financial_year.manage` for writes           |
-| `/masters/{units,hsn-sac-codes,tax-rates}`                                                            | Company                                                   | `master.view` for GET; `master.manage` for writes                           |
-| `/audit-logs`                                                                                         | Company                                                   | `audit.view`                                                                |
-| `/parties` and `/parties/{id}`                                                                        | Company                                                   | `party.view` for GET; `party.manage` for writes                             |
-| `/products` and `/products/{id}`; variants routes                                                     | Company                                                   | `product.view` for GET; `product.manage` for writes                         |
-| `/price-lists` and `/price-lists/{id}`; item routes                                                   | Company                                                   | `price_list.view` for GET; `price_list.manage` for writes                   |
-| `/warehouses` and `/warehouses/{id}`                                                                  | Company                                                   | `warehouse.view` for GET; `warehouse.manage` for writes                     |
-| `/warehouses/{id}/opening-stock`                                                                      | Company                                                   | `opening_stock.view` for GET; `opening_stock.manage` for writes             |
-| `/accounts` and `/accounts/{id}`; account ledger                                                      | Company                                                   | `accounting.view` for GET; `accounting.manage` for writes                   |
-| `/journals` and `/journals/{id}`                                                                      | Company                                                   | `accounting.view` for GET; `accounting.manage` for writes                   |
-| `/accounting/trial-balance`                                                                           | Company                                                   | `accounting.report.view`                                                    |
-| `/financial-years/{id}/period-locks`                                                                  | Company                                                   | `accounting.view` for GET; `accounting.period.manage` for writes            |
-| `/accounting/document-mappings`                                                                       | Company                                                   | `accounting.view` for GET; `accounting.manage` for writes                   |
-| `/sales/documents` and `/sales/documents/{id}`                                                        | Company                                                   | `sales.view` for GET; `sales.manage` for writes and lifecycle actions       |
-| `/purchases/documents` and `/purchases/documents/{id}`                                                | Company                                                   | `purchase.view` for GET; `purchase.manage` for writes and lifecycle actions |
-| `/payments`, `/payments/{id}`, `/payments/outstanding-aging`                                          | Company                                                   | `payment.view`                                                              |
-| `/payments/receipts`, `/payments/payments`, `/payments/{id}/allocations`, `/payments/razorpay/orders` | Company                                                   | `payment.manage`                                                            |
-| `/payments/reminders`                                                                                 | Company                                                   | `payment.reminder.manage`                                                   |
-| `/payments/razorpay/webhook`                                                                          | Public, signature-verified; limited to 60 requests/minute | None                                                                        |
-| `/compliance/reports/*`, `/compliance/submissions`                                                    | Company                                                   | `compliance.view`                                                           |
-| `/compliance/e-invoices/*/prepare`, `/compliance/e-way-bills/*/prepare`                               | Company                                                   | `compliance.manage`                                                         |
-| Sales/purchase document `/pdf` and `/shares` routes, sales `/whatsapp-share`                          | Company                                                   | `output.view`                                                               |
-| Sales/purchase document `/email` and sales `/resend-email` routes                                     | Company                                                   | `output.manage`                                                             |
-| `/data-exchange/export/*`                                                                             | Company                                                   | `data_exchange.view`                                                        |
-| `/data-exchange/import/*`                                                                             | Company                                                   | `data_exchange.manage`                                                      |
+| Method and route | Access / additional middleware | Permission |
+| --- | --- | --- |
+| `GET /openapi.json`; `GET /gst/states`; `POST /gst/validate-gstin`; `POST /gst/fetch-details` | Public | None |
+| `POST /auth/register`; `POST /auth/login`; `POST /auth/invitations/accept` | Public; `throttle:6,1` | None |
+| `POST /payments/razorpay/webhook` | Public; `throttle:60,1`; webhook signature verification | None |
+| `GET /auth/me`; `POST /auth/logout`; `POST /auth/password/change`; `GET /auth/sessions`; `DELETE /auth/sessions`; `DELETE /auth/sessions/{tokenId}` | Bearer; `auth:sanctum`, token lifetime and password-change middleware | Authenticated user |
+| `GET /companies`; `POST /companies`; `GET /permissions` | Bearer; `auth:sanctum`, token lifetime and password-change middleware | Authenticated user |
+| `GET /company`; `GET /company/seller-settings`; `GET /payment-methods`; `GET /payment-methods/{paymentMethod}`; `GET /legal-entities`; `GET /legal-entities/{legal_entity}` | Company | `company.view` |
+| `POST /payment-methods`; `PUT/PATCH /payment-methods/{paymentMethod}`; `DELETE /payment-methods/{paymentMethod}`; `POST /legal-entities`; `PUT/PATCH /legal-entities/{legal_entity}`; `DELETE /legal-entities/{legal_entity}` | Company | `company.manage` |
+| `PUT/PATCH /company`; `PUT/PATCH /company/seller-settings` | Company | `company.manage` |
+| `GET /roles`; `GET /members` | Company | `members.view` |
+| `POST /members`; `POST /members/invitations`; `PUT /members/{userId}`; `DELETE /members/{userId}`; `POST /members/{userId}/password/reset` | Company | `members.manage` |
+| `GET /branches`; `GET /branches/{branch}` | Company | `branch.view` |
+| `POST /branches`; `PUT/PATCH /branches/{branch}`; `DELETE /branches/{branch}` | Company | `branch.manage` |
+| `GET /financial-years`; `GET /financial-years/{financial_year}` | Company | `financial_year.view` |
+| `POST /financial-years`; `PUT/PATCH /financial-years/{financial_year}`; `DELETE /financial-years/{financial_year}` | Company | `financial_year.manage` |
+| `GET /masters/units`; `GET /masters/hsn-sac-codes`; `GET /masters/tax-rates`; `GET /masters/units/{id}`; `GET /masters/hsn-sac-codes/{id}`; `GET /masters/tax-rates/{id}` | Company | `master.view` |
+| `POST /masters/units`; `POST /masters/hsn-sac-codes`; `POST /masters/tax-rates`; `PUT/PATCH/DELETE /masters/units/{id}`; `PUT/PATCH/DELETE /masters/hsn-sac-codes/{id}`; `PUT/PATCH/DELETE /masters/tax-rates/{id}` | Company | `master.manage` |
+| `GET /audit-logs` | Company | `audit.view` |
+| `GET /parties`; `GET /parties/{party}` | Company | `party.view` |
+| `POST /parties`; `PUT/PATCH /parties/{party}`; `DELETE /parties/{party}` | Company | `party.manage` |
+| `GET /products`; `GET /products/{product}` | Company | `product.view` |
+| `POST /products`; `PUT/PATCH /products/{product}`; `DELETE /products/{product}` | Company | `product.manage` |
+| `GET /price-lists`; `GET /price-lists/{price_list}`; `GET /price-lists/{priceList}/items` | Company | `price_list.view` |
+| `POST /price-lists`; `PUT/PATCH /price-lists/{price_list}`; `DELETE /price-lists/{price_list}`; `POST /price-lists/{priceList}/items` | Company | `price_list.manage` |
+| `GET /accounts`; `GET /accounts/{account}`; `GET /accounts/{account}/ledger`; `GET /journals`; `GET /journals/{journal}` | Company | `accounting.view` |
+| `POST /accounts`; `PUT/PATCH /accounts/{account}`; `DELETE /accounts/{account}`; `POST /journals`; `PUT/PATCH /journals/{journal}`; `DELETE /journals/{journal}`; `POST /journals/{journal}/post`; `PUT/PATCH /accounting/document-mappings` | Company | `accounting.manage` |
+| `GET /accounting/document-mappings`; `GET /financial-years/{financialYear}/period-locks` | Company | `accounting.view` |
+| `GET /accounting/trial-balance`; `GET /dashboard/summary` | Company | `accounting.report.view` |
+| `POST /financial-years/{financialYear}/period-locks` | Company | `accounting.period.manage` |
+| `GET /approvals` | Company | `approval.view` |
+| `POST /approvals/{approval}/approve`; `POST /approvals/{approval}/reject` | Company | `approval.review` or `payment.release` |
+| `GET /payments`; `GET /payments/{payment}`; `GET /payments/outstanding-aging` | Company | `payment.view` |
+| `POST /payments/receipts`; `POST /payments/payments`; `POST /payments/{payment}/allocations`; `POST /payments/razorpay/orders` | Company | `payment.manage` |
+| `POST /payments/reminders` | Company | `payment.reminder.manage` |
+| `GET /sales/documents`; `GET /sales/documents/{document}` | Company | `sales.view` |
+| `POST /sales/documents`; `PUT/PATCH /sales/documents/{document}`; `DELETE /sales/documents/{document}`; `POST /sales/documents/{document}/issue|convert|cancel` | Company | `sales.manage` |
+| `GET /purchases/documents`; `GET /purchases/documents/{document}` | Company | `purchase.view` |
+| `POST /purchases/documents`; `PUT/PATCH /purchases/documents/{document}`; `DELETE /purchases/documents/{document}`; `POST /purchases/documents/{document}/issue|convert|cancel` | Company | `purchase.manage` |
+| `GET` sales/purchase document `/pdf` and `/shares`; `GET /sales/documents/{document}/whatsapp-share` | Company | `output.view` |
+| `POST` sales/purchase document `/email`; `POST /sales/documents/{document}/resend-email` | Company | `output.manage` |
+| `GET /compliance/reports/{gstr-1,gstr-3b-summary,hsn-summary,purchase-register}`; `GET /compliance/submissions`; `GET /compliance/submissions/{submission}` | Company | `compliance.view` |
+| `POST /compliance/e-invoices/{document}/prepare`; `POST /compliance/e-way-bills/{document}/prepare` | Company | `compliance.manage` |
+| `GET /data-exchange/export/{parties.csv,products.csv,parties.xlsx,products.xlsx,tally.xml}` | Company | `data_exchange.view` |
+| `POST /data-exchange/import/{parties,products}` | Company | `data_exchange.manage` |
 
 Use the role matrix in section 14 to decide which controls to show. The backend remains authoritative: a hidden button is not a substitute for handling a `403`.
+
+The route list does **not** register `/products/{product}/variants` routes. Product creation returns an automatically generated default item relation, but clients cannot create or manage separate variants through these API routes.
+
+### Additional registered endpoint contracts
+
+- **Invitations:** `POST /members/invitations` requires `name`, `email`, and `role` (`admin`, `accountant`, or `viewer`); it sends an email and returns `202 Accepted` with the invitation ID, email, role, and 72-hour expiry. The invitee accepts through public, six-per-minute `POST /auth/invitations/accept` with `{ "token": "<64-character-token>", "password": "...", "password_confirmation": "..." }`. Success returns `201`, creates the user and membership, and sets `must_change_password: true`.
+- **Session revocation:** `DELETE /auth/sessions/{tokenId}` revokes a token belonging to the signed-in user and returns `{ "message": "Session revoked." }`. `DELETE /auth/sessions` revokes the user's other sessions and returns `revoked_count`.
+- **Legal entities:** `GET/POST /legal-entities` and `GET/PUT/PATCH/DELETE /legal-entities/{legal_entity}` are company-scoped. Creation requires `legal_name`; optional fields include `trade_name`, GSTIN, contact/address fields, state, postal code, and three-letter currency. Create returns `201` with a `data` object; updates return the refreshed object; deletion returns `204`. The primary entity cannot be deleted or deactivated.
+- **Master details:** `/masters/units/{id}`, `/masters/hsn-sac-codes/{id}`, and `/masters/tax-rates/{id}` each support `GET`, `PUT/PATCH`, and `DELETE`, using `master.view` for reads and `master.manage` for writes.
+- **Dashboard:** `GET /dashboard/summary` requires `accounting.report.view`. Optional filters are `as_of_date`, `from_date` (`YYYY-MM-DD`), and a company-owned `legal_entity_id`; `from_date` cannot follow `as_of_date`. The response contains the period, legal entity, receivables, payables, cash position, collections, estimated GST liability, and pending approval count. The dashboard does not expose a reconciliation-exception report.
+- **Approvals:** `GET /approvals?status=pending|approved|rejected` requires `approval.view` and returns a paginator (default status is pending). `POST /approvals/{approval}/approve` requires `approval.review` or `payment.release`; `POST /approvals/{approval}/reject` uses the same permission and requires a `reason` string up to 2,000 characters. Successful actions return `{ "data": ... }`. By default, the requester cannot approve their own request. If the company owner enables `allow_self_approval`, an owner/admin may approve their own request; the approval is explicitly audit-flagged. Rejection creates no payment or journal.
 
 ## 3. Response and error handling
 
@@ -361,7 +413,7 @@ Use `data` for the rows and `current_page`, `last_page`, and `total` for paging 
 Response envelopes:
 
 - Collection endpoints generally return Laravel paginators, often as `{ "data": [...] , "links": ..., "meta": ... }`.
-- Individual create and update responses wrap the returned record as `{ "data": { ... } }`, including companies, branches, financial years, parties, products/variants, price lists, warehouses, legal entities, masters, accounts, journals, payments, and trading documents.
+- Individual create and update responses wrap the returned record as `{ "data": { ... } }`, including companies, branches, financial years, parties, products, price lists, legal entities, masters, accounts, journals, payments, and trading documents.
 - Registration is an exception: it returns the auth fields plus a single top-level `company` object, not `{ "data": ... }`.
 - Login and `/auth/me` use their auth shapes described below; they do not use `{ "data": ... }`.
 - `/companies` is paginated and returns `{ "data": <paginator> }`, while `/roles`, `/permissions`, `/gst/states`, and `/accounting/document-mappings` use resource-specific `{ "data": ... }` payloads.
@@ -391,7 +443,7 @@ Display field-level errors from `errors`; display `message` for a general error.
 | `401`  | Missing, invalid, or revoked token; invalid login                     | For protected requests, clear the invalid session and show sign-in; for a login failure, show the error without treating it as a previously authenticated session |
 | `403`  | User lacks permission for this action                                 | Hide/disable management controls when possible; still handle server denial                                                                                        |
 | `404`  | Record or company is not available in the selected company            | Show not found or refresh the current view                                                                                                                        |
-| `409`  | Conflict, such as duplicate member or protected owner/default variant | Show the returned message                                                                                                                                         |
+| `409`  | Conflict, such as duplicate member, protected owner, or a business-state conflict | Show the returned message |
 | `422`  | Invalid fields or business rule                                       | Show field errors and keep the form values                                                                                                                        |
 | `429`  | Rate limit reached                                                    | Show a retry message; avoid automatic rapid retries                                                                                                               |
 
@@ -405,11 +457,12 @@ API responses include `Cache-Control: private, no-store, max-age=0` by default t
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State selector              | `GET /gst/states`                                                                                                                                               |
 | Optional GSTIN format check | `POST /gst/validate-gstin` with `{ "gstin": "27AAPFU0939F1ZV" }`                                                                                                |
-| Company settings (`/admin/company-settings`) | `GET/PATCH /company`; `GET/PATCH /company/seller-settings` for invoice branding, including logo and QR data URIs |
+| Company profile             | `GET /company`; `PATCH /company`                                                                                                                                |
 | Branches                    | `GET/POST /branches`; `GET/PUT/PATCH/DELETE /branches/{branch}`                                                                                                 |
 | Financial years             | `GET/POST /financial-years`; `GET/PUT/PATCH/DELETE /financial-years/{financial_year}`                                                                           |
 | Units, HSN/SAC, tax rates   | `GET/POST /masters/units`, `/masters/hsn-sac-codes`, `/masters/tax-rates`; each resource also supports item `GET`, `PUT/PATCH`, and `DELETE`                    |
-| Team and access             | `GET /members`, `GET /roles`, `GET /permissions`; owner/admin can manage members using `POST /members`, `PUT /members/{userId}`, and `DELETE /members/{userId}` |
+| Legal entities              | `GET/POST /legal-entities`; `GET/PUT/PATCH/DELETE /legal-entities/{legal_entity}`                                                                               |
+| Team and access             | `GET /members`, `GET /roles`, `GET /permissions`; add/manage members with `POST /members`, `POST /members/invitations`, `PUT /members/{userId}`, and `DELETE /members/{userId}` |
 | Audit history               | `GET /audit-logs`                                                                                                                                               |
 
 Member creation requires that the member has already registered. Send their email and one of `admin`, `accountant`, or `viewer`.
@@ -420,14 +473,16 @@ These are the supported fields for frontend forms. For update calls, send only c
 
 | Resource / action                          | Required fields                                                            | Optional fields / notes                                                                                                                                     |
 | ------------------------------------------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Register `POST /auth/register`             | `name`, `email`, `password`, `password_confirmation`, `company.legal_name` | `company.trade_name`, `company.gstin`, `company.email`, `company.phone`, `company.address`, `company.state_code`, `company.postal_code`, `company.currency` |
-| Create another company `POST /companies`   | `legal_name`                                                               | `trade_name`, `gstin`, `email`, `phone`, `address`, `state_code`, `postal_code`, `currency`                                                                 |
-| Update company `PATCH /company`            | No fields are individually required                                        | Partial update; send supported fields to change: `legal_name`, `trade_name`, `gstin`, `email`, `phone`, `address`, `state_code`, `postal_code`, `currency`  |
+| Register `POST /auth/register`             | `name`, `email`, `password`, `password_confirmation`, `company.legal_name` | Optional `company.trade_name`, `gstin`, `email`, `phone`, `address`, `state_code`, `postal_code`, `currency`, logo/signatory paths, bank details, IFSC, branch, UPI ID and QR path; password must meet the stated complexity rule |
+| Create another company `POST /companies`   | `legal_name`                                                               | Optional `trade_name`, `company_code`, `pan`, `gstin`, `email`, `phone`, `address`, `city`, `website`, `state_code`, `postal_code`, `currency`, logo/signatory paths, bank details, IFSC, branch, UPI ID and QR path |
+| Update company `PUT/PATCH /company`        | No fields are individually required                                        | Partial update; accepts the same company profile fields as company creation, plus `company_code` and `pan`; preserve existing values for omitted keys |
 | Branch                                     | On create: `name`, `code`                                                  | `address`, `state_code`, `postal_code`, `gstin`, `is_active`                                                                                                |
 | Financial year                             | `name`, `start_date`, `end_date`                                           | `is_current`, `status` (`open` or `closed`); dates cannot overlap another company financial year                                                            |
 | Unit                                       | On create: `code`, `name`                                                  | `symbol`, `is_active`                                                                                                                                       |
 | HSN/SAC code                               | `code`, `type`, `description`                                              | `type` is `hsn` or `sac`; HSN length is 2, 4, 6, or 8 digits; SAC length is 6 digits                                                                        |
 | Tax rate                                   | `name`, `type`, `rate`                                                     | `type` is `gst`, `cess`, `tds`, or `tcs`; `rate` is 0–100; optional `effective_from`, `effective_to`, `is_active`                                           |
+| Legal entity                              | On create: `legal_name`                                                    | `trade_name`, `gstin`, `email`, `phone`, `address`, `state_code`, `postal_code`, `currency`; `gstin` must pass GSTIN format validation                    |
+| Invite member `POST /members/invitations` | `name`, `email`, `role`                                                    | Role is `admin`, `accountant`, or `viewer`; invite expires after 72 hours and is sent by email                                                              |
 | Add member `POST /members`                 | `email`, `role`                                                            | Email must belong to a user who has already registered; role is `admin`, `accountant`, or `viewer`                                                          |
 | Change member role `PUT /members/{userId}` | `role`                                                                     | Same assignable roles as above; the last owner cannot be demoted                                                                                            |
 
@@ -475,7 +530,7 @@ uniqueness rule.
 - `GET /companies` returns `{ "data": <paginator> }`; each company record includes the database record's company fields. Registration returns a single `company` object, while login and `/auth/me` return a `companies` array.
 - `GET /roles` returns `{ "data": [{ "id", "name", "guard_name", "permissions": [{ "id", "name" }] }] }`.
 - `GET /permissions` returns `{ "data": ["permission.name", ...] }`.
-- Company, branch, financial-year, legal-entity, party, product/variant, price-list, warehouse, master, account,
+- Company, branch, financial-year, legal-entity, party, product, price-list, master, account,
   journal, payment, and trading-document detail/create/update responses wrap the record as `{ "data": { ... } }`.
   Their collection responses are paginators or cursor-paginated objects as documented for that resource.
 - Member list is a paginator whose `data` rows contain `id`, `name`, `email`, and `role`. Add/update return `{ "data": { "id", "name", "email", "role" } }`.
@@ -524,43 +579,42 @@ Addresses are optional. Send an address object to create or update it; send `nul
 
 Supported party fields are `type`, `display_name`, `legal_name`, `gstin`, `email`, `phone`, `state_code`, `is_active`, `billing_address`, and `shipping_address`. Each address supports `name`, `address_line1` (required when the address is provided), `address_line2`, `city` (required), `state_code`, `postal_code`, and `country` (two-letter code, defaults to `IN`). The response's address array contains address records with `type` set to `billing` or `shipping`.
 
-### Products, services, and variants
+### Products and services
 
-Use `GET /products` with optional `q` (prefix search on name/SKU, minimum two characters), `type` (`product` or `service`), `is_active`, and `per_page`.
+Routes: `GET/POST /products`; `GET/PUT/PATCH/DELETE /products/{product}`. The product API accepts no separate item-management routes.
 
-Routes: `GET/POST /products`; `GET/PUT/PATCH/DELETE /products/{product}`. List rows contain `id`, `type`, `name`, `sku`, `unit_id`, `hsn_sac_code_id`, `tax_rate_id`, `is_active`, and `variants_count`.
+`GET /products` accepts `q` (name prefix, 2–100 characters), `type` (`product` or `service`), `is_active`, and `per_page`. Search checks the name only, not SKU. List rows contain `id`, `type`, `name`, `unit_id`, `hsn_sac_code_id`, `tax_rate_id`, and `is_active`; SKU and item relations are not selected in the list response.
 
-Create a product/service with `POST /products`. The unit, HSN/SAC code, and optional tax rate must belong to the selected company. HSN is required for products; SAC is required for services. If `variants` is omitted, the API creates a default variant. If variants are supplied but none is marked default, the first is made default.
+`POST /products` validates these fields:
+
+| Field | Validation / behavior |
+| --- | --- |
+| `item_name` or `name` | On create, provide at least one; each is a string with maximum 255 characters. On update, both may be omitted for a partial update. |
+| `description` | Optional, nullable string, maximum 5,000 characters |
+| `unit_id` | Optional integer referencing an active unit in the selected company; the first active company unit is used when omitted |
+| `hsn_sac_code_id` | Optional nullable integer referencing a code in the selected company |
+| `hsn_sac_code` | Optional nullable string, maximum 8 characters; when supplied it must match a company SAC code |
+| `tax_rate_id` | Optional nullable integer referencing a tax rate in the selected company |
+| `is_active` | Optional boolean |
+
+The endpoint creates a service item (`type: "service"`), assigns its SKU on the server, and creates its default item relation. It does not use caller-supplied `type`, `sku`, or `variants` request fields. Omitting both name fields on create returns `422 Unprocessable Entity`. If the company has no active unit and none is provided, creation returns a validation error. Example:
 
 ```json
 {
-  "type": "product",
-  "name": "Desk Lamp",
-  "sku": "LAMP-001",
+  "item_name": "Monthly Retainer",
   "unit_id": 1,
-  "hsn_sac_code_id": 3,
+  "hsn_sac_code": "998313",
   "tax_rate_id": 2,
-  "variants": [
-    {
-      "name": "Black",
-      "sku": "LAMP-001-BLK",
-      "attributes": { "color": "Black" },
-      "is_default": true
-    }
-  ]
+  "description": "Monthly service",
+  "is_active": true
 }
 ```
 
-Use `GET /products/{product}` for details. Variant management is separate:
+Create returns `201` with `{ "data": { ... } }`; detail returns the same envelope and includes linked `unit`, `hsnSacCode`, `taxRate`, and the generated default item relation. `DELETE /products/{product}` archives the item and returns `204`.
 
-- `GET /products/{product}/variants`
-- `POST /products/{product}/variants`
-- `PUT /products/{product}/variants/{variant}`
-- `DELETE /products/{product}/variants/{variant}`
+Updates accept the same validated field set. `unit_id` and `hsn_sac_code_id` are persisted when supplied; both must belong to the selected company, and the unit must be active. `hsn_sac_code_id` may be `null`. `item_name`/`name`, `description`, `tax_rate_id`, `is_active`, and `hsn_sac_code` are also applied by the handler. Product/service type and SKU are not editable through this endpoint.
 
-To change the default variant, set `is_default: true` on the new variant; the API clears the previous default. The current default variant cannot be archived until another is selected. `DELETE /products/{product}` archives the product.
-
-Product form fields are `type`, `name`, `sku`, `unit_id`, `hsn_sac_code_id`, and optional `description`, `tax_rate_id`, `is_active`, and `variants`. Product SKU must be unique within the company and cannot duplicate another product variant SKU. A variant supports `name`, optional `sku`, `barcode`, `attributes` (string key/value pairs), `is_default`, and `is_active`; SKU and barcode values must be unique within the company. Product create/detail responses include the linked `unit`, `hsnSacCode`, `taxRate`, and `variants` relations. Product lists return selected fields and `variants_count`, not the complete variant list.
+CSV/XLSX product import is a separate contract and supports `type`, `name`, `sku`, `description`, `unit_id`, `hsn_sac_code_id`, and `tax_rate_id`. See Section 10 for its exact header.
 
 ### Price lists
 
@@ -591,46 +645,13 @@ The item endpoint accepts 1–100 distinct variants per request and upserts pric
 
 Price-list create/update fields are `name`, `type`, `currency`, `effective_from`, `effective_to`, `is_default`, and `is_active`. `effective_to` cannot precede `effective_from`; an inactive list cannot be default. Price-list collection/detail rows include `items_count`; fetch item details from the dedicated paginated items route. Each item response includes `price_list_id`, `product_variant_id`, `price`, and the related variant and product. For writes, use `variant_id` in the request; it maps to the stored `product_variant_id`.
 
-### Warehouses and opening stock
-
-Use `GET /warehouses` with optional `q` (prefix search on name/code), `branch_id`, `is_active`, and `per_page`. Create with `POST /warehouses`:
-
-Routes: `GET/POST /warehouses`; `GET/PUT/PATCH/DELETE /warehouses/{warehouse}`.
-
-```json
-{
-  "name": "Main Warehouse",
-  "code": "MAIN",
-  "branch_id": null,
-  "address": "Industrial Area"
-}
-```
-
-Opening stock is a starting balance per warehouse and product variant, not an inventory movement history. Only active product variants can be stocked; service variants cannot. Use:
-
-- `GET /warehouses/{warehouse}/opening-stock?per_page=25`
-- `POST /warehouses/{warehouse}/opening-stock`
-
-Example request (up to 100 distinct variants):
-
-```json
-{
-  "as_of_date": "2026-04-01",
-  "items": [{ "variant_id": 5, "quantity": "50.000", "unit_cost": "80.00" }]
-}
-```
-
-Posting the same variant again updates its opening quantity, cost, and date. The response is a paginated opening-stock list.
-
-Warehouse fields are `name`, `code`, and optional `branch_id`, `address`, and `is_active`; a selected branch must belong to the selected company. Warehouse collection/detail rows include `opening_stocks_count`. Opening-stock response rows include `warehouse_id`, `product_variant_id`, `quantity`, `unit_cost`, `as_of_date`, and related variant/product summaries. Quantities allow up to three decimal places; unit costs allow up to two.
-
 ## 6. Phase 3 accounting screens and endpoints
 
 All routes in this section require authentication and `X-Company-ID`. Monetary values should be submitted as decimal strings with at most two fractional digits.
 
 ### Chart of accounts and account ledger
 
-Routes: `GET/POST /accounts`; `GET/PUT/PATCH/DELETE /accounts/{account}`. Lists support `q` (two or more characters, code/name prefix), `type`, `parent_id`, `is_active`, and `per_page` (1–100).
+Routes: `GET/POST /accounts`; `GET/PUT/PATCH/DELETE /accounts/{account}`. Lists support `q` (two or more characters, code/name prefix), `type`, `parent_id`, `is_active` (`true` or `false`), `is_payment_account` (`true` or `false`), and `per_page` (1–100). Use `GET /accounts?type=asset&is_active=true&is_payment_account=true&per_page=100` for payment/deposit eligible accounts.
 
 Create an account with:
 
@@ -640,13 +661,12 @@ Create an account with:
   "name": "Cash",
   "type": "asset",
   "parent_id": null,
-  "is_group": false
+  "is_group": false,
+  "is_payment_account": true
 }
 ```
 
-Account types are `asset`, `liability`, `equity`, `income`, and `expense`. A parent must be an active group of the same type; group accounts cannot receive journal lines. Accounts with children cannot be archived, and an account with posted journal history cannot change its type or parent.
-
-Accounts expose `is_payment_account`; receipts should use `GET /accounts?type=asset&is_active=true&is_payment_account=true&per_page=100` so receivables, tax, and other asset accounts are not offered as deposit accounts. Authorized admins can set the flag with `PATCH /accounts/{account}` and `{"is_payment_account": true}`.
+`is_payment_account` explicitly marks an active, non-group asset account as eligible for receipts, supplier payments, and gateway settlement. Existing accounts default to `false`; no accounts are automatically classified. Set it when creating an account or update an eligible existing account with `PATCH /accounts/{account}` and `{"is_payment_account": true}`. Accounts referenced as payment-method defaults cannot be made ineligible or archived until those mappings are cleared or changed. Account types are `asset`, `liability`, `equity`, `income`, and `expense`. A parent must be an active group of the same type; group accounts cannot receive journal lines. Accounts with children cannot be archived, and an account with posted journal history cannot change its type or parent.
 
 Use `GET /accounts/{account}/ledger?financial_year_id={id}&from_date=2026-04-01&to_date=2026-04-30&per_page=50`. Dates are optional and default to the selected financial year's range. The ledger contains posted entries only and uses cursor pagination. Each row includes debit, credit, document details, `running_balance`, and `balance_side`; send the returned `next_cursor` as `cursor` to load more rows.
 
@@ -671,7 +691,33 @@ Create a draft:
 }
 ```
 
-A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds, so drafts and failed posts do not consume numbers. When `company_code` is configured, the journal format is `JV-{CompanyCode}/{FY}/{3-digit sequence}`; otherwise the legacy `JV-{financial-year-name}-{six-digit-sequence}` format remains. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted.
+A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds, so drafts and failed posts do not consume numbers. When `company_code` is configured, the journal format is `JV-{CompanyCode}/{FY}/{3-digit sequence}`; otherwise the legacy `JV-{financial-year-name}-{six-digit-sequence}` format remains. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted unless a `journal.post` approval is pending.
+
+When `auth.approval_required=true`, posting is a two-step workflow. `POST /journals/{id}/post` takes no request body and returns HTTP `202`:
+
+```json
+{
+  "data": {
+    "id": 123,
+    "status": "draft",
+    "document_number": null,
+    "posted_by": null,
+    "posted_at": null,
+    "total_debit": "100.00",
+    "total_credit": "100.00"
+  },
+  "approval": {
+    "action": "journal.post",
+    "subject_type": "journal_entry",
+    "subject_id": 123,
+    "status": "pending"
+  }
+}
+```
+
+The `data` value is the full existing journal-detail resource; the example shows its key pending fields. The `approval` value is the full `ApprovalRequest`. Repeating the post request while pending returns the same approval. A pending journal cannot be edited or deleted; those routes return HTTP `409` with `{ "message": "This journal is awaiting posting approval and cannot be changed." }`.
+
+An authorized approver calls the existing `POST /approvals/{approval}/approve` route. It returns HTTP `200` with `{ "data": { "approval": <approved ApprovalRequest>, "result": <posted journal> } }`; `result.status` is `posted`. A second approval attempt returns HTTP `409` with `{ "message": "This approval request has already been decided." }`. Rejection returns HTTP `200` with `{ "data": <rejected ApprovalRequest> }` and leaves the journal draft and ledger unchanged. With `auth.approval_required=false`, the original journal-post behavior remains HTTP `200` with `{ "data": <posted journal> }`.
 
 Tax Invoice issue creates a linked journal voucher automatically. It contains debit Accounts Receivable and credits for service/sales income plus IGST/CGST/SGST output payable as applicable. Recording payment creates the linked bank/UPI receipt entry. Journal display columns for GST vouchers should be Account, Debit, Credit, and Narration. Linked journal rows include `invoice_id`/invoice relationship and `voucher_no` when used.
 
@@ -719,9 +765,9 @@ The standard sales create form offers only `sales_invoice`, `sales_quote`, and `
 
 Sales and purchase document list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
 
-For `sales_invoice` creation, use the company’s open `financial_year_id` and an active customer `party_id` (`both` parties are also valid). Each line supplies `item_name`, `hsn_sac_code`, `quantity`, and `unit_price`; `description`, `tax_rate_id`, and `tax_inclusive` are optional. Do not send `variant_id`, `copy_type`, or `warehouse_id` for this invoice contract. `copy_label` is the printed copy label (for example, `ORIGINAL FOR RECIPIENT`). Monetary calculations use minor currency units and round at line/tax calculation boundaries; display returned line and document totals as authoritative instead of recomputing them in the browser.
+For `sales_invoice` creation, use the company’s open `financial_year_id` and an active customer `party_id` (`both` parties are also valid). Each line supplies `item_name`, `hsn_sac_code`, `quantity`, and `unit_price`; `description`, `tax_rate_id`, and `tax_inclusive` are optional. Do not send `variant_id` or `copy_type` for this invoice contract. `copy_label` is the printed copy label (for example, `ORIGINAL FOR RECIPIENT`). Monetary calculations use minor currency units and round at line/tax calculation boundaries; display returned line and document totals as authoritative instead of recomputing them in the browser.
 
-Quotes and proforma invoices continue to use catalog lines with `variant_id`, `quantity`, and `unit_price`; `description`, `discount_percent`, `tax_rate_id`, and `cess_rate_id` are optional. For those document types, `tax_rate_id` defaults to the product tax rate. For stock-tracked non-invoice documents, include `warehouse_id` where required by the API. Confirm tax rounding with your CA and compliance provider before go-live.
+Quotes and proforma invoices continue to use catalog lines with `variant_id`, `quantity`, and `unit_price`; `description`, `discount_percent`, `tax_rate_id`, and `cess_rate_id` are optional. For those document types, `tax_rate_id` defaults to the product tax rate. Confirm tax rounding with your CA and compliance provider before go-live.
 
 Example `POST /sales/documents` invoice body:
 
@@ -761,7 +807,7 @@ Send an `Idempotency-Key` header on document creation and conversion (8–100 ch
 
 New documents are drafts. `POST /sales/documents/{id}/issue` or the purchase equivalent validates the financial year and period lock, assigns a per-type sequence, and posts tax invoices/returns atomically. Quotes, proformas, orders, and challans do not create accounting entries. Drafts may be updated or deleted; issued tax invoices are immutable and support only cancellation/credit-note workflows. Journal posting follows the existing Phase 3 accounting rules.
 
-When document or payment approval is enabled, `owner` and `admin` users issue/post directly and receive `200` with the issued document or posted payment. Other roles receive `202` with a pending approval. An admin must only approve a request submitted by another role; admin approvals can be shown by the normal approval endpoints.
+When approval is required, a non-owner/admin `POST /payments/payments` returns `202 Accepted` with `approval_required: true` and `data.status: "pending"`. This is an approval request only: no payment or journal is posted until a different authorized user approves it. An idempotent replay returns `200`. Owners/admins bypass payment approval; a newly posted payment returns `201 Created`, and its replay returns `200`. Document issue approvals also return `202` while pending; direct issue by an owner/admin completes immediately with `200`. An admin must only approve a request submitted by another role.
 
 GST document numbering uses separate sequences per document type and financial year:
 
@@ -808,23 +854,72 @@ Returns and credit/debit notes must reference an issued sales/purchase invoice f
 - Default ledger mappings are provisioned for each company. Use `GET /accounting/document-mappings` to read them and `PATCH /accounting/document-mappings` to update any subset of the account IDs. Each mapped account must be an active, non-group account in the company with the required type.
 - Invoice and return journals are balanced and link the receivable/payable party to the control-account line. These documents obey the selected financial year's status and period locks.
 
-Phase 4 itself does not include payment processing; see Phase 5 below. Inventory issue/receipt behavior is described in Phase 6.
+Phase 4 itself does not include payment processing; see Phase 5 below.
 
 ## 8. Phase 5 receipts, payments, and outstanding balances
 
-All payment management routes except the Razorpay webhook require authentication and `X-Company-ID`. Monetary values are decimal strings with at most two fractional digits. Payment writes are posted immediately to the double-entry ledger and are immutable.
+All payment management routes except the Razorpay webhook require authentication and `X-Company-ID`. Monetary values are decimal strings with at most two fractional digits. Receipts are posted immediately to the double-entry ledger. Vendor payments are posted immediately only when approval is disabled; when approval is enabled, they remain pending and are posted only after an authorized approval.
 
 ### Receipts and supplier payments
 
-- `GET /payment-methods?is_active=true&per_page=100` — active payment methods for the selected company. Use each method's returned `value` for the payment record's `payment_method`; do not submit its display label. Each method may include `deposit_account_id` and `deposit_account` (`id`, `code`, `name`) as its suggested account. Configure the suggestion with `PATCH /payment-methods/{id}` and `{"deposit_account_id": 51}`. Defaults include `upi`, `bank_transfer`, `credit_card`, `cheque`, `cash`, and `other`; custom methods use the generated `value` returned by the API.
 - `GET /payments` — cursor-paginated payments; optional `direction` (`receipt` or `payment`), `party_id`, `status=posted`, `from_date`, `to_date`, and `per_page` (1–100).
 - `GET /payments/{id}` — payment, journal, and invoice allocation details.
 - `POST /payments/receipts` — record money received from a customer.
-- `POST /payments/payments` — record money paid to a vendor.
+- `POST /payments/payments` — request/record money paid to a vendor. With approvals enabled, this returns HTTP `202` and a pending `payment.release` approval request for every role, including owner/admin; it does not create a posted payment until approval. The existing payment request body does not change.
+- `GET /payment-methods?is_active=true` — active company payment methods for receipt/payment forms, including `deposit_account_id` and a `deposit_account` summary (`id`, `code`, `name`) or `null`.
+- `POST /payment-methods`, `GET /payment-methods/{id}`, `PUT/PATCH /payment-methods/{id}`, and `DELETE /payment-methods/{id}` — manage a company's payment-method options. Create/update may set `deposit_account_id` to an eligible account ID or `null` to clear the default. Delete deactivates the method; it does not remove historical payment values.
 
 Payment list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
 
+Each company starts with UPI, Bank Transfer, Credit Card, Cheque, Cash, and Other. Use each method's returned `value` in payment requests; custom methods get a stable generated value. Only active methods belonging to the selected company can be used. `company.view` can list/read methods; `company.manage` can create, update, and deactivate them.
+
+`payment_method` must be the active method `value` returned by `GET /payment-methods` and is stored in the payment record. The default values are `upi`, `bank_transfer`, `credit_card`, `cheque`, `cash`, and `other`; custom methods use the generated value returned when created.
+Existing and newly provisioned payment methods have no deposit default until an administrator configures `deposit_account_id`; accounts are not automatically classified.
+
+Payment-method response example:
+
+```json
+{
+  "data": [
+    {
+      "id": 12,
+      "company_id": 5,
+      "name": "Bank Transfer",
+      "value": "bank_transfer",
+      "is_active": true,
+      "deposit_account_id": 51,
+      "deposit_account": {
+        "id": 51,
+        "code": "BANK-01",
+        "name": "Operating Bank"
+      }
+    }
+  ]
+}
+```
+
+`deposit_account` is a suggested default only. Receipt and payment requests still require `account_id`; the user may choose another eligible account manually. The API validates the selected account as active, non-group, asset, and marked `is_payment_account=true`.
+
 Both write endpoints require an `Idempotency-Key` header (8–100 characters, letters/numbers/`.`/`_`/`:`/`-`). A retry with the same key and payload returns the original payment; reuse with a changed payload returns `409`.
+
+For `POST /payments/payments` when approval is required, the exact response envelope is:
+
+```json
+{
+  "data": {
+    "action": "payment.release",
+    "subject_type": "payment",
+    "direction": "payment",
+    "status": "pending",
+    "payload": "<the validated payment request>",
+    "requester_id": 12
+  },
+  "approval_required": true,
+  "idempotent_replay": false
+}
+```
+
+`data` is the full `ApprovalRequest` object (including its IDs, `idempotency_key`, `request_hash`, nullable decision/result fields, and timestamps); the abbreviated JSON above highlights the fields the UI needs. The initial request returns `202`; an identical idempotent retry returns `200` with the same approval and `idempotent_replay: true`.
 
 Receipt example:
 
@@ -841,7 +936,7 @@ Receipt example:
 }
 ```
 
-`account_id` must be the numeric ID of an active, non-group asset account (cash/bank) in the selected company. Receipts require an active customer; payments require an active vendor; a `both` party is valid for either direction. The selected financial year must be open, the payment date must fall within it, and that date must not be period-locked.
+`account_id` must be an active, non-group asset account marked `is_payment_account=true` in the selected company. Receipts require an active customer; payments require an active vendor; a `both` party is valid for either direction. The selected financial year must be open, the payment date must fall within it, and that date must not be period-locked.
 
 `allocations` is optional and accepts up to 100 issued invoices for that same party: sales invoices for receipts, purchase invoices for payments. Amounts must be positive, cannot exceed an invoice's outstanding balance, and cannot be allocated before the invoice date. Any amount not allocated immediately remains an advance (`unallocated_amount`). The API returns the payment number, posted journal, allocations, allocated/unallocated totals, and payment status. Document `paid_amount`, `balance`, `payment_mode`, and `paid_on` update in the same transaction as the journal and allocation. Derive the UI payment badge as Paid when balance is zero, Partially Paid when both paid amount and balance are positive, and Unpaid when paid amount is zero.
 
@@ -849,7 +944,11 @@ Payment numbers are gapless per direction and financial year (`RC-{year}-{sequen
 
 ### Allocate an existing advance
 
-Use `POST /payments/{id}/allocations` to apply an existing receipt/payment advance to one or more subsequently issued invoices:
+Use `POST /payments/{id}/allocations` to apply an existing receipt/payment advance to one or more subsequently issued invoices. Send an `Idempotency-Key` header (8–100 characters containing only letters, numbers, `.`, `_`, `:`, or `-`):
+
+```http
+Idempotency-Key: advance-allocation-0001
+```
 
 ```json
 {
@@ -858,6 +957,12 @@ Use `POST /payments/{id}/allocations` to apply an existing receipt/payment advan
   "allocations": [{ "document_id": 10, "amount": "10.00" }]
 }
 ```
+
+Before the Phase 3 change, the request required no idempotency header; a retry could create another allocation and journal. The body above remains unchanged. On success, the endpoint still returns HTTP `200` with `{ "data": <payment detail> }`.
+
+- Missing key on an otherwise valid request: HTTP `422`, Laravel validation response with `errors.idempotency_key`.
+- Same key and same request: HTTP `200`, returns the original response body and creates no allocation or journal on replay.
+- Same key with a different request: HTTP `409`, `{ "message": "This Idempotency-Key was already used with a different allocation request." }`.
 
 The allocation date needs an open financial year and unlocked period. The payment must have enough unallocated value. The endpoint updates invoice balances and creates a separate balanced advance-transfer journal; previous allocation events remain in the payment history.
 
@@ -891,79 +996,13 @@ Razorpay is optional. Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `R
 }
 ```
 
-The response contains the public `key_id`, provider `gateway_order_id`, integer `amount_minor` (paise for INR), currency, and status for the Razorpay Checkout client. The invoice must be an issued sales invoice; amount cannot exceed its current outstanding balance when the order is created. If checkout results in a captured payment, Razorpay must POST its event to `POST /payments/razorpay/webhook`. The API verifies `X-Razorpay-Signature` against the exact raw request body using the configured webhook secret. Only a verified `payment.captured` event creates a receipt; duplicate capture events are safe, and the captured amount/currency must match the order. Do not mark an invoice paid based on a browser callback alone.
+The response contains the public `key_id`, provider `gateway_order_id`, integer `amount_minor` (paise for INR), currency, and status for the Razorpay Checkout client. The invoice must be an issued sales invoice; amount cannot exceed its current outstanding balance when the order is created. If checkout results in a captured payment, Razorpay must POST its event to `POST /payments/razorpay/webhook`. The API verifies `X-Razorpay-Signature` against the exact raw request body using the configured webhook secret and requires Razorpay's `X-Razorpay-Event-Id` header. Only a verified `payment.captured` event matching the order's amount and currency creates a receipt. Event ID plus payment ID makes processing idempotent. Do not mark an invoice paid based on a browser callback alone.
 
-Use HTTPS in production and configure the Razorpay dashboard webhook URL and secret to match `RAZORPAY_WEBHOOK_SECRET`. Captured payments are assigned to a currently open financial year and unlocked accounting date; configure year/period controls before enabling live checkout.
+Use HTTPS in production and configure the Razorpay dashboard webhook URL and secret to match `RAZORPAY_WEBHOOK_SECRET`. A captured payment is dated from Razorpay's UTC capture timestamp and posted in the open financial year containing that date, even when the invoice belongs to an earlier year; the receipt remains allocated to that invoice. The capture date must not be period-locked. Partial/over captures, currency mismatches, captures against expired/cancelled orders, changed invoice balances, and captures with a missing/locked financial year are recorded as `needs_review`, logged, and acknowledged with HTTP 200 without posting a receipt. Failed and authorized events are stored idempotently but do not post; they retain the existing `{"received":true,"ignored":true}` response. Duplicate deliveries retain the `{"received":true,"duplicate":true}` response. Review records currently have no API listing or reprocessing route; operations/finance staff must reconcile them outside the frontend until such a route is approved.
 
-## 9. Phase 6 inventory, batches, serials, and low-stock alerts
+Checkout orders expire after `RAZORPAY_ORDER_EXPIRY_MINUTES` (default `1440` minutes). Run Laravel's scheduler (`php artisan schedule:run` from the host scheduler) so the every-15-minute `razorpay:expire-orders` task marks overdue orders expired. A capture received after expiry is recorded for review and acknowledged with HTTP 200; it does not create a receipt. No webhook route or response envelope was added or renamed.
 
-Inventory routes require authentication, `X-Company-ID`, and the `inventory.view` or `inventory.manage` permission. List/report responses use cursor pagination and accept `per_page` from 1 to 100. Quantity values are returned as decimal strings with three fractional digits.
-
-### Stock tracking and document posting
-
-Set `tracking_mode` when creating a product: `none` (default), `batch`, or `serial`. Services must use `none`; all product variants still participate in stock quantity tracking. Product tracking mode cannot change after opening stock or movements have been recorded.
-
-Stock is posted atomically when these documents are issued:
-
-| Document           | Stock effect                                             |
-| ------------------ | -------------------------------------------------------- |
-| `purchase_invoice` | Adds stock                                               |
-| `sales_invoice`    | Removes stock; issuing more than available returns `422` |
-| `sales_return`     | Restores stock                                           |
-| `purchase_return`  | Removes stock                                            |
-
-Stock movements use the document's warehouse and date. A warehouse is required when an invoice/return contains a product line; service-only documents do not need one. Quotes, orders, delivery challans, credit notes, and debit notes do not post inventory movements. Returns must originate from their corresponding issued invoice. Failed stock validation rolls back the document journal and number assignment.
-
-For batch-tracked products, incoming purchase invoices and sales returns require `batch_number` and `expiry_date` on each line. Outgoing invoices and purchase returns select an existing batch using `batch_number`; an optional expiry date must match. Expired batches cannot be sold, but can still be returned. Read batches and their available quantity with:
-
-`GET /inventory/batches?warehouse_id={id}&variant_id={id}&as_of_date=2026-10-31&available_only=true`
-
-Batch document line example:
-
-```json
-{
-  "variant_id": 12,
-  "quantity": "5.000",
-  "unit_price": "100.00",
-  "batch_number": "LOT-2026-01",
-  "expiry_date": "2027-01-31"
-}
-```
-
-For serial-tracked products, quantities must be whole units and each line must contain one unique `serial_numbers` entry per unit (up to 100 serialized units per document). Serials must be available in the selected warehouse to sell or return to a supplier. Sales returns must name a serial from their source invoice; issued returns restore it to stock.
-
-```json
-{
-  "variant_id": 15,
-  "quantity": "2.000",
-  "unit_price": "250.00",
-  "serial_numbers": ["SN-10001", "SN-10002"]
-}
-```
-
-Read serial availability with `GET /inventory/serials?warehouse_id={id}&variant_id={id}&status=available`. Use the source invoice's line serials when preparing returns.
-
-Opening stock is entered through `POST /warehouses/{warehouseId}/opening-stock`. For batch-tracked products, include `batch_number` and `expiry_date`; for serial-tracked products, include one `serial_numbers` value per whole unit. Opening stock is the ledger baseline and cannot be changed for a variant/warehouse after its first movement.
-
-### Inventory reads and reorder thresholds
-
-- `GET /inventory/stock?warehouse_id={id}&as_of_date=2026-10-31` — quantity by active product variant and warehouse as of a date. Omit `warehouse_id` to paginate all active warehouse balances; optionally filter `variant_id` or prefix `q`.
-- `GET /inventory/movements?warehouse_id={id}&variant_id={id}&from_date=2026-04-01&to_date=2026-10-31` — immutable receipt, issue, and return events, with source invoice, unit cost, batch, and serial details.
-- `PUT /inventory/reorder-levels` — set thresholds in a bounded batch:
-
-```json
-{
-  "warehouse_id": 3,
-  "items": [{ "variant_id": 12, "reorder_level": "10.000" }]
-}
-```
-
-- `GET /inventory/reorder-levels?warehouse_id={id}` — read configured thresholds.
-- `GET /inventory/low-stock?warehouse_id={id}` — find variants whose on-hand balance is at or below a positive reorder level. Alerts are pull-based; poll this paginated endpoint when opening/refreshing inventory views rather than generating one request per product.
-
-The stock report aggregates opening balances and indexed movement rows in SQL; it does not load document lines to calculate each product balance. Inventory movements include unit-cost snapshots, but Phase 6 does not post inventory-asset/COGS journals or include stock valuation/accounting reports.
-
-## 10. Phase 7 compliance preparation and reports
+## 9. Phase 7 compliance preparation and reports
 
 Compliance endpoints require authentication, `X-Company-ID`, and the `compliance.view` or `compliance.manage` permission. All report requests require `from_date` and `to_date` in `YYYY-MM-DD` format and are limited to 367 calendar days. Reports include issued invoices and returns only, are company-scoped, and use SQL aggregation plus cursor pagination for row-level results.
 
@@ -1002,7 +1041,7 @@ Prepare an e-way bill request from an issued sales or purchase invoice:
 
 `vehicle_number` is required for road transport. The request creates only a local payload snapshot. Use `GET /compliance/submissions?type=einvoice&per_page=25` to list preparation records and `GET /compliance/submissions/{submissionId}` to retrieve one. An issued trading document remains immutable; this phase does not attach portal IRNs or perform portal cancellation.
 
-## 11. Phase 8 output and data exchange
+## 10. Phase 8 output and data exchange
 
 Output routes use the selected company, require authentication and company context, and only render or share issued documents. Permission requirements are listed above.
 
@@ -1021,7 +1060,7 @@ Output routes use the selected company, require authentication and company conte
   - display line/totals tax as `IGST 18.0%` for inter-state supply or separate `CGST 9.0%` and `SGST 9.0%` values for intra-state supply, using the API-calculated amounts;
   - render amount-in-words from the API when provided, otherwise use Indian amount words, for example `INR Sixteen Thousand, Five Hundred Rupees Only.`;
   - Journal Vouchers have only `Account`, `Debit`, and `Credit` columns, no narration column, and must have equal debit and credit totals before generating the PDF;
-  - do not render warehouse, ship-from, discount, SKU, batch, expiry, serial-number, transport, e-way bill, round-off, extra-charge, item-term, billing-period, or tax-inclusive-toggle data.
+  - do not render ship-from, discount, SKU, transport, e-way bill, round-off, extra-charge, item-term, billing-period, or tax-inclusive-toggle data.
 - `GET /sales/documents/{id}/pdf` and `GET /purchases/documents/{id}/pdf` — existing Laravel PDF compatibility endpoints remain available for issued documents. They are not the source for a new frontend PDF layout. Draft or cross-company documents are not rendered. Configure the private invoice-PDF storage disk on every API host.
 - `POST /sales/documents/{id}/email` or `POST /purchases/documents/{id}/email` — existing manual document email route. It queues an email with the PDF attachment. Uses the party email by default; optional JSON body `{ "email": "accounts@example.com" }` overrides it. Send an `Idempotency-Key` header (8–100 allowed characters). The response is `202` with a queued delivery record.
 - `POST /sales/documents/{id}/resend-email` — admin resend route for an issued original tax invoice. This is a separate delivery attempt and does not change the invoice or its accounting entry.
@@ -1053,11 +1092,13 @@ customer,Example Customer,Example Customer Pvt Ltd,27AAPFU0939F1ZV,accounts@exam
 - `POST /data-exchange/import/products` — multipart form-data field `file` (`.csv` or `.xlsx`); use the company-local `unit_id`, `hsn_sac_code_id`, and `tax_rate_id` from the export/reference APIs. Exact column header:
 
 ```csv
-type,name,sku,description,unit_id,hsn_sac_code_id,tax_rate_id,tracking_mode
-product,Example Item,ITEM-001,Sample item,1,1,1,none
+type,name,sku,description,unit_id,hsn_sac_code_id,tax_rate_id
+product,Example Item,ITEM-001,Sample item,1,1,1
 ```
 
-Product import creates a default variant. Services must use `tracking_mode=none`; IDs from another company are rejected. Imports create new records and do not update/merge existing records.
+Product import creates a default item relation; IDs from another company are rejected. Imports create new records and do not update/merge existing records. SKU values are trimmed and compared case-insensitively across product and item-relation records for the selected company, including duplicate rows in the file. A conflict rejects the import with the offending spreadsheet row number; the import is all-or-nothing. The database does not yet enforce a single cross-table SKU namespace for direct database writes.
+
+The backend creates a default variant automatically when a product is created through `POST /products` or product CSV/XLSX import. There are no registered variant CRUD routes and no variant seeder. Use the returned default variant ID for price-list entries and catalog-based document lines; the standard product endpoint does not accept a caller-provided SKU or variant array.
 
 ### Delivery status
 
@@ -1069,7 +1110,7 @@ Product import creates a default variant. Services must use `tracking_mode=none`
 
 Shopify/WooCommerce synchronization is optional in the audit and is not included in this phase; no storefront credentials, product mapping, or order-sync rules were supplied. The existing Sanctum REST API remains the supported integration surface.
 
-## 12. Phase 9 hardening
+## 11. Phase 9 hardening
 
 Hardening is enforced by the API; frontend checks are additional UX, not a replacement for server controls.
 
@@ -1081,58 +1122,56 @@ Hardening is enforced by the API; frontend checks are additional UX, not a repla
 - **Query and server load:** development and test environments throw on accidental lazy-loaded relations so missing eager loads are found before deployment. Keep lists paginated (`per_page` max 100), use bounded report periods, and let queued email/payment tasks finish in workers rather than retrying them rapidly from the UI.
 - **Deployment boundary:** TLS, request-body limits, response compression, Redis-backed cache/session/queue stores, and worker supervision are deployment responsibilities. Production must set `APP_DEBUG=false`; the API does not expose a diagnostic endpoint containing environment or infrastructure details.
 
-## 13. End-to-end data handoff
+## 12. End-to-end data handoff
 
 Use the API response IDs as the foreign-key values in later requests; do not hardcode the sample IDs in this guide.
 
 1. **Session and tenant context:** login/register -> save `access_token` and selected `company.id` -> attach `Authorization` and `X-Company-ID`.
 2. **Form reference data:** call `/gst/states`, `/masters/units`, `/masters/hsn-sac-codes`, and `/masters/tax-rates` as required. Use each option's `id` in later forms and the state `code` as the state value.
-3. **Product setup:** choose `unit_id`; choose the HSN record whose `type` matches product/service; optionally choose `tax_rate_id`; create product -> retain `product.id` and the default `variants[].id`.
+3. **Product setup:** create a service item through `POST /products` using its supported fields, or import product/service records using the CSV/XLSX contract. Retain the record ID and use its detail response to retrieve the generated default item ID for pricing and catalog-based document lines.
 4. **Party setup:** create/update a party with billing and/or shipping addresses. Keep its `id` for subsequent party detail/edit screens.
-5. **Pricing:** create a price list and use product variant IDs as `items[].variant_id`; alternatively post them later to `/price-lists/{id}/items`. Fetch item rows from that paginated route.
-6. **Warehouse stock:** create a warehouse (and optional branch) -> post `variant_id` values for active product variants with quantity/cost -> refresh the opening-stock list.
-7. **Mutations:** after create/update, use the returned `data` object to refresh local state; after `204`, remove the row locally or refresh its page. For an upsert response that returns a paginator, refresh the affected list/page.
-8. **Sales and purchases:** create an invoice draft from a selected party, financial year, product variant, and tax master; issue it only after review. Use the returned document totals and journal link in the detail view. Convert an issued invoice to a return/credit/debit note rather than editing or cancelling its posted accounting entry.
-9. **Payments:** record a receipt/payment against issued invoices; keep any remainder as an advance and allocate it later. Refresh the invoice's `paid_amount`/`balance`, payment history, and aging report from the API after successful posting.
+5. **Pricing:** create a price list and use the generated default item IDs as `items[].variant_id`; alternatively post them later to `/price-lists/{id}/items`. Fetch item rows from that paginated route.
+6. **Mutations:** after create/update, use the returned `data` object to refresh local state; after `204`, remove the row locally or refresh its page. For an upsert response that returns a paginator, refresh the affected list/page.
+7. **Sales and purchases:** create an invoice draft from a selected party, financial year, product variant, and tax master; issue it only after review. Use the returned document totals and journal link in the detail view. Convert an issued invoice to a return/credit/debit note rather than editing or cancelling its posted accounting entry.
+8. **Payments:** record a receipt/payment against issued invoices; keep any remainder as an advance and allocate it later. Refresh the invoice's `paid_amount`/`balance`, payment history, and aging report from the API after successful posting.
 
 Suggested frontend query/cache keys should include the selected company ID, for example `["products", companyId, filters, page]`; clear or replace company-scoped cached data when the user switches companies or logs out. Debounce prefix-search input and wait until it has at least two characters before sending `q`. Avoid issuing a request for every keystroke.
 
-## 14. Roles and UI access
+## 13. Roles and UI access
 
 The API enforces permissions even if the UI hides controls. Use the company-specific `role` and `permissions` returned in login or `/auth/me` for UI gating, and handle `403` responses. `GET /permissions` is only the global permission catalogue, not the caller's effective permissions.
 
 | Role         | Company data                                                                                                                                                                                                                                                                            |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owner`      | Read/manage company, members, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, document output, data import/export, reminders, period locks, and audit history                                                |
+| `owner`      | Read/manage company, members, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, document output, data import/export, reminders, period locks, and audit history                                                |
 | `admin`      | Same management permissions as owner; the final owner cannot be removed/demoted if it would leave the company without an owner                                                                                                                                                          |
-| `accountant` | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, document output, data exports, and reports; can manage accounting, payments, inventory, compliance, document email, data import, and reminders |
-| `viewer`     | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, inventory, compliance, PDFs, WhatsApp share links, and data exports; no write permissions or audit-history access                                                     |
+| `accountant` | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, document output, data exports, and reports; can manage accounting, payments, compliance, document email, data import, and reminders |
+| `viewer`     | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, PDFs, WhatsApp share links, and data exports; no write permissions or audit-history access                                                     |
 
 `POST /auth/password/change` lets a signed-in user change their password. Company administrators with `members.manage` can call `POST /members/{userId}/password/reset` to issue a temporary password and set `must_change_password`. There is no self-service "Forgot password" endpoint or public password-reset token flow. The current registration password rule is at least eight characters with uppercase and lowercase letters, numbers, and symbols; login accepts the existing password and does not expose a separate policy description endpoint.
 
-## 15. Recommended frontend flow
+## 14. Recommended frontend flow
 
 1. Register or log in, then keep the returned token according to the frontend's security policy.
 2. Load `/auth/me`; let the user select a company if they belong to multiple.
 3. For the selected company, load required reference data (states, units, HSN/SAC codes, tax rates) and paginated lists as the user visits screens.
-4. Create masters before products that reference them; create products/variants before price list items and opening stock.
+4. Create masters before product/service records that reference them; create or import those records before adding price-list items.
 5. On submit, show server validation errors next to fields and keep entered values.
 6. On logout, call `/auth/logout` and clear the client session.
 7. For payment screens, show current invoice balance before allocation, send a unique idempotency key per payment action, and display posted/unallocated balances from the response. Use the queued reminder endpoint for email reminders rather than sending emails from the browser.
-8. For inventory screens, load a warehouse's stock page and reorder alerts on demand. Fetch available batches/serials only when the selected variant needs them; issue stock-affecting invoices only after showing the server's available quantity and preserve `422` field errors.
-9. For compliance screens, request reports only for the selected date range and show that GSTR-3B values are estimates. Show compliance payloads as "prepared, not submitted" until a configured provider actually confirms an IRN/e-way bill.
-10. For output, open authenticated PDF routes with the bearer token; show email delivery as queued until its status is `sent` by polling the document `/shares` endpoint; treat WhatsApp as a user-initiated external link. For CSV/XLSX imports, keep the selected file and display row errors from `422` without assuming partial imports.
-11. For GST documents, load `/company/seller-settings`, the party, seller state, place of supply, and document response before rendering the frontend PDF. Keep the frontend PDF layout shared across Tax Invoice, Quotation, Proforma, and Journal Voucher. Generate JS PDFs client-side; do not wait for a Laravel PDF layout endpoint.
+8. For compliance screens, request reports only for the selected date range and show that GSTR-3B values are estimates. Show compliance payloads as "prepared, not submitted" until a configured provider actually confirms an IRN/e-way bill.
+9. For output, open authenticated PDF routes with the bearer token; show email delivery as queued until its status is `sent` by polling the document `/shares` endpoint; treat WhatsApp as a user-initiated external link. For CSV/XLSX imports, keep the selected file and display row errors from `422` without assuming partial imports.
+10. For GST documents, load `/company/seller-settings`, the party, seller state, place of supply, and document response before rendering the frontend PDF. Keep the frontend PDF layout shared across Tax Invoice, Quotation, Proforma, and Journal Voucher. Generate JS PDFs client-side; do not wait for a Laravel PDF layout endpoint.
 
-The importable Phase 2 request sequence for Postman is in [the Phase 2 collection](postman/phase2-masters.postman_collection.json); Phase 3 requests are in [the Phase 3 collection](postman/phase3-accounting.postman_collection.json), Phase 4 requests are in [the Phase 4 collection](postman/phase4-sales-purchases.postman_collection.json), Phase 5 requests are in [the Phase 5 collection](postman/phase5-payments.postman_collection.json), Phase 6 requests are in [the Phase 6 collection](postman/phase6-inventory.postman_collection.json), Phase 7 requests are in [the Phase 7 collection](postman/phase7-compliance.postman_collection.json), and Phase 8 outputs can be tested using the API endpoints above and the [Phase 8 collection](postman/phase8-output-integrations.postman_collection.json). See [README.md](README.md) for running the Laravel API.
+The importable Phase 2 request sequence for Postman is in [the Phase 2 collection](postman/phase2-masters.postman_collection.json); Phase 3 requests are in [the Phase 3 collection](postman/phase3-accounting.postman_collection.json), Phase 4 requests are in [the Phase 4 collection](postman/phase4-sales-purchases.postman_collection.json), Phase 5 requests are in [the Phase 5 collection](postman/phase5-payments.postman_collection.json), Phase 7 requests are in [the Phase 7 collection](postman/phase7-compliance.postman_collection.json), and Phase 8 outputs can be tested using the API endpoints above and the [Phase 8 collection](postman/phase8-output-integrations.postman_collection.json). See [README.md](README.md) for running the Laravel API.
 
-## 16. Comparison gaps and contract decisions
+## 15. Comparison gaps and contract decisions
 
 This section reconciles the frontend/API comparison with the code currently in this repository. “Current” describes implemented behavior; “needed/proposed” is a backend contract or deployment decision, not a feature the frontend can call today. The backend owner should confirm any different contract and update this guide when it ships.
 
 ### Revised comparison status and implementation priority
 
-Several authentication contracts have shipped since the earlier comparison. Remaining work includes production policy and deployment decisions; this section distinguishes those from implemented behavior:
+Several authentication and finance contracts have shipped since the earlier comparison. Remaining work includes production policy and deployment decisions; this section distinguishes those from implemented behavior:
 
 1. **Production account provisioning policy:** Production registration/bootstrap policy remains to be decided.
 2. **Permission-error contract:** company memberships include a role and effective permission names in login and `/auth/me`. The frontend can use these for UI gating, while the API remains authoritative for access checks.
@@ -1153,7 +1192,7 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 6. **Registration/invitations — production policy unresolved.** `/auth/register` is public and provisions a user, company, owner membership, and token. Invitations are available for existing users, and accepted invitations require a password change. Backend/operations must decide how to disable or protect registration in production and how the first administrator is provisioned.
 
-7. **Login protection/audit integrity — partly implemented.** Login/register are throttled at six requests per minute, and failed sign-in attempts increment a per-account counter with account lockout after the configured threshold. Administrators are exempt from lockout. Login success, login failure, logout, password changes, token revocation, and account lockout are audited. The `/audit-logs` endpoint reads records scoped to the selected company; successful login is recorded without a company ID and therefore is not part of that company list. The audit table includes previous-hash and chain-hash fields, and database triggers prohibit updates/deletes on SQLite and MySQL; backend/security owners should still verify chain guarantees and define retention and operational verification.
+7. **Login protection/audit integrity — partly implemented.** Login/register are throttled at six requests per minute, and failed sign-in attempts increment a per-account counter with account lockout after the configured threshold; administrators are subject to the same lockout as other accounts. Login success, login failure, logout, password changes, token revocation, and account lockout are audited. The `/audit-logs` endpoint reads records scoped to the selected company; successful login is recorded without a company ID and therefore is not part of that company list. The audit table includes previous-hash and chain-hash fields, and database triggers prohibit updates/deletes on SQLite and MySQL; backend/security owners should still verify chain guarantees and define retention and operational verification.
 
 ### P1: product and API contracts
 
@@ -1161,17 +1200,611 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 9. **OpenAPI — a repository spec and `/api/v1/openapi.json` route are present.** The frontend can retrieve or inspect `resources/openapi.json`, but confirm it remains synchronized with route changes and covers companies, masters, parties, nullable fields, enums, pagination, and the agreed error schema. Do not assume generated client types exist unless this specification is explicitly used by a build step.
 
-10. **Maker-checker — UI workflow not implemented.** The server may return `approval.view`, `approval.review`, and `payment.release` permissions; the frontend recognizes these grants but does not yet expose approval or payment-release actions. Current company roles are `owner`, `admin`, `accountant`, and `viewer`. Trading documents use `draft`, `issued`, and `cancelled`; journals use `draft` and `posted`. Backend/product owners must define approval states and allowed transitions before the frontend builds approval actions.
+10. **Maker-checker — API workflow implemented; frontend actions remain to be built.** `GET /approvals`, `POST /approvals/{approval}/approve`, and `POST /approvals/{approval}/reject` are registered. `approval.view`, `approval.review`, and `payment.release` gate these actions. Pending payment requests, document issues, and standalone journal posts do not affect posted financial data until approved. Requesters cannot approve themselves unless the company owner has enabled `allow_self_approval`; only owner/admin requesters can then self-approve, and the audit event is flagged. Current company roles are `owner`, `admin`, `accountant`, and `viewer`. Trading documents retain `draft`, `issued`, and `cancelled` statuses; journals use `draft` and `posted`.
 
-11. **Legal entities/GSTIN mapping — no separate entity layer.** The current schema exposes a company with one optional GSTIN and branches with optional GSTINs; there is no legal-entity table or entity selector in the API. Backend/product owners must confirm whether company means tenant, legal entity, or another grouping and how multiple GSTIN registrations map to companies/branches before a multi-entity UI is designed.
+11. **Legal entities/GSTIN mapping — separate entity layer and routes implemented.** Use the company-scoped `/legal-entities` resource to manage legal names, optional GSTIN, contact/address data, state, postal code, and currency. Legal entities can own branches and financial years and are available as a dashboard filter. A legal entity's GSTIN is optional; the primary entity cannot be deleted or deactivated. The frontend can build the entity selector against these routes.
 
 12. **Deployment boundary — partly documented, partly unresolved.** The API adds security headers and a request ID to API responses; this does not establish headers for the SPA HTML. SPA/API same-origin hosting through Nginx is a deployment choice, not guaranteed by this API; if origins differ, configure an explicit CORS allow-list. Deployment must confirm TLS/internal-CA arrangements, `APP_DEBUG=false`, and suitable CSP/HSTS/frame/content-type/referrer/permissions headers on the SPA itself. Sales and purchase PDF routes are authenticated, company-scoped routes requiring bearer and company headers; the frontend can download them as blobs. Export routes are similarly authenticated and company-scoped.
 
 ### P2: before go-live or later phases
 
-13. **Session visibility — bearer-token session controls implemented.** Authenticated clients can list sessions and revoke a selected session or all other sessions; login is also subject to a configurable concurrent-session limit. Sanctum bearer-token behavior is the supported client contract; cookie-based stateful SPA authentication is not documented. Any switch to HttpOnly cookies requires a backend contract update.
+13. **Session visibility — bearer-token session controls implemented.** `GET /auth/sessions` lists active sessions; `DELETE /auth/sessions/{tokenId}` revokes one of the signed-in user's tokens, and `DELETE /auth/sessions` revokes all other sessions. Login is also subject to a configurable concurrent-session limit. Sanctum bearer-token behavior is the supported client contract; cookie-based stateful SPA authentication is not documented. Any switch to HttpOnly cookies requires a backend contract update.
 
-14. **Dashboard/reconciliation — not implemented.** There are no dashboard aggregate or reconciliation-exception routes in the current API. The frontend should not expect receivables, payables, cash-position, collections, overdue, GST-liability, pending-approval, or reconciliation summaries from a dashboard endpoint. Those aggregates, company-specific cache behavior, and delivery phase need backend/product planning.
+14. **Dashboard/executive summary — partial implementation delivered; unsupported feeds remain unavailable.** The current `/dashboard/summary` contract is documented below. Reconciliation exceptions, cash flow, attention items, normalized recent activity, and compliance obligations are still unsupported; do not describe the dashboard or executive view as fully live.
+
+#### Current dashboard/executive summary implementation (Phase 3)
+
+`GET /api/v1/dashboard/summary` keeps its existing path and top-level response keys. It requires authentication, a valid selected `X-Company-ID` membership/scoped token, and `accounting.report.view`. Each widget checks its existing company permission before querying: sales uses `sales.view`; receivables requires `payment.view` + `sales.view`; payables requires `payment.view` + `purchase.view`; collections requires `payment.view` + `sales.view`; cash position requires `payment.view` + `accounting.report.view`; GST estimate requires `compliance.view` + `sales.view` + `purchase.view`; customer credits requires `sales.view` + `party.view`; top customers requires `payment.view` + `party.view`; pending approvals requires `approval.view`. Unauthorized widgets return `value: null`, `available: false`, and `reason: "permission_required"`; legacy aliases are null where access is denied.
+
+Optional query parameters:
+
+| Parameter | Behavior |
+|---|---|
+| `from_date` | Inclusive period start; defaults to the first day of the company-local current month. |
+| `to_date` | Inclusive period end; defaults to `as_of_date`. |
+| `as_of_date` | Defaults to today in the company's IANA timezone; future dates are rejected. |
+| `financial_year_id` | Must belong to the selected company (and selected legal entity, if supplied); all three dates must fall within that FY. |
+| `include_all_financial_years` | Strict boolean, default `false`; `true` permits a period crossing FY boundaries and cannot be combined with `financial_year_id`. |
+| `legal_entity_id` | Must belong to the selected company; limits available FYs and associated source queries. |
+
+`from_date <= to_date <= as_of_date` is required. Invalid dates, incompatible selectors, out-of-year dates, and a trend with more than 366 buckets return 422. When no FY exists, empty seeded companies continue to return a valid empty response for compatibility. Selected FY filters period-flow queries; balance queries include all relevant company FYs through `as_of_date`.
+
+The existing top-level `as_of_date`, `period`, `legal_entity_id`, `receivables`, `payables`, `cash_position`, `collections`, `estimated_gst_liability`, and `pending_approvals` remain. Additive `meta` includes selected `company_id`, company `currency` and `timezone`, exact dates, selected `financial_year_id` and its name/range (or `null`), `include_all_financial_years`, comparison period, and UTC `generated_at`. Money is serialized as decimal strings; counts are integers. Each canonical `metrics` entry carries `value`, `available`, `metric_type`, currency, and period or as-of date. A real zero is available zero; unsupported or unauthorized data is never converted to zero.
+
+Implemented metric keys are `billed_sales`, `tax_collected` (display label **Tax on sales**), `total_invoiced`, `collections`, `customer_advances`, `customer_credits`, `receivables`, `payables`, `overdue_receivables`, `receivables_no_due_date`, `cash_position`, `estimated_gst_liability`, `draft_invoices`, `receivables_aging`, `payables_aging`, `revenue_trend`, `collections_trend`, `top_customers`, and `pending_approvals`. Aging returns `current`, `1_30`, `31_60`, `61_90`, and `over_90` buckets with invoice counts and exact amounts. Trend rows include inclusive `period_start`/`period_end` and amounts; bucket size is daily through 31 days, weekly (Monday-start) through 186 days, monthly thereafter, with zero-filled periods and a 366-row cap. Comparisons use the immediately preceding equal-length period. Missing prior data, zero baseline, and negative baseline are represented as unavailable comparison reasons rather than fabricated percentages.
+
+Current wire shapes for complex metric values are: `receivables` and `payables` use `amount` and `invoice_count`; `overdue_receivables` uses `amount`, `invoice_count`, and optional `due_date_rule`; `receivables_aging` and `payables_aging` carry aging rows separately; `draft_invoices` uses `invoice_count` and `amount`; trend rows carry direct `billed_sales.amount` or `collections.amount` values; top-customer rows use `party_id`, `name`, `outstanding_amount`, and `rank`. Every metric remains wrapped with `available` and `value` (or `value: null`, `available: false`, and `reason`). The frontend consumes these current shapes rather than the historical proposal examples below.
+
+The frontend observed `meta.timezone: null` for one configured company. The contract requires an IANA timezone string; populate it from the company setting or an explicit effective default. Until then, the frontend displays “not configured” and does not infer a timezone.
+
+Calculation semantics:
+
+- Billed sales is ex-tax `subtotal` from issued documents with posted journals: sales invoices less returns/credit notes in their own `document_date` periods. Drafts and non-accounting documents are excluded. The codebase has no sales debit-note type. `total_invoiced` applies the same signed document set to `grand_total`; the established TDS/TCS/reverse-charge adjustments remain part of that total.
+- Sales tax components (CGST/SGST/IGST/cess) are net tax charged on those posted sales documents by `document_date`; this is not cash collected. Display it as “Tax on sales.”
+- Collections are posted receipts by `payment_date`, including unallocated receipts. Customer advances are separately reported; credit notes are separately reported and do not reduce invoice balances because no credit-note allocation source exists.
+- Receivables/payables and aging use issued invoices' `grand_total` less posted allocations through `as_of_date`. Missing `due_date` uses `document_date`, matching `/payments/outstanding-aging`; those balances have a separate `receivables_no_due_date` metric and still occupy the matching aging bucket. The effective date also drives overdue: a missing due date is overdue when its document date is before `as_of_date`; due today is current, not overdue.
+- Cash position sums posted journal lines through `as_of_date` on accounts linked to company payment methods. The source does not identify internal transfers, so no cash-flow series is exposed.
+- `estimated_gst_liability` remains an estimate only, sourced from issued sales/purchase invoice tax totals through `as_of_date`. It does not net returns/credit notes or calculate input-tax eligibility, statutory set-off, or a filing amount; it is not a filed or final liability.
+
+The following canonical entries are explicitly `not_supported`, not zero: `cash_flow` (no reliable internal-transfer classifier), `attention_items` (no authoritative feed), `recent_activity` (no normalized authorized action/outcome feed), `reconciliation_exceptions` (no bank-reconciliation exception source/route), and `compliance_items` (due dates/owners/status obligations are not modeled). No item may be labeled “filed” without authoritative backend confirmation. The remaining fields in the executive mock screens therefore still require backend sources.
+
+#### Historical dashboard contract proposal and decision record (superseded by current implementation above)
+
+#### Proposed dashboard/executive response — pending approval; not implemented
+
+The following contract reflects the finance rules supplied on 2026-11-27. It is a proposal only. The existing endpoint remains the compatibility baseline until its response-shape and semantic changes are approved and implemented.
+
+Request example:
+
+```text
+GET /api/v1/dashboard/summary?from_date=2026-04-30&to_date=2026-04-30&as_of_date=2026-04-30&financial_year_id=42
+Authorization: Bearer {token}
+X-Company-ID: 7
+```
+
+Optional filters are existing `from_date`, `as_of_date`, `legal_entity_id`, plus `to_date`, `financial_year_id`, and `include_all_financial_years`. All new parameters are optional. Date inputs are `YYYY-MM-DD`; ranges are inclusive. `to_date` defaults to `as_of_date`. `as_of_date` cannot be in the future. The optional `include_all_financial_years` is a strict boolean, default false; it cannot be combined with `financial_year_id`. With a selected `financial_year_id`, every supplied date must be inside that company-owned financial year or return 422. With neither selector nor flag, use the current financial year by company-local date and reject out-of-year dates with a 422 that identifies `include_all_financial_years=true`. With `include_all_financial_years=true`, ranges may cross financial years. Invalid dates, from-after-to, future as-of, and incompatible selectors return 422; never clamp silently.
+
+Trend buckets: daily for ranges up to 31 days, weekly (Monday start) up to 186 days, monthly for longer ranges; zero-fill empty buckets and reject any request whose generated trend exceeds 366 buckets. Boundaries use the company's timezone, but date-only sales/payment/journal fields are never timezone-shifted. The comparison period is the immediately preceding equal-length range. If it contains no posted data or predates the first financial year, the comparison is `no_data_in_period`. For an available comparison, absolute change remains available; percentage change is unavailable with `zero_baseline` if the prior amount is zero/absent and `negative_baseline` if it is negative. Never emit zero/100%, infinity, or NaN as a substitute for an undefined percentage. Prior-year same-dates comparison is not included.
+
+Rule summary:
+
+| Request | Proposed behavior |
+|---|---|
+| no year ID, no all-years flag | Current financial year by company timezone; all dates must fit, else 422 |
+| `financial_year_id` supplied | Dates must fit that selected company's year, else 422 |
+| `include_all_financial_years=true` | Cross-year dates allowed |
+| year ID and all-years flag together | 422 |
+| `include_all_financial_years` not a boolean | 422 |
+| `as_of_date` future, dates reversed, or date outside selected FY | 422; no clamping |
+
+Example requests:
+
+```text
+GET /api/v1/dashboard/summary?from_date=2026-04-01&to_date=2026-06-30&as_of_date=2026-06-30
+GET /api/v1/dashboard/summary?from_date=2027-03-30&to_date=2027-04-02&as_of_date=2027-04-02&include_all_financial_years=true
+GET /api/v1/dashboard/summary?from_date=2027-03-30&to_date=2027-04-02&financial_year_id=42
+```
+
+The second request crosses April 1 under the all-years selector. The third returns 422 if either endpoint is outside financial year 42.
+
+Each canonical entry in `metrics` uses this shape:
+
+```json
+{
+  "available_flow_example": {
+    "value": "<exact decimal string, integer, array, or object>",
+    "available": true,
+    "metric_type": "flow",
+    "period": {"from_date": "2026-04-01", "to_date": "2026-04-30"},
+    "currency": "INR"
+  },
+  "available_balance_example": {
+    "value": "<exact decimal string, integer, array, or object>",
+    "available": true,
+    "metric_type": "balance",
+    "as_of_date": "2026-04-30",
+    "currency": "INR"
+  },
+  "unavailable_example": {
+    "value": null,
+    "available": false,
+    "reason": "permission_required",
+    "metric_type": "flow",
+    "period": {"from_date": "2026-04-01", "to_date": "2026-04-30"}
+  }
+}
+```
+
+Money remains exact decimal strings; counts remain integers. The fixed unavailable reason codes are `permission_required`, `not_supported`, `no_data_in_period`, `currency_mixed`, `forbidden_scope`, `zero_baseline`, and `negative_baseline`. A real zero is available (`{"value": 0, "available": true}`); unsupported and unauthorized metrics have no value. `no_data_in_period` means no posted rows in the comparison period; zero/negative-baseline codes mean data exists but percentage change is mathematically undefined. Comparison entries use the same availability wrapper. For an available comparison, `value` contains previous-period dates, previous amount/count, absolute change, percentage-change wrapper, and direction; absolute change may remain available when the percentage wrapper is unavailable.
+
+The proposed permission matrix keeps the existing `accounting.report.view` route gate and checks each widget's company-scoped permission before running its queries:
+
+| Metric/widget | Required existing company permission(s) |
+|---|---|
+| Sales (excl. tax), total invoiced, sales-tax-by-type and revenue trend; draft invoices | `sales.view` |
+| Receivables, payables, overdue receivables, no-due-date invoices, aging, collections, customer advances and collections trend | `payment.view` and `sales.view` |
+| Customer credits from issued sales credit notes/returns | `sales.view` and `party.view` |
+| Cash position and cash-flow trend | `accounting.report.view` and `payment.view` |
+| Estimated GST (sales/purchase tax source) | `compliance.view`, `sales.view`, and `purchase.view` |
+| Pending approvals | `approval.view` |
+| Recent activity | `audit.view` |
+| Top customers (balances and party names) | `payment.view` and `party.view` |
+| Compliance obligations | `compliance.view`; currently unavailable because due-date/owner obligations are not stored |
+| Attention items | All permissions for contributing domains; currently unavailable because no attention feed exists |
+| Reconciliation exceptions | `accounting.view`; currently unavailable because no bank-reconciliation exception source/route exists |
+
+Combined metrics may not include a source domain unless the caller has every permission listed for that metric. `not_supported` takes precedence for data that the backend cannot produce. Company membership and scoped-token authorization are checked for every request and source query. Do not infer metrics in the browser or from other widgets.
+
+Every `metrics.*` wrapper includes `currency` and `metric_type` plus `period` (flows) or `as_of_date` (balances). The top-level `meta` repeats the selected range/company currency/timezone for convenient display. Metric classification:
+
+| Metric | Type / reference date |
+|---|---|
+| `billed_sales`, `tax_collected`, `total_invoiced`, `collections`, `revenue_trend`, `collections_trend` | `flow`, selected period |
+| `receivables`, `payables`, `overdue_receivables`, `receivables_no_due_date`, `receivables_aging`, `payables_aging`, `customer_advances`, `customer_credits`, `cash_position`, `top_customers` | `balance`, `as_of_date` |
+| `draft_invoices`, `pending_approvals`, `reconciliation_exceptions`, `attention_items`, `compliance_items` | `balance`, `as_of_date` |
+| `cash_flow` | `flow`, selected period |
+| `recent_activity` | `flow`, selected period |
+
+The proposed metric meanings and frontend labels are:
+
+- **Sales (excl. tax):** sum `subtotal` for issued sales invoices and supported sales returns/credit notes, less the latter in their own document-date period. Issued documents with posted accounting journals count; drafts, cancelled, quotations, estimates, proformas, sales orders, and delivery challans do not. In the current implementation, `subtotal` is the sum of each line's taxable amount after its line-level percentage discount and before tax. Returns created from an invoice copy source-line discount snapshots. There is no document-level discount field. The backend currently has no `sales_debit_note` document type, so debit notes are unavailable until one exists.
+- **Tax collected:** proposed field is tax charged on the included issued sales documents, not cash receipts of tax. Return CGST, SGST, and IGST separately, and cess separately if included; credit/return tax reduces the same component in its document-date period. “Tax collected” may mislead users because this is invoiced tax, not cash-collected tax; approval is needed to use “Tax on sales” instead or retain the requested label with explanatory text.
+- **Total invoiced (incl. tax):** separate metric: sum `grand_total` on the same included documents, with returns/credit notes subtracted in their own periods. Never add it to or compare it against ex-tax billed sales.
+- Existing receivables, overdue and aging use `grand_total` less posted allocations; collection comparisons use posted receipt amounts by `payment_date`. Base-currency money carries the company currency in response metadata and/or each metric wrapper.
+- `subtotal` is after line-level percentage discounts have been applied and before tax. Gross quantity × unit price is reduced by the line's `discount_percent`, then taxable amount is calculated. No separate document-level discount is stored.
+- **Round-off and total identity:** there is no `round_off` column or separate round-off amount, and no document-level discount total. The current server computes `grand_total = subtotal + CGST + SGST + IGST + cess - reverse-charge tax (when applicable) - TDS + TCS`. Thus `subtotal + tax + round_off = grand_total` is not a valid invariant for every current document. To meet that simpler identity, define tax as including cess and restrict test documents to cases without reverse charge, TDS, or TCS; otherwise test the exact expanded formula. The request to include a rounded total cannot be satisfied by an explicit round-off field until one is added; no schema change has been approved.
+- Collections use posted receipts by `payment_date`; unallocated receipt advances are included in collections and separately exposed as customer advances. Failed, pending-approval, and review-only payments are excluded.
+- **Customer credit:** total `grand_total` of issued sales credit notes/returns by party as of date. `source_document_id` is reference-only and never reduces invoice outstanding, aging, or collections. The current allocation service cannot allocate credit notes. Frontend must not subtract customer credit from invoice balances. A future minimal allocation design should link credit note, invoice, amount and date, post through ledger, and enforce idempotency and approval rules.
+- **Overdue receivables:** issued sales invoices with positive `grand_total`-based outstanding after posted allocations and a non-null `due_date` earlier than company-local as-of date. Due today is not overdue; missing due date is excluded and reported separately as `no_due_date`. Include amount, invoice count, and aging buckets. Payables overdue is not part of this KPI. **Conflict needing approval:** `/payments/outstanding-aging` currently substitutes `document_date` for missing due dates, so its overdue buckets will disagree with this rule for invoices without due dates. Preserving that endpoint's behavior conflicts with “must always agree”; choose whether to change its missing-due-date logic or keep dashboard overdue unavailable / revise the no-due-date rule. Unallocated credit does not reduce overdue.
+- Balances (receivables, payables, overdue, cash/bank, customer credit) are as-of balances from all relevant posted source records through `as_of_date`, irrespective of selected FY. Receivables/customer credit come from documents plus posted allocations; cash comes from posted journal lines. Do not sum ledger receivable control totals together with document balances. Flows (sales, total invoiced, tax, receipts and cash movement) are period flows. Include `metric_type: "balance" | "flow"` and the appropriate `as_of_date` or period in wrappers; balance comparisons are at the prior period end, flow comparisons are over the preceding equal-length period.
+- Cash position/cash flow use posted journal lines for accounts linked to payment methods. Transfers between own cash/bank accounts must not count as external cash in/out. The repository has no explicit cash-transfer model/flag; a rule to reliably classify transfers needs approval. Until a trustworthy source/rule exists, cash-flow series should be unavailable rather than counting transfers as real receipts/payments. Cash position can still use net posted journal balance in the qualifying account set.
+- The legacy `estimated_gst_liability` retains its existing label and remains explicitly an estimate, never a filing/final-liability figure. Its current source is issued sales/purchase invoice tax totals through `as_of_date`; it does not calculate eligibility, statutory set-off, or return/credit-note adjustments.
+- Compliance due dates/owners, attention items, and reconciliation exceptions return `not_supported` until authoritative records/routes exist. The current compliance table stores prepared, not-submitted payloads only.
+- **Currency:** the business owner has confirmed INR as the current company base currency. No record-level currency or conversion is implemented; current documents, payments, and journals are interpreted in company base currency. The summary returns the currency explicitly. Supporting other currencies or conversion requires a separately approved backend phase; retain `currency_mixed` as an explicit unavailable reason if mixed-currency records are introduced.
+
+Required focused test matrix after approval:
+
+- Sales: domestic taxable invoice, zero-tax invoice, discounted invoice, credit note/return, draft/cancelled exclusion, tax components and total-invoiced separation; prove subtotal equals the sales ledger revenue total and tax amounts reconcile to ledger tax accounts.
+- Totals: test line discount occurs before tax; test tax rounding and exact `grand_total` formula. A standalone round-off test cannot be represented until the schema has a round-off field; do not infer one from unrelated adjustments.
+- Credit: note against paid invoice, note against unpaid invoice, and standalone note; invoice balance/aging stay unchanged and customer credit is shown separately.
+- Receivables: overdue due-yesterday, due-today, partially/fully paid, cancelled, no due date and previous-FY unpaid invoice; compare totals and buckets with `/payments/outstanding-aging` once its no-due-date behavior is resolved.
+- Collections: posted receipts, unallocated advances, approved/posted, pending approval, failed, and needs-review events; mixed-month/quarter periods and exact decimal totals.
+- Periods: month/quarter ranges, current-year default, selected year and outside-year 422, cross-year with flag, flag/year conflict, invalid non-boolean flag, leap-year, 366-bucket cap, zero-filled trend, no prior data, zero/negative comparison baselines.
+- Access/scope: route gate; report-only user gets permission-required metrics; sales-only addition exposes sales but not payment values; owner gets authorized widgets; wrong-company scoped token/membership denied; forbidden values absent from aliases, comparisons, and trends.
+- Currency/timezone: include INR base-currency metadata; reject invalid IANA timezones; audit owner/company.manage updates; test local-today/bucket boundaries across timezones; date-only values remain in their stored calendar date and no stored financial record changes.
+- Balance reconciliation: as-of receivables and cash equal prior opening balance plus period movements without double-counting ledger control balances and source documents; verify previous-year unpaid invoice and year-boundary behavior.
+
+Existing response (empty dataset; current implementation, request with `as_of_date=2026-04-30` and `from_date=2026-04-30`):
+
+```json
+{
+  "as_of_date": "2026-04-30",
+  "period": {
+    "from_date": "2026-04-30",
+    "to_date": "2026-04-30"
+  },
+  "legal_entity_id": null,
+  "receivables": {
+    "outstanding_amount": "0.00",
+    "overdue_amount": "0.00",
+    "invoice_count": 0
+  },
+  "payables": {
+    "outstanding_amount": "0.00",
+    "overdue_amount": "0.00",
+    "invoice_count": 0
+  },
+  "cash_position": "0.00",
+  "collections": {
+    "receipts": "0.00",
+    "payments": "0.00"
+  },
+  "estimated_gst_liability": "0.00",
+  "pending_approvals": 0
+}
+```
+
+Proposed response after implementation (illustrative empty period; caller is an owner with all listed permissions; company 7, financial year 42, INR; no current-period or prior-period postings). Existing top-level keys remain aliases for compatibility when authorized; `meta` and canonical `metrics` are additive:
+
+```json
+{
+  "as_of_date": "2026-04-30",
+  "period": {
+    "from_date": "2026-04-30",
+    "to_date": "2026-04-30"
+  },
+  "legal_entity_id": null,
+  "receivables": {
+    "outstanding_amount": "0.00",
+    "overdue_amount": "0.00",
+    "invoice_count": 0
+  },
+  "payables": {
+    "outstanding_amount": "0.00",
+    "overdue_amount": "0.00",
+    "invoice_count": 0
+  },
+  "cash_position": "0.00",
+  "collections": {
+    "receipts": "0.00",
+    "payments": "0.00"
+  },
+  "estimated_gst_liability": "0.00",
+  "pending_approvals": 0,
+  "meta": {
+    "company_id": 7,
+    "currency": "INR",
+    "timezone": "Asia/Kolkata",
+    "from_date": "2026-04-30",
+    "to_date": "2026-04-30",
+    "as_of_date": "2026-04-30",
+    "financial_year_id": 42,
+    "comparison_period": {
+      "from_date": "2026-04-29",
+      "to_date": "2026-04-29"
+    },
+    "generated_at": "2026-11-27T10:41:55Z"
+  },
+  "metrics": {
+    "billed_sales": {
+      "value": {
+        "amount": "0.00",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "tax_collected": {
+      "value": {
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "igst": "0.00",
+        "cess": "0.00",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "total_invoiced": {
+      "value": {
+        "amount": "0.00",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "collections": {
+      "value": {
+        "amount": "0.00",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "customer_advances": {
+      "value": {
+        "amount": "0.00",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "customer_credits": {
+      "value": {
+        "amount": "0.00",
+        "basis": "Issued sales credit notes/returns by party; never netted against invoice balances.",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "receivables": {
+      "value": {
+        "outstanding_amount": "0.00",
+        "overdue_amount": "0.00",
+        "invoice_count": 0,
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "payables": {
+      "value": {
+        "outstanding_amount": "0.00",
+        "overdue_amount": "0.00",
+        "invoice_count": 0,
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "overdue_receivables": {
+      "value": {
+        "amount": "0.00",
+        "invoice_count": 0,
+        "aging": [
+          {"bucket": "1_30", "invoice_count": 0, "amount": "0.00"},
+          {"bucket": "31_60", "invoice_count": 0, "amount": "0.00"},
+          {"bucket": "61_90", "invoice_count": 0, "amount": "0.00"},
+          {"bucket": "over_90", "invoice_count": 0, "amount": "0.00"}
+        ],
+        "no_due_date": {
+          "amount": "0.00",
+          "invoice_count": 0
+        },
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "cash_position": {
+      "value": {
+        "amount": "0.00",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "estimated_gst_liability": {
+      "value": {
+        "amount": "0.00",
+        "basis": "Issued sales/purchase invoice tax totals through as_of_date; estimate only.",
+        "as_of_date": "2026-04-30",
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "draft_invoices": {
+      "value": {
+        "count": 0,
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    },
+    "receivables_no_due_date": {
+      "value": {
+        "amount": "0.00",
+        "invoice_count": 0
+      },
+      "available": true
+    },
+    "reconciliation_exceptions": {
+      "value": null,
+      "available": false,
+      "reason": "not_supported"
+    },
+    "receivables_aging": {
+      "value": [
+        {"bucket": "current", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "1_30", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "31_60", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "61_90", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "over_90", "invoice_count": 0, "amount": "0.00"}
+      ],
+      "available": true
+    },
+    "payables_aging": {
+      "value": [
+        {"bucket": "current", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "1_30", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "31_60", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "61_90", "invoice_count": 0, "amount": "0.00"},
+        {"bucket": "over_90", "invoice_count": 0, "amount": "0.00"}
+      ],
+      "available": true
+    },
+    "cash_flow": {
+      "value": [
+        {
+          "period_start": "2026-04-30",
+          "period_end": "2026-04-30",
+          "money_in": {"value": "0.00", "available": true},
+          "money_out": {"value": "0.00", "available": true}
+        }
+      ],
+      "available": true
+    },
+    "attention_items": {
+      "value": null,
+      "available": false,
+      "reason": "not_supported"
+    },
+    "recent_activity": {
+      "value": [],
+      "available": true
+    },
+    "revenue_trend": {
+      "value": [
+        {
+          "period_start": "2026-04-30",
+          "period_end": "2026-04-30",
+          "billed_sales": {
+            "value": {"amount": "0.00"},
+            "available": true
+          }
+        }
+      ],
+      "available": true
+    },
+    "collections_trend": {
+      "value": [
+        {
+          "period_start": "2026-04-30",
+          "period_end": "2026-04-30",
+          "collections": {
+            "value": {"amount": "0.00", "customer_advances": "0.00"},
+            "available": true
+          }
+        }
+      ],
+      "available": true
+    },
+    "top_customers": {
+      "value": [],
+      "available": true
+    },
+    "compliance_items": {
+      "value": null,
+      "available": false,
+      "reason": "not_supported"
+    },
+    "pending_approvals": {
+      "value": {
+        "count": 0,
+        "comparison": {
+          "value": null,
+          "available": false,
+          "reason": "no_data_in_period"
+        }
+      },
+      "available": true
+    }
+  }
+}
+```
+
+Proposed response for a member who has only the route permission `accounting.report.view`. Date/company metadata remains visible, but no domain amount, count, comparison, or trend data is returned:
+
+```json
+{
+  "as_of_date": "2026-04-30",
+  "period": {
+    "from_date": "2026-04-30",
+    "to_date": "2026-04-30"
+  },
+  "legal_entity_id": null,
+  "receivables": {
+    "outstanding_amount": null,
+    "overdue_amount": null,
+    "invoice_count": null
+  },
+  "payables": {
+    "outstanding_amount": null,
+    "overdue_amount": null,
+    "invoice_count": null
+  },
+  "cash_position": null,
+  "collections": {
+    "receipts": null,
+    "payments": null
+  },
+  "estimated_gst_liability": null,
+  "pending_approvals": null,
+  "meta": {
+    "company_id": 7,
+    "currency": "INR",
+    "timezone": "Asia/Kolkata",
+    "from_date": "2026-04-30",
+    "to_date": "2026-04-30",
+    "as_of_date": "2026-04-30",
+    "financial_year_id": 42,
+    "comparison_period": {
+      "from_date": "2026-04-29",
+      "to_date": "2026-04-29"
+    },
+    "generated_at": "2026-11-27T10:41:55Z"
+  },
+  "metrics": {
+    "billed_sales": {"value": null, "available": false, "reason": "permission_required"},
+    "collections": {"value": null, "available": false, "reason": "permission_required"},
+    "customer_advances": {"value": null, "available": false, "reason": "permission_required"},
+    "customer_credits": {"value": null, "available": false, "reason": "permission_required"},
+    "receivables": {"value": null, "available": false, "reason": "permission_required"},
+    "payables": {"value": null, "available": false, "reason": "permission_required"},
+    "overdue_receivables": {"value": null, "available": false, "reason": "permission_required"},
+    "receivables_no_due_date": {"value": null, "available": false, "reason": "permission_required"},
+    "tax_collected": {"value": null, "available": false, "reason": "permission_required"},
+    "total_invoiced": {"value": null, "available": false, "reason": "permission_required"},
+    "cash_position": {"value": null, "available": false, "reason": "permission_required"},
+    "estimated_gst_liability": {"value": null, "available": false, "reason": "permission_required"},
+    "draft_invoices": {"value": null, "available": false, "reason": "permission_required"},
+    "reconciliation_exceptions": {"value": null, "available": false, "reason": "permission_required"},
+    "receivables_aging": {"value": null, "available": false, "reason": "permission_required"},
+    "payables_aging": {"value": null, "available": false, "reason": "permission_required"},
+    "cash_flow": {"value": null, "available": false, "reason": "permission_required"},
+    "attention_items": {"value": null, "available": false, "reason": "permission_required"},
+    "recent_activity": {"value": null, "available": false, "reason": "permission_required"},
+    "revenue_trend": {"value": null, "available": false, "reason": "permission_required"},
+    "collections_trend": {"value": null, "available": false, "reason": "permission_required"},
+    "top_customers": {"value": null, "available": false, "reason": "permission_required"},
+    "compliance_items": {"value": null, "available": false, "reason": "permission_required"},
+    "pending_approvals": {"value": null, "available": false, "reason": "permission_required"}
+  }
+}
+```
+
+The example's **empty arrays and zero values are available** because their sources exist and the illustrated company has no matching records. They are not substitutes for unavailable data. For a caller with only `accounting.report.view`, every domain metric uses `permission_required` before querying; legacy aliases are null at their existing paths. For an authorized caller, a metric with no backend source returns `not_supported`. No hidden amount, count, comparison, or trend point may be emitted.
+
+The owner approved the nullable legacy-alias behavior. Existing names/shapes remain for permitted users; new canonical `metrics` wrappers are additive. Unauthorized aliases become null to avoid leaking amounts/counts. The approved cash-position basis is payment-method-linked posted journal lines. All monetary values are in company base currency, exposed via `meta.currency`. The following decisions remain before implementation: how overdue can exclude no-due-date invoices while matching the existing aging endpoint; whether “Tax collected” should instead be labeled “Tax on sales”; how to test round-off when no round-off field exists and grand totals include TDS/TCS/reverse-charge adjustments; and how to identify internal cash transfers so cash-flow values do not overstate cash movement. See the approval gate in `AUDIT_REPORT.md`.
+
+Every canonical metric wrapper will also identify `metric_type: "balance" | "flow"`, its `as_of_date` or selected period, and currency. The displayed aliases remain as they are for callers who have permission; metadata is additive.
+
+Company timezone migration preview (complete; not created or run):
+
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('companies', function (Blueprint $table): void {
+            $table->string('timezone', 64)->default('Asia/Kolkata');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('companies', function (Blueprint $table): void {
+            $table->dropColumn('timezone');
+        });
+    }
+};
+```
+
+Only the isolated SQLite test database may run this migration after approval; do not run it on a persistent database.
 
 15. **Document status vocabulary — current lifecycle confirmed, approval lifecycle unresolved.** The trading-document API supports `draft`, `issued`, and `cancelled`; lifecycle actions include issue, convert, and cancel, with issued accounting entries treated as posted records. It does not expose `approved` or a maker-checker approval state. Use the current values for existing screens; do not use “approved” or “posted” as trading-document status values unless a later contract explicitly adds them.
 
@@ -1192,7 +1825,6 @@ The following checked-in collections are the API request examples to hand off to
 - [Phase 3 — Accounting](postman/phase3-accounting.postman_collection.json)
 - [Phase 4 — Sales and purchases](postman/phase4-sales-purchases.postman_collection.json)
 - [Phase 5 — Payments](postman/phase5-payments.postman_collection.json)
-- [Phase 6 — Inventory](postman/phase6-inventory.postman_collection.json)
 - [Phase 7 — Compliance](postman/phase7-compliance.postman_collection.json)
 - [Phase 8 — Output and integrations](postman/phase8-output-integrations.postman_collection.json)
 

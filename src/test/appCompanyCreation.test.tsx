@@ -133,7 +133,7 @@ describe("company creation and switching", () => {
     await waitFor(() => {
       expect(companyAppMocks.createCompany).toHaveBeenCalledWith({
         legal_name: "Second Company Ltd",
-        currency: "INR",
+      currency: "INR",
       });
       expect(companyAppMocks.me).toHaveBeenCalledTimes(2);
       expect(screen.getByLabelText("Company")).toHaveValue("company-2");

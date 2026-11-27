@@ -3,15 +3,19 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ExecutiveDashboardPage } from "../features/prototypes/ExecutivePage";
 
-describe("prototype executive preview", () => {
-  it("renders the executive summary preview", () => {
+describe("executive dashboard access", () => {
+  it("requires the dashboard report permission", () => {
     render(
       <MemoryRouter>
-        <ExecutiveDashboardPage />
+        <ExecutiveDashboardPage
+          companyId="company-1"
+          permissions={[]}
+          permissionsAvailable
+        />
       </MemoryRouter>,
     );
     expect(
-      screen.getByText("Showing the selected company only."),
+      screen.getByRole("heading", { name: "Dashboard access required" }),
     ).toBeVisible();
   });
 });
