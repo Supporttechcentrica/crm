@@ -84,6 +84,7 @@ const topCustomerSchema = z
     name: z.string(),
     outstanding_amount: moneySchema,
     rank: countSchema,
+    invoice_count: countSchema.optional(),
   })
   .passthrough();
 

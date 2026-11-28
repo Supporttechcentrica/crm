@@ -29,7 +29,7 @@ describe("dashboard page", () => {
     sessionStorage.clear();
   });
 
-  it("uses the original dashboard hierarchy with live metrics and feed states", async () => {
+  it("shows grouped live finance metrics alongside the dashboard reports", async () => {
     const { container } = render(
       <MemoryRouter>
         <DashboardPage
@@ -46,15 +46,26 @@ describe("dashboard page", () => {
       ),
     ).toBeVisible();
     expect(
-      container.querySelectorAll(".workspace-grid .stat-card"),
-    ).toHaveLength(6);
+      screen.getByRole("heading", { name: "Your finance snapshot" }),
+    ).toBeVisible();
     expect(
-      container.querySelectorAll(".dashboard-kpi-grid .stat-card--featured"),
-    ).toHaveLength(2);
-    expect(container.querySelector(".stat-card--sales")).toBeInTheDocument();
+      screen.getByRole("link", { name: "Create invoice" }),
+    ).toHaveAttribute("href", "/invoices/new");
+    expect(container.querySelectorAll(".dashboard-summary-group")).toHaveLength(
+      3,
+    );
+    expect(container.querySelectorAll(".dashboard-summary-item")).toHaveLength(
+      12,
+    );
     expect(
-      container.querySelector(".stat-card--collections"),
-    ).toBeInTheDocument();
+      screen.getByRole("heading", { name: "Sales activity" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Account balances" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Other activity" }),
+    ).toBeVisible();
     expect(container.querySelector(".dashboard-layout")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Cash flow" })).toBeVisible();
     expect(
@@ -76,7 +87,7 @@ describe("dashboard page", () => {
       screen.queryByRole("link", { name: "View all customers" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("22 Invoice")).not.toBeInTheDocument();
-    expect(screen.getAllByText("₹ 90.00")).toHaveLength(2);
+    expect(screen.getAllByText("₹ 90.00")).toHaveLength(3);
     expect(
       screen.getAllByText("This data is not available from the backend yet.")
         .length,
@@ -91,6 +102,7 @@ describe("dashboard page", () => {
           companyId="company-1"
           permissions={[
             "accounting.report.view",
+            "accounting.manage",
             "sales.manage",
             "party.manage",
             "product.manage",
@@ -122,6 +134,9 @@ describe("dashboard page", () => {
       "href",
       "/masters/data-exchange",
     );
+    expect(
+      screen.getByRole("link", { name: /Journal Vouchers/ }),
+    ).toHaveAttribute("href", "/accounting/journals/new");
   });
 
   it("links top-customer rows only when party viewing is permitted", async () => {

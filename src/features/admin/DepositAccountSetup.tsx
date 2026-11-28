@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError } from "../../shared/api/httpClient";
+import { ApiError, isAbortError } from "../../shared/api/httpClient";
 import { can, type Permission } from "../../shared/permissions";
 import {
   RealPaymentDataSource,
@@ -38,6 +38,7 @@ export function DepositAccountSetup({ companyId, permissions }: Props) {
   const canViewMethods =
     can("payment.view", permissions) || can("payment.manage", permissions);
   const canManageMethods = can("payment.manage", permissions);
+  const sessionToken = sessionStorage.getItem("finance-crm:token");
   const [accounts, setAccounts] = useState<DepositAccount[]>([]);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
@@ -53,49 +54,65 @@ export function DepositAccountSetup({ companyId, permissions }: Props) {
   const [savingMethodId, setSavingMethodId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!companyId || !sessionToken) return undefined;
     const controller = new AbortController();
-    const source = new RealPaymentDataSource();
-    setAccounts([]);
-    setMethods([]);
+    queueMicrotask(() => {
+      if (
+        controller.signal.aborted ||
+        sessionStorage.getItem("finance-crm:token") !== sessionToken
+      ) {
+        return;
+      }
 
-    if (canViewAccounts) {
-      setAccountsLoading(true);
-      setAccountError("");
-      void source
-        .depositAccounts(companyId, controller.signal)
-        .then((rows) => {
-          if (!controller.signal.aborted) setAccounts(rows);
-        })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) setAccountError(errorText(error));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setAccountsLoading(false);
-        });
-    } else {
+      const source = new RealPaymentDataSource();
       setAccounts([]);
-    }
-
-    if (canViewMethods) {
-      setMethodsLoading(true);
-      setMethodError("");
-      void source
-        .paymentMethods(companyId, controller.signal)
-        .then((rows) => {
-          if (!controller.signal.aborted) setMethods(rows);
-        })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) setMethodError(errorText(error));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setMethodsLoading(false);
-        });
-    } else {
       setMethods([]);
-    }
+
+      if (canViewAccounts) {
+        setAccountsLoading(true);
+        setAccountError("");
+        void source
+          .depositAccounts(companyId, controller.signal)
+          .then((rows) => {
+            if (!controller.signal.aborted) setAccounts(rows);
+          })
+          .catch((error: unknown) => {
+            if (!controller.signal.aborted && !isAbortError(error)) {
+              setAccountError(errorText(error));
+            }
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setAccountsLoading(false);
+          });
+      } else {
+        setAccounts([]);
+        setAccountsLoading(false);
+      }
+
+      if (canViewMethods) {
+        setMethodsLoading(true);
+        setMethodError("");
+        void source
+          .paymentMethods(companyId, controller.signal)
+          .then((rows) => {
+            if (!controller.signal.aborted) setMethods(rows);
+          })
+          .catch((error: unknown) => {
+            if (!controller.signal.aborted && !isAbortError(error)) {
+              setMethodError(errorText(error));
+            }
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setMethodsLoading(false);
+          });
+      } else {
+        setMethods([]);
+        setMethodsLoading(false);
+      }
+    });
 
     return () => controller.abort();
-  }, [canViewAccounts, canViewMethods, companyId, loadAttempt]);
+  }, [canViewAccounts, canViewMethods, companyId, loadAttempt, sessionToken]);
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

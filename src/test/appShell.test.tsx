@@ -111,6 +111,18 @@ describe("ui foundations", () => {
     expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
   });
 
+  it("does not render the duplicate shell page header on the invoice builder", () => {
+    render(
+      <MemoryRouter initialEntries={["/invoices/new?type=sales_invoice"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <h1>New sales invoice</h1>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(document.querySelector(".page-header")).not.toBeInTheDocument();
+  });
+
   it("uses a stable avatar fallback for an empty display name", () => {
     render(
       <MemoryRouter>
@@ -215,6 +227,9 @@ describe("ui foundations", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse menu" }));
     expect(document.querySelector(".app-shell")).toHaveClass("is-collapsed");
+    expect(sessionStorage.getItem("finance-crm:sidebar-collapsed")).toBe(
+      "true",
+    );
     const expandButton = screen.getByRole("button", {
       name: "Expand sidebar",
     });
@@ -228,6 +243,23 @@ describe("ui foundations", () => {
     expect(document.querySelector(".app-shell")).not.toHaveClass(
       "is-collapsed",
     );
+  });
+
+  it("renders party detail routes with the masters page title", () => {
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <div>Party detail</div>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Party details" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Page not found" }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the design system sample page", () => {

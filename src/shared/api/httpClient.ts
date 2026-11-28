@@ -48,6 +48,19 @@ export type RequestOptions = RequestInit & {
   onResponse?: (response: Response) => void;
 };
 
+export function isAbortError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.kind === "aborted";
+  }
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  return (
+    ("name" in error && error.name === "AbortError") ||
+    ("code" in error && error.code === "ERR_CANCELED")
+  );
+}
+
 const inFlightRequests = new Set<AbortController>();
 
 function addDefaultHeaders(headers: Headers): void {
@@ -294,7 +307,10 @@ export async function apiRequest<T>(
 
     return bodyText as T;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (isAbortError(error)) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
       throw new ApiError({
         status: 0,
         kind: timedOut ? "timeout" : "aborted",
@@ -414,7 +430,10 @@ export async function apiDownload(
 
     return await response.blob();
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (isAbortError(error)) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
       throw new ApiError({
         status: 0,
         kind: timedOut ? "timeout" : "aborted",

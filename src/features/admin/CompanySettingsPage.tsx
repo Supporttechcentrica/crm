@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { ApiError } from "../../shared/api/httpClient";
+import { ApiError, isAbortError } from "../../shared/api/httpClient";
 import { can, type Permission } from "../../shared/permissions";
 import { getGstStates, type StateOption } from "../masters/partyDataSource";
 import "../masters/masters.css";
@@ -203,44 +203,6 @@ function imageDataUriPreview(value: string): string | undefined {
     : undefined;
 }
 
-function imagePathFieldValue(value: string | null | undefined): string {
-  return (
-    value
-      ?.trim()
-      .replace(/^\/?storage\//i, "")
-      .replace(/^\/+/, "") ?? ""
-  );
-}
-
-function validateCompanyImagePath(
-  value: string,
-  companyId: string,
-): { path: string | null; error?: string } {
-  const enteredPath = imagePathFieldValue(value);
-  if (!enteredPath) return { path: null };
-  const path = enteredPath.includes("/")
-    ? enteredPath
-    : `companies/${companyId}/${enteredPath}`;
-
-  const segments = path.split("/");
-  const valid =
-    segments.length >= 3 &&
-    segments[0] === "companies" &&
-    segments[1] === companyId &&
-    segments.every(
-      (segment) => segment && segment !== "." && segment !== "..",
-    ) &&
-    !/[\\?#%:]/.test(value) &&
-    /\.(?:png|jpe?g|gif|webp)$/i.test(path);
-  if (!valid) {
-    return {
-      path: null,
-      error: `Use an existing PNG, JPEG, GIF, or WebP path under companies/${companyId}/.`,
-    };
-  }
-  return { path };
-}
-
 const allowedBrandingImageTypes = new Set([
   "image/jpeg",
   "image/png",
@@ -258,6 +220,7 @@ export function CompanySettingsPage({
   const canView =
     can("company.view", permissions) || can("company.manage", permissions);
   const canManage = can("company.manage", permissions);
+  const sessionToken = sessionStorage.getItem("finance-crm:token");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const requestKey = JSON.stringify([companyId, loadAttempt]);
   const [loadResult, setLoadResult] = useState<CompanySettingsLoad | null>(
@@ -284,15 +247,6 @@ export function CompanySettingsPage({
   >({});
   const [newCompanyNotice, setNewCompanyNotice] = useState("");
   const [createdCompanyId, setCreatedCompanyId] = useState<string | null>(null);
-  const [logoPath, setLogoPath] = useState("");
-  const [qrCodePath, setQrCodePath] = useState("");
-  const [signaturePath, setSignaturePath] = useState("");
-  const [poweredByLogoPath, setPoweredByLogoPath] = useState("");
-  const [logoPathChanged, setLogoPathChanged] = useState(false);
-  const [qrCodePathChanged, setQrCodePathChanged] = useState(false);
-  const [signaturePathChanged, setSignaturePathChanged] = useState(false);
-  const [poweredByLogoPathChanged, setPoweredByLogoPathChanged] =
-    useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [brandingBusy, setBrandingBusy] = useState(false);
   const [paymentDetailsBusy, setPaymentDetailsBusy] = useState(false);
@@ -311,47 +265,49 @@ export function CompanySettingsPage({
   const [paymentDetailsNotice, setPaymentDetailsNotice] = useState("");
 
   useEffect(() => {
-    if (!canView || !companyId) return undefined;
+    if (!canView || !companyId || !sessionToken) {
+      return undefined;
+    }
     const controller = new AbortController();
-    const source = getCompanySettingsDataSource();
-    const statesPromise = getGstStates(controller.signal).then(
-      (stateOptions) => ({ states: stateOptions }),
-      (error: unknown) => ({ stateError: errorText(error) }),
-    );
-    void Promise.all([
-      source.getProfile(companyId, controller.signal),
-      source.getSellerSettings(companyId, controller.signal),
-      statesPromise,
-    ])
-      .then(([company, sellerSettings, stateResult]) => {
-        if (controller.signal.aborted) return;
-        setLoadResult({
-          key: requestKey,
-          profile: company,
-          sellerSettings,
-          ...stateResult,
+    queueMicrotask(() => {
+      if (
+        controller.signal.aborted ||
+        sessionStorage.getItem("finance-crm:token") !== sessionToken
+      ) {
+        return;
+      }
+      const source = getCompanySettingsDataSource();
+      const statesPromise = getGstStates(controller.signal).then(
+        (stateOptions) => ({ states: stateOptions }),
+        (error: unknown) => {
+          if (isAbortError(error)) throw error;
+          return { stateError: errorText(error) };
+        },
+      );
+      void Promise.all([
+        source.getProfile(companyId, controller.signal),
+        source.getSellerSettings(companyId, controller.signal),
+        statesPromise,
+      ])
+        .then(([company, sellerSettings, stateResult]) => {
+          if (controller.signal.aborted) return;
+          setLoadResult({
+            key: requestKey,
+            profile: company,
+            sellerSettings,
+            ...stateResult,
+          });
+          setForm(toProfileForm(company));
+          setPaymentDetails(toPaymentDetailsForm(sellerSettings));
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted && !isAbortError(error)) {
+            setLoadResult({ key: requestKey, error: errorText(error) });
+          }
         });
-        setForm(toProfileForm(company));
-        setLogoPath(imagePathFieldValue(sellerSettings.logo_path));
-        setQrCodePath(imagePathFieldValue(sellerSettings.upi_qr_code_path));
-        setSignaturePath(
-          imagePathFieldValue(sellerSettings.signature_stamp_path),
-        );
-        setPoweredByLogoPath(
-          imagePathFieldValue(sellerSettings.powered_by_logo_path),
-        );
-        setLogoPathChanged(false);
-        setQrCodePathChanged(false);
-        setSignaturePathChanged(false);
-        setPoweredByLogoPathChanged(false);
-        setPaymentDetails(toPaymentDetailsForm(sellerSettings));
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setLoadResult({ key: requestKey, error: errorText(error) });
-      });
+    });
     return () => controller.abort();
-  }, [canView, companyId, requestKey]);
+  }, [canView, companyId, requestKey, sessionToken]);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -403,6 +359,7 @@ export function CompanySettingsPage({
       onCompanyUpdated(updated);
       setProfileNotice("Company details saved.");
     } catch (error) {
+      if (isAbortError(error)) return;
       setProfileError(errorText(error));
       if (error instanceof ApiError) {
         setProfileFieldErrors(
@@ -428,6 +385,7 @@ export function CompanySettingsPage({
       setNewCompanyForm(emptyCompanyCreateForm());
       setNewCompanyNotice("Company created and switched to.");
     } catch (error) {
+      if (isAbortError(error)) return;
       setNewCompanyError(
         `Company was created, but could not switch to it: ${errorText(error)}`,
       );
@@ -480,6 +438,7 @@ export function CompanySettingsPage({
       setCreatedCompanyId(createdId);
       await activateCreatedCompany(createdId);
     } catch (error) {
+      if (isAbortError(error)) return;
       setNewCompanyError(`Company could not be created: ${errorText(error)}`);
       if (error instanceof ApiError) {
         const serverErrors: Partial<Record<keyof CompanyCreateForm, string>> =
@@ -515,14 +474,6 @@ export function CompanySettingsPage({
         ? { ...current, sellerSettings: settings }
         : current,
     );
-    setLogoPath(imagePathFieldValue(settings.logo_path));
-    setQrCodePath(imagePathFieldValue(settings.upi_qr_code_path));
-    setSignaturePath(imagePathFieldValue(settings.signature_stamp_path));
-    setPoweredByLogoPath(imagePathFieldValue(settings.powered_by_logo_path));
-    setLogoPathChanged(false);
-    setQrCodePathChanged(false);
-    setSignaturePathChanged(false);
-    setPoweredByLogoPathChanged(false);
   }
 
   async function uploadBrandingImage(
@@ -558,6 +509,7 @@ export function CompanySettingsPage({
       applySellerSettings(settings);
       setBrandingNotice(`${label} uploaded.`);
     } catch (error) {
+      if (isAbortError(error)) return;
       setBrandingError(`${label} could not be uploaded: ${errorText(error)}`);
     } finally {
       input.value = "";
@@ -565,58 +517,26 @@ export function CompanySettingsPage({
     }
   }
 
-  async function saveBranding(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function removeBrandingImage(
+    field:
+      | "logo_path"
+      | "upi_qr_code_path"
+      | "signature_stamp_path"
+      | "powered_by_logo_path",
+    label: string,
+  ) {
     setBrandingError("");
     setBrandingNotice("");
-    setLogoError("");
-    setQrCodeError("");
-    setSignatureError("");
-    setPoweredByLogoError("");
-
-    const input: CompanySellerSettingsUpdate = {};
-    const logoPathResult = logoPathChanged
-      ? validateCompanyImagePath(logoPath, companyId)
-      : undefined;
-    const qrCodePathResult = qrCodePathChanged
-      ? validateCompanyImagePath(qrCodePath, companyId)
-      : undefined;
-    const signaturePathResult = signaturePathChanged
-      ? validateCompanyImagePath(signaturePath, companyId)
-      : undefined;
-    const poweredByLogoPathResult = poweredByLogoPathChanged
-      ? validateCompanyImagePath(poweredByLogoPath, companyId)
-      : undefined;
-    setLogoError(logoPathResult?.error ?? "");
-    setQrCodeError(qrCodePathResult?.error ?? "");
-    setSignatureError(signaturePathResult?.error ?? "");
-    setPoweredByLogoError(poweredByLogoPathResult?.error ?? "");
-    if (
-      logoPathResult?.error ||
-      qrCodePathResult?.error ||
-      signaturePathResult?.error ||
-      poweredByLogoPathResult?.error
-    ) {
-      return;
-    }
-    if (logoPathResult) input.logo_path = logoPathResult.path;
-    if (qrCodePathResult) input.upi_qr_code_path = qrCodePathResult.path;
-    if (signaturePathResult)
-      input.signature_stamp_path = signaturePathResult.path;
-    if (poweredByLogoPathResult)
-      input.powered_by_logo_path = poweredByLogoPathResult.path;
-    if (Object.keys(input).length === 0) {
-      setBrandingNotice("No image paths have changed.");
-      return;
-    }
-
     setBrandingBusy(true);
     try {
       const source = getCompanySettingsDataSource();
-      const savedSettings = await source.updateSellerSettings(companyId, input);
+      const savedSettings = await source.updateSellerSettings(companyId, {
+        [field]: null,
+      });
       applySellerSettings(savedSettings);
-      setBrandingNotice("Invoice branding saved.");
+      setBrandingNotice(`${label} removed.`);
     } catch (error) {
+      if (isAbortError(error)) return;
       setBrandingError(errorText(error));
     } finally {
       setBrandingBusy(false);
@@ -635,6 +555,7 @@ export function CompanySettingsPage({
       );
       setPaymentDetailsNotice("Payment details saved.");
     } catch (error) {
+      if (isAbortError(error)) return;
       setPaymentDetailsError(errorText(error));
     } finally {
       setPaymentDetailsBusy(false);
@@ -643,20 +564,15 @@ export function CompanySettingsPage({
 
   const sellerSettings = currentLoad?.sellerSettings;
   const logoPreview =
-    currentLoad &&
-    !logoPathChanged &&
-    imageDataUriPreview(sellerSettings?.logo_data_uri ?? "");
+    currentLoad && imageDataUriPreview(sellerSettings?.logo_data_uri ?? "");
   const qrPreview =
     currentLoad &&
-    !qrCodePathChanged &&
     imageDataUriPreview(sellerSettings?.upi_qr_code_data_uri ?? "");
   const signaturePreview =
     currentLoad &&
-    !signaturePathChanged &&
     imageDataUriPreview(sellerSettings?.signature_data_uri ?? "");
   const poweredByLogoPreview =
     currentLoad &&
-    !poweredByLogoPathChanged &&
     imageDataUriPreview(sellerSettings?.powered_by_logo_data_uri ?? "");
 
   if (!canView && !canManage) {
@@ -1086,17 +1002,11 @@ export function CompanySettingsPage({
             />
           ) : null}
 
-          <form
-            className="panel master-form company-logo-form"
-            onSubmit={saveBranding}
-          >
+          <form className="panel master-form company-logo-form">
             <div className="company-settings-section-heading">
               <div>
                 <h2>Invoice branding</h2>
-                <p>
-                  Upload PNG, JPEG, GIF, or WebP images up to 5 MB, or set paths
-                  for images already stored on the backend.
-                </p>
+                <p>Upload PNG, JPEG, GIF, or WebP images up to 5 MB.</p>
               </div>
             </div>
             <div className="company-logo-editor">
@@ -1112,33 +1022,11 @@ export function CompanySettingsPage({
                     </span>
                   )}
                 </div>
-                {sellerSettings?.logo_data_uri &&
-                !logoPreview &&
-                !logoPathChanged ? (
+                {sellerSettings?.logo_data_uri && !logoPreview ? (
                   <small className="field-error" role="alert">
                     The company logo data URI is not a supported image.
                   </small>
                 ) : null}
-                <label htmlFor="company-logo-path">Company logo path</label>
-                <input
-                  id="company-logo-path"
-                  type="text"
-                  value={logoPath}
-                  onChange={(event) => {
-                    setLogoPath(event.target.value);
-                    setLogoPathChanged(true);
-                  }}
-                  placeholder={`companies/${companyId}/logo.png`}
-                  maxLength={500}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={Boolean(logoError)}
-                  disabled={!canManage || brandingBusy}
-                />
-                <small>
-                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
-                  <code>companies/{companyId}/</code>.
-                </small>
                 <label htmlFor="company-logo-file">Upload company logo</label>
                 <input
                   id="company-logo-file"
@@ -1154,15 +1042,13 @@ export function CompanySettingsPage({
                   }
                   disabled={!canManage || brandingBusy}
                 />
-                {(logoPath || logoPreview) && canManage ? (
+                {(sellerSettings?.logo_path || logoPreview) && canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
-                    onClick={() => {
-                      setLogoPath("");
-                      setLogoPathChanged(true);
-                      setLogoError("");
-                    }}
+                    onClick={() =>
+                      void removeBrandingImage("logo_path", "Company logo")
+                    }
                     disabled={brandingBusy}
                   >
                     Remove company logo
@@ -1182,33 +1068,11 @@ export function CompanySettingsPage({
                     <span aria-hidden="true">QR</span>
                   )}
                 </div>
-                {sellerSettings?.upi_qr_code_data_uri &&
-                !qrPreview &&
-                !qrCodePathChanged ? (
+                {sellerSettings?.upi_qr_code_data_uri && !qrPreview ? (
                   <small className="field-error" role="alert">
                     The UPI QR code data URI is not a supported image.
                   </small>
                 ) : null}
-                <label htmlFor="company-qr-path">UPI QR code path</label>
-                <input
-                  id="company-qr-path"
-                  type="text"
-                  value={qrCodePath}
-                  onChange={(event) => {
-                    setQrCodePath(event.target.value);
-                    setQrCodePathChanged(true);
-                  }}
-                  placeholder={`companies/${companyId}/upi-qr.png`}
-                  maxLength={500}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={Boolean(qrCodeError)}
-                  disabled={!canManage || brandingBusy}
-                />
-                <small>
-                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
-                  <code>companies/{companyId}/</code>.
-                </small>
                 <label htmlFor="company-qr-file">Upload UPI QR code</label>
                 <input
                   id="company-qr-file"
@@ -1224,15 +1088,17 @@ export function CompanySettingsPage({
                   }
                   disabled={!canManage || brandingBusy}
                 />
-                {(qrCodePath || qrPreview) && canManage ? (
+                {(sellerSettings?.upi_qr_code_path || qrPreview) &&
+                canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
-                    onClick={() => {
-                      setQrCodePath("");
-                      setQrCodePathChanged(true);
-                      setQrCodeError("");
-                    }}
+                    onClick={() =>
+                      void removeBrandingImage(
+                        "upi_qr_code_path",
+                        "UPI QR code",
+                      )
+                    }
                     disabled={brandingBusy}
                   >
                     Remove UPI QR code
@@ -1255,35 +1121,11 @@ export function CompanySettingsPage({
                     <span>No signature</span>
                   )}
                 </div>
-                {sellerSettings?.signature_data_uri &&
-                !signaturePreview &&
-                !signaturePathChanged ? (
+                {sellerSettings?.signature_data_uri && !signaturePreview ? (
                   <small className="field-error" role="alert">
                     The authorized signature data URI is not a supported image.
                   </small>
                 ) : null}
-                <label htmlFor="company-signature-path">
-                  Authorized signature path
-                </label>
-                <input
-                  id="company-signature-path"
-                  type="text"
-                  value={signaturePath}
-                  onChange={(event) => {
-                    setSignaturePath(event.target.value);
-                    setSignaturePathChanged(true);
-                  }}
-                  placeholder={`companies/${companyId}/signature.png`}
-                  maxLength={500}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={Boolean(signatureError)}
-                  disabled={!canManage || brandingBusy}
-                />
-                <small>
-                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
-                  <code>companies/{companyId}/</code>.
-                </small>
                 <label htmlFor="company-signature-file">
                   Upload authorized signature
                 </label>
@@ -1301,14 +1143,17 @@ export function CompanySettingsPage({
                   }
                   disabled={!canManage || brandingBusy}
                 />
-                {(signaturePath || signaturePreview) && canManage ? (
+                {(sellerSettings?.signature_stamp_path || signaturePreview) &&
+                canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
-                    onClick={() => {
-                      setSignaturePath("");
-                      setSignaturePathChanged(true);
-                    }}
+                    onClick={() =>
+                      void removeBrandingImage(
+                        "signature_stamp_path",
+                        "Authorized signature",
+                      )
+                    }
                     disabled={brandingBusy}
                   >
                     Remove signature
@@ -1332,34 +1177,11 @@ export function CompanySettingsPage({
                   )}
                 </div>
                 {sellerSettings?.powered_by_logo_data_uri &&
-                !poweredByLogoPreview &&
-                !poweredByLogoPathChanged ? (
+                !poweredByLogoPreview ? (
                   <small className="field-error" role="alert">
                     The powered-by logo data URI is not a supported image.
                   </small>
                 ) : null}
-                <label htmlFor="company-powered-by-logo-path">
-                  Powered-by logo path
-                </label>
-                <input
-                  id="company-powered-by-logo-path"
-                  type="text"
-                  value={poweredByLogoPath}
-                  onChange={(event) => {
-                    setPoweredByLogoPath(event.target.value);
-                    setPoweredByLogoPathChanged(true);
-                  }}
-                  placeholder={`companies/${companyId}/powered-by.png`}
-                  maxLength={500}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={Boolean(poweredByLogoError)}
-                  disabled={!canManage || brandingBusy}
-                />
-                <small>
-                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
-                  <code>companies/{companyId}/</code>.
-                </small>
                 <label htmlFor="company-powered-by-logo-file">
                   Upload powered-by logo
                 </label>
@@ -1377,15 +1199,18 @@ export function CompanySettingsPage({
                   }
                   disabled={!canManage || brandingBusy}
                 />
-                {(poweredByLogoPath || poweredByLogoPreview) && canManage ? (
+                {(sellerSettings?.powered_by_logo_path ||
+                  poweredByLogoPreview) &&
+                canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
-                    onClick={() => {
-                      setPoweredByLogoPath("");
-                      setPoweredByLogoPathChanged(true);
-                      setPoweredByLogoError("");
-                    }}
+                    onClick={() =>
+                      void removeBrandingImage(
+                        "powered_by_logo_path",
+                        "Powered-by logo",
+                      )
+                    }
                     disabled={brandingBusy}
                   >
                     Remove powered-by logo
@@ -1407,17 +1232,6 @@ export function CompanySettingsPage({
               <p className="notice-box" role="status">
                 {brandingNotice}
               </p>
-            ) : null}
-            {canManage ? (
-              <div className="form-actions">
-                <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={brandingBusy}
-                >
-                  {brandingBusy ? "Saving…" : "Save invoice branding"}
-                </button>
-              </div>
             ) : null}
           </form>
         </>

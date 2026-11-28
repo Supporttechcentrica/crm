@@ -1,7 +1,7 @@
 import { type Permission } from "../../shared/permissions";
 import { DashboardSummaryView } from "./DashboardSummaryView";
 
-type DashboardState = "loading" | "empty" | "error" | "ready";
+export type DashboardState = "ready" | "loading" | "empty" | "error";
 
 export function DashboardStateControl({
   state,
@@ -40,6 +40,8 @@ export type DashboardPageProps = {
   companyId: string;
   permissions: Permission[];
   permissionsAvailable: boolean;
+  userName?: string;
+  companyName?: string;
 };
 
 export function DashboardPage(props: DashboardPageProps) {

@@ -11,6 +11,7 @@ import {
   getGstDetails,
   getPartyDataSource,
   getStates,
+  type GstRegistrationDetails,
   type StateOption,
 } from "./partyDataSource";
 import { MockModeBanner } from "./MockModeBanner";
@@ -342,6 +343,9 @@ export function PartyFormPage({ permissions, companyId }: Props) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const gstLookupController = useRef<AbortController | null>(null);
   const fetchedGstin = useRef("");
+  const manuallyEditedGstFields = useRef(
+    new Set<keyof GstRegistrationDetails>(),
+  );
 
   useEffect(
     () => () => {
@@ -432,18 +436,30 @@ export function PartyFormPage({ permissions, companyId }: Props) {
       setStateCode(
         states.some((state) => state.code === gstStateCode) ? gstStateCode : "",
       );
+      const fetchedField = (
+        current: string,
+        field: keyof GstRegistrationDetails,
+        fetched: string | undefined,
+      ) =>
+        current.trim() && manuallyEditedGstFields.current.has(field)
+          ? current
+          : (fetched ?? "");
       setLegalName((value) =>
-        value.trim() ? value : (details.legalName ?? ""),
+        fetchedField(value, "legalName", details.legalName),
       );
       setDisplayName((value) =>
-        value.trim() ? value : (details.tradeName ?? details.legalName ?? ""),
+        fetchedField(
+          value,
+          "tradeName",
+          details.tradeName ?? details.legalName,
+        ),
       );
       setBilling((value) =>
-        value.trim() ? value : (details.addressLine1 ?? ""),
+        fetchedField(value, "addressLine1", details.addressLine1),
       );
-      setBillingCity((value) => (value.trim() ? value : (details.city ?? "")));
+      setBillingCity((value) => fetchedField(value, "city", details.city));
       setPostalCode((value) =>
-        value.trim() ? value : (details.postalCode ?? ""),
+        fetchedField(value, "postalCode", details.postalCode),
       );
       fetchedGstin.current = normalizedGstin;
       setGstFetchStatus(
@@ -575,14 +591,20 @@ export function PartyFormPage({ permissions, companyId }: Props) {
               <input
                 required
                 value={displayName}
-                onChange={(event) => setDisplayName(event.target.value)}
+                onChange={(event) => {
+                  manuallyEditedGstFields.current.add("tradeName");
+                  setDisplayName(event.target.value);
+                }}
               />
             </label>
             <label>
               <span>Legal name</span>
               <input
                 value={legalName}
-                onChange={(event) => setLegalName(event.target.value)}
+                onChange={(event) => {
+                  manuallyEditedGstFields.current.add("legalName");
+                  setLegalName(event.target.value);
+                }}
               />
             </label>
             <label>
@@ -741,14 +763,20 @@ export function PartyFormPage({ permissions, companyId }: Props) {
               <span>Billing address line 1</span>
               <input
                 value={billing}
-                onChange={(event) => setBilling(event.target.value)}
+                onChange={(event) => {
+                  manuallyEditedGstFields.current.add("addressLine1");
+                  setBilling(event.target.value);
+                }}
               />
             </label>
             <label>
               <span>Billing city</span>
               <input
                 value={billingCity}
-                onChange={(event) => setBillingCity(event.target.value)}
+                onChange={(event) => {
+                  manuallyEditedGstFields.current.add("city");
+                  setBillingCity(event.target.value);
+                }}
               />
             </label>
             <label>
@@ -756,7 +784,10 @@ export function PartyFormPage({ permissions, companyId }: Props) {
               <input
                 className="mono"
                 value={postalCode}
-                onChange={(event) => setPostalCode(event.target.value)}
+                onChange={(event) => {
+                  manuallyEditedGstFields.current.add("postalCode");
+                  setPostalCode(event.target.value);
+                }}
               />
             </label>
             <label className="checkbox-label">

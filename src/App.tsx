@@ -963,6 +963,11 @@ function AppContent() {
                 companyId={companyId}
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
+                userName={user?.name}
+                companyName={
+                  companyOptions.find((company) => company.id === companyId)
+                    ?.label
+                }
               />
             }
           />

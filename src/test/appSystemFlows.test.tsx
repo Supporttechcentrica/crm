@@ -402,7 +402,7 @@ describe("application system flows", () => {
     await screen.findByRole("heading", { name: "Invoices" });
     fireEvent.click(screen.getByRole("link", { name: "New invoice" }));
     expect(
-      await screen.findByRole("heading", { name: "New sales invoice" }),
+      await screen.findByRole("heading", { name: /New tax invoice/i }),
     ).toBeVisible();
 
     window.history.pushState({}, "", "/_design");

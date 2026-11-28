@@ -1,6 +1,8 @@
+import { StrictMode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
+import { DepositAccountSetup } from "../features/admin/DepositAccountSetup";
 import {
   type CompanyProfile,
   type CompanySellerSettings,
@@ -114,6 +116,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  sessionStorage.setItem("finance-crm:token", "test-bearer");
   companySettingsMocks.createCompany.mockReset();
   companySettingsMocks.updateSellerSettings
     .mockReset()
@@ -133,6 +136,89 @@ beforeEach(() => {
 });
 
 describe("CompanySettingsPage", () => {
+  it("does not fetch deposit settings without a session token", () => {
+    sessionStorage.removeItem("finance-crm:token");
+
+    render(
+      <DepositAccountSetup
+        companyId="company-1"
+        permissions={["accounting.view", "payment.manage"]}
+      />,
+    );
+
+    expect(companySettingsMocks.listPaymentAccounts).not.toHaveBeenCalled();
+    expect(companySettingsMocks.listPaymentMethods).not.toHaveBeenCalled();
+  });
+
+  it("starts one deposit settings load after StrictMode effect cleanup", async () => {
+    render(
+      <StrictMode>
+        <DepositAccountSetup
+          companyId="company-1"
+          permissions={["accounting.view", "payment.manage"]}
+        />
+      </StrictMode>,
+    );
+
+    expect(
+      await screen.findByText(/No eligible accounts yet/),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("No active payment methods are available."),
+    ).toBeInTheDocument();
+    expect(companySettingsMocks.listPaymentAccounts).toHaveBeenCalledTimes(1);
+    expect(companySettingsMocks.listPaymentMethods).toHaveBeenCalledTimes(1);
+
+    const [, accountSignal] =
+      companySettingsMocks.listPaymentAccounts.mock.calls[0] ?? [];
+    const [, methodSignal] =
+      companySettingsMocks.listPaymentMethods.mock.calls[0] ?? [];
+    expect(accountSignal).toBe(methodSignal);
+    expect(accountSignal).toMatchObject({ aborted: false });
+  });
+
+  it("does not load company settings without a session token", () => {
+    sessionStorage.removeItem("finance-crm:token");
+
+    renderSettings(["company.view", "company.manage"]);
+
+    expect(companySettingsMocks.getProfile).not.toHaveBeenCalled();
+    expect(companySettingsMocks.getSellerSettings).not.toHaveBeenCalled();
+    expect(companySettingsMocks.getGstStates).not.toHaveBeenCalled();
+  });
+
+  it("starts one fresh settings load after StrictMode effect cleanup", async () => {
+    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
+    companySettingsMocks.getSellerSettings.mockResolvedValue(
+      initialSellerSettings,
+    );
+
+    render(
+      <StrictMode>
+        <CompanySettingsPage
+          permissions={["company.view", "company.manage"]}
+          companyId="company-1"
+          onCompanyUpdated={vi.fn()}
+          onCompanyCreated={vi.fn().mockResolvedValue(undefined)}
+        />
+      </StrictMode>,
+    );
+
+    expect(
+      await screen.findByRole("option", { name: "Maharashtra (27)" }),
+    ).toBeVisible();
+    expect(companySettingsMocks.getProfile).toHaveBeenCalledTimes(1);
+    expect(companySettingsMocks.getSellerSettings).toHaveBeenCalledTimes(1);
+    expect(companySettingsMocks.getGstStates).toHaveBeenCalledTimes(1);
+
+    const [, profileSignal] =
+      companySettingsMocks.getProfile.mock.calls[0] ?? [];
+    const [, sellerSettingsSignal] =
+      companySettingsMocks.getSellerSettings.mock.calls[0] ?? [];
+    expect(profileSignal).toBe(sellerSettingsSignal);
+    expect(profileSignal?.aborted).toBe(false);
+  });
+
   it("loads real GST states for a selectable state code", async () => {
     companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
     companySettingsMocks.getSellerSettings.mockResolvedValue(
@@ -156,7 +242,7 @@ describe("CompanySettingsPage", () => {
     );
   });
 
-  it("saves stored paths without using them as image preview URLs", async () => {
+  it("shows branding without manual path inputs", async () => {
     companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
     companySettingsMocks.getSellerSettings.mockResolvedValue({
       logo_path: "logo.webp",
@@ -171,9 +257,15 @@ describe("CompanySettingsPage", () => {
     });
     renderSettings(["company.view", "company.manage"]);
 
-    expect(await screen.findByLabelText("Company logo path")).toHaveValue(
-      "logo.webp",
-    );
+    expect(
+      await screen.findByRole("heading", { name: "Invoice branding" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Company logo path"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Use an existing PNG, JPEG, GIF, or WebP file/),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByAltText("Company logo preview"),
     ).not.toBeInTheDocument();
@@ -183,23 +275,6 @@ describe("CompanySettingsPage", () => {
     expect(
       screen.queryByAltText("Authorized signature preview"),
     ).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Company logo path"), {
-      target: { value: "/storage/companies/company-1/new-logo.png" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save invoice branding" }),
-    );
-
-    await waitFor(() => {
-      expect(companySettingsMocks.updateSellerSettings).toHaveBeenCalledWith(
-        "company-1",
-        { logo_path: "companies/company-1/new-logo.png" },
-      );
-    });
-    expect(await screen.findByAltText("Company logo preview")).toHaveAttribute(
-      "src",
-      "data:image/png;base64,bG9nbw==",
-    );
   });
 
   it("uploads a supported image and previews the returned data URI", async () => {
@@ -233,9 +308,6 @@ describe("CompanySettingsPage", () => {
     expect(await screen.findByAltText("Company logo preview")).toHaveAttribute(
       "src",
       updatedSettings.logo_data_uri,
-    );
-    expect(screen.getByLabelText("Company logo path")).toHaveValue(
-      updatedSettings.logo_path,
     );
   });
 
@@ -372,28 +444,18 @@ describe("CompanySettingsPage", () => {
     );
   });
 
-  it("rejects paths outside the selected company or unsupported image types", async () => {
+  it("does not show manual stored-path fields", async () => {
     companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
     companySettingsMocks.getSellerSettings.mockResolvedValue(
       initialSellerSettings,
     );
     renderSettings(["company.view", "company.manage"]);
 
-    fireEvent.change(await screen.findByLabelText("Company logo path"), {
-      target: { value: "companies/other/logo.png" },
-    });
-    fireEvent.change(screen.getByLabelText("UPI QR code path"), {
-      target: { value: "companies/company-1/qr.svg" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save invoice branding" }),
-    );
-    expect(
-      await screen.findAllByText(
-        "Use an existing PNG, JPEG, GIF, or WebP path under companies/company-1/.",
-      ),
-    ).toHaveLength(2);
-    expect(companySettingsMocks.updateSellerSettings).not.toHaveBeenCalled();
+    await screen.findByRole("heading", { name: "Invoice branding" });
+    expect(screen.queryByLabelText(/logo path/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/QR code path/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/signature path/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Use an existing PNG/i)).not.toBeInTheDocument();
   });
 
   it("removes a stored signature path without sending an image data URI", async () => {
@@ -406,9 +468,6 @@ describe("CompanySettingsPage", () => {
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Remove signature" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save invoice branding" }),
     );
 
     await waitFor(() => {
@@ -588,7 +647,6 @@ describe("CompanySettingsPage", () => {
     renderSettings(["company.view"]);
 
     expect(await screen.findByLabelText("Legal name")).toBeDisabled();
-    expect(screen.getByLabelText("Company logo path")).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Save company details" }),
     ).not.toBeInTheDocument();

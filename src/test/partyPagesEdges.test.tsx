@@ -282,6 +282,61 @@ describe("Party page edge states", () => {
     expect(screen.getByLabelText("Billing postal code")).toHaveValue("400001");
   });
 
+  it("replaces previous GST autofill values when the GSTIN changes", async () => {
+    const user = userEvent.setup();
+    sourceMocks.getGstDetails.mockResolvedValueOnce({
+      legalName: "Provider Test Legal",
+      tradeName: "Provider Test Retail",
+      addressLine1: "Test Road",
+      city: "Test City",
+      postalCode: "000000",
+    });
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/new"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/new"
+            element={
+              <PartyFormPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const gstinInput = screen.getByLabelText("GSTIN");
+    await user.type(gstinInput, "00AAAAA0000A1ZT");
+    await user.tab();
+    expect(
+      await screen.findByDisplayValue("Provider Test Retail"),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Legal name")).toHaveValue(
+      "Provider Test Legal",
+    );
+    expect(screen.getByLabelText("Billing address line 1")).toHaveValue(
+      "Test Road",
+    );
+
+    await user.clear(gstinInput);
+    await user.type(gstinInput, "27AAAAA0000A1Z5");
+    await user.tab();
+
+    expect(await screen.findByDisplayValue("Example Retail")).toBeVisible();
+    expect(screen.getByLabelText("Legal name")).toHaveValue(
+      "Example Legal Limited",
+    );
+    expect(screen.getByLabelText("Billing address line 1")).toHaveValue(
+      "10 Market Road",
+    );
+    expect(screen.getByLabelText("Billing city")).toHaveValue("Mumbai");
+    expect(screen.getByLabelText("Billing postal code")).toHaveValue("400001");
+    expect(screen.getByLabelText("State")).toHaveValue("27");
+    expect(sourceMocks.getGstDetails).toHaveBeenCalledTimes(2);
+  });
+
   it("surfaces GST lookup failures and allows retry", async () => {
     const user = userEvent.setup();
     sourceMocks.getGstDetails

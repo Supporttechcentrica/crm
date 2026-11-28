@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { can, type Permission } from "../../shared/permissions";
 import {
@@ -12,6 +12,7 @@ import type {
   DashboardSummaryMetrics,
 } from "./dashboardSummaryDataSource";
 import { useDashboardSummary } from "./useDashboardSummary";
+import { getPaymentDataSource } from "../payments/paymentDataSource";
 import "../prototypes/executive.css";
 import "./dashboard.css";
 
@@ -20,6 +21,8 @@ type Props = {
   permissions: Permission[];
   permissionsAvailable: boolean;
   view: "dashboard" | "executive";
+  userName?: string;
+  companyName?: string;
 };
 
 type MetricState = {
@@ -505,18 +508,439 @@ function MetricCardIcon({
 
 type WidgetSize = "full" | "wide" | "half" | "third";
 
+/* ------------------------------------------------------------------ */
+/* Welcome banner + stat panels (dashboard view)                       */
+/* ------------------------------------------------------------------ */
+
+type StatTone =
+  | "sales"
+  | "collections"
+  | "receivables"
+  | "payables"
+  | "overdue"
+  | "cash"
+  | "neutral";
+
+type StatIconName =
+  | "sales"
+  | "collections"
+  | "receivables"
+  | "payables"
+  | "overdue"
+  | "cash"
+  | "receipt"
+  | "tax"
+  | "draft"
+  | "pending"
+  | "advances"
+  | "gst";
+
+type StatTileData = {
+  label: string;
+  metric: MetricState;
+  value?: string | number;
+  count?: boolean;
+  detail?: string;
+  to?: string;
+  tone: StatTone;
+  icon: StatIconName;
+};
+
+const statIcons: Record<StatIconName, ReactNode> = {
+  sales: (
+    <>
+      <path d="M7 3.75h7l4 4v12.5H7z" />
+      <path d="M14 3.75v4h4M10 12h5m-5 3h5" />
+    </>
+  ),
+  collections: (
+    <>
+      <rect x="4" y="6" width="16" height="13" rx="2" />
+      <path d="M4 9h16M15 13h2" />
+      <path d="M7 6V4h10v2" />
+    </>
+  ),
+  receivables: (
+    <>
+      <circle cx="9" cy="8" r="3" />
+      <circle cx="15.5" cy="15.5" r="3.5" />
+      <path d="M3.5 19v-1.2a5.5 5.5 0 0 1 8.2-4.8" />
+      <path d="M15.5 13.5v4m-2-2h4" />
+    </>
+  ),
+  payables: (
+    <>
+      <path d="M5 7h12a3 3 0 0 1 0 6h-1" />
+      <path d="m10 17 4-4-4-4M19 18H7" />
+    </>
+  ),
+  overdue: (
+    <>
+      <path d="m12 3.5 9 16H3z" />
+      <path d="M12 9v4m0 3h.01" />
+    </>
+  ),
+  cash: <path d="M3 9h18M5 9v10m4-10v10m6-10v10m4-10v10M3 20h18M12 4l9 4H3z" />,
+  receipt: (
+    <>
+      <path d="M6 3.75h12v16.5l-3-2-3 2-3-2-3 2z" />
+      <path d="M9 8.5h6M9 12h6" />
+    </>
+  ),
+  tax: (
+    <>
+      <path d="M16.5 7.5 7.5 16.5" />
+      <circle cx="8" cy="8" r="2" />
+      <circle cx="16" cy="16" r="2" />
+    </>
+  ),
+  draft: (
+    <>
+      <path d="M7 3.75h7l4 4v12.5H7z" />
+      <path d="M14 3.75v4h4M9.5 16.5l4.2-4.2 1.5 1.5-4.2 4.2-2 .5z" />
+    </>
+  ),
+  pending: (
+    <>
+      <circle cx="12" cy="12" r="8.25" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  advances: (
+    <>
+      <circle cx="12" cy="12" r="8.25" />
+      <path d="M12 16V8m-3 3 3-3 3 3" />
+    </>
+  ),
+  gst: (
+    <>
+      <path d="M4.5 20.25v-10.5L12 4l7.5 5.75v10.5" />
+      <path d="M9.5 20.25v-6h5v6" />
+    </>
+  ),
+};
+
+function StatIcon({ name }: { name: StatIconName }) {
+  return (
+    <span className="dashboard-stat-icon" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.6"
+        focusable="false"
+      >
+        {statIcons[name]}
+      </svg>
+    </span>
+  );
+}
+
+function StatTile({
+  label,
+  metric,
+  value,
+  count = false,
+  detail,
+  to,
+  tone,
+  icon,
+}: StatTileData) {
+  const exact =
+    value === undefined
+      ? undefined
+      : count
+        ? String(value)
+        : formatIndianRupees(value);
+  const shown =
+    value === undefined
+      ? "Unavailable"
+      : count
+        ? String(value)
+        : formatIndianCompact(value);
+  const info = metric.available
+    ? detail || comparisonLabel(metric)
+    : unavailableReason(metric.reason);
+  const className = `dashboard-stat dashboard-stat--${tone}`;
+  const children = (
+    <>
+      <StatIcon name={icon} />
+      <span className="dashboard-stat-text">
+        <span className="dashboard-stat-label">{label}</span>
+        <strong
+          className="dashboard-stat-value"
+          title={exact ? `Exact value: ${exact}` : undefined}
+        >
+          {shown}
+        </strong>
+        {info ? <span className="sr-only">{info}</span> : null}
+        {exact ? <span className="sr-only">Exact value: {exact}</span> : null}
+      </span>
+    </>
+  );
+
+  if (to)
+    return (
+      <Link className={className} to={to} title={info || undefined}>
+        {children}
+      </Link>
+    );
+  return (
+    <div className={className} title={info || undefined}>
+      {children}
+    </div>
+  );
+}
+
+function StatPanel({
+  title,
+  icon,
+  tiles,
+}: {
+  title: string;
+  icon: "overview" | "analytics" | "invoices";
+  tiles: StatTileData[];
+}) {
+  const id = `dashboard-panel-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return (
+    <section className="dashboard-stat-panel" aria-labelledby={id}>
+      <h2 id={id}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          {icon === "overview" ? (
+            <>
+              <rect x="3" y="3" width="8" height="8" rx="2.5" />
+              <rect x="13" y="3" width="8" height="8" rx="2.5" />
+              <rect x="3" y="13" width="8" height="8" rx="2.5" />
+              <rect x="13" y="13" width="8" height="8" rx="2.5" />
+            </>
+          ) : icon === "analytics" ? (
+            <>
+              <rect x="3" y="3" width="18" height="18" rx="5" />
+              <path
+                d="M8 16v-4M12 16V8m4 8v-6"
+                stroke="var(--color-surface)"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </>
+          ) : (
+            <>
+              <path d="M6 2.75h8.5L19 7.25V19a2.25 2.25 0 0 1-2.25 2.25h-10.5A2.25 2.25 0 0 1 4 19V5a2.25 2.25 0 0 1 2-2.25z" />
+              <path
+                d="m8.5 14 2.3 2.3 4.7-4.8"
+                stroke="var(--color-surface)"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </>
+          )}
+        </svg>
+        {title}
+      </h2>
+      <div className="dashboard-stat-grid">
+        {tiles.map((tile) => (
+          <StatTile key={tile.label} {...tile} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function greetingFor(hour: number): string {
+  if (hour < 12) return "Good Morning";
+  if (hour < 17) return "Good Afternoon";
+  return "Good Evening";
+}
+
+function formatBannerDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).formatToParts(date);
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("weekday")}, ${part("day")} ${part("month")} ${part("year")}`;
+}
+
+function formatBannerTime(date: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+}
+
+function useClock(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+function WelcomeIllustration() {
+  return (
+    <svg
+      className="dashboard-welcome-art"
+      viewBox="0 0 260 150"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <ellipse cx="130" cy="141" rx="108" ry="6" fill="rgb(0 0 0 / 18%)" />
+      <rect
+        x="58"
+        y="22"
+        width="108"
+        height="112"
+        rx="9"
+        fill="#e4d8ff"
+        transform="rotate(-7 112 78)"
+      />
+      <rect x="72" y="12" width="110" height="122" rx="9" fill="#ffffff" />
+      <rect x="85" y="26" width="42" height="9" rx="4.5" fill="#7b3fff" />
+      <rect x="85" y="46" width="84" height="5" rx="2.5" fill="#d9ccff" />
+      <rect x="85" y="59" width="70" height="5" rx="2.5" fill="#d9ccff" />
+      <rect x="85" y="72" width="84" height="5" rx="2.5" fill="#d9ccff" />
+      <rect x="85" y="85" width="58" height="5" rx="2.5" fill="#d9ccff" />
+      <rect x="116" y="104" width="54" height="16" rx="5" fill="#7b3fff" />
+      <rect x="124" y="110" width="38" height="4" rx="2" fill="#ffffff" />
+      <rect x="12" y="74" width="58" height="50" rx="9" fill="#ffffff" />
+      <rect x="22" y="100" width="8" height="16" rx="2" fill="#b79cff" />
+      <rect x="35" y="90" width="8" height="26" rx="2" fill="#7b3fff" />
+      <rect x="48" y="82" width="8" height="34" rx="2" fill="#b79cff" />
+      <ellipse cx="208" cy="124" rx="26" ry="8" fill="#e29a1c" />
+      <ellipse cx="208" cy="118" rx="26" ry="8" fill="#ffc14d" />
+      <ellipse cx="208" cy="110" rx="26" ry="8" fill="#e29a1c" />
+      <ellipse cx="208" cy="104" rx="26" ry="8" fill="#ffc14d" />
+      <text
+        x="208"
+        y="108"
+        textAnchor="middle"
+        fontSize="11"
+        fontWeight="700"
+        fill="#9a5b00"
+      >
+        ₹
+      </text>
+      <circle cx="186" cy="30" r="15" fill="#2fd08a" />
+      <path
+        d="m179 30 5 5 9-10"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="240" cy="46" r="3.5" fill="rgb(255 255 255 / 70%)" />
+      <circle cx="226" cy="22" r="2.5" fill="rgb(255 255 255 / 55%)" />
+      <circle cx="30" cy="40" r="3" fill="rgb(255 255 255 / 55%)" />
+    </svg>
+  );
+}
+
+function WelcomeBanner({
+  userName,
+  companyName,
+  data,
+}: {
+  userName?: string;
+  companyName?: string;
+  data: DashboardSummary;
+}) {
+  const now = useClock();
+  const name = companyName?.trim() || userName?.trim();
+  const draftCount = metricCount(data.metrics.draft_invoices, "invoice_count");
+  const subtitle =
+    draftCount !== undefined && draftCount > 0
+      ? `You have ${draftCount} draft invoice${draftCount === 1 ? "" : "s"} saved that ${draftCount === 1 ? "has" : "have"} to be sent to customers.`
+      : `Here is your finance summary as of ${data.meta.as_of_date}.`;
+
+  return (
+    <section className="dashboard-welcome" aria-label="Welcome">
+      <div className="dashboard-welcome-copy">
+        <h2>
+          {greetingFor(now.getHours())}
+          {name ? `, ${name}` : ""}
+        </h2>
+        <p>{subtitle}</p>
+        <div className="dashboard-welcome-meta">
+          <span>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M7 2.5v3m10-3v3M3.5 9h17M5.5 4.5h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2z" />
+            </svg>
+            {formatBannerDate(now)}
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7.5V12l3 2" />
+            </svg>
+            {formatBannerTime(now)}
+          </span>
+        </div>
+      </div>
+      <WelcomeIllustration />
+    </section>
+  );
+}
+
+function DashboardTopLoading() {
+  return (
+    <>
+      <section className="dashboard-welcome" aria-hidden="true">
+        <div className="dashboard-welcome-copy">
+          <span className="dashboard-welcome-bar" style={{ width: 260 }} />
+          <span className="dashboard-welcome-bar" style={{ width: 380 }} />
+          <span className="dashboard-welcome-bar" style={{ width: 180 }} />
+        </div>
+      </section>
+      <div className="dashboard-stats" aria-label="Loading finance indicators">
+        {[0, 1, 2].map((panel) => (
+          <section className="dashboard-stat-panel" key={panel}>
+            <span
+              className="loading-skeleton"
+              style={{
+                display: "block",
+                width: 150,
+                height: 20,
+                marginBottom: 22,
+              }}
+            />
+            <div className="dashboard-stat-grid">
+              {[0, 1, 2, 3].map((tile) => (
+                <div className="dashboard-stat" key={tile}>
+                  <span className="dashboard-stat-icon loading-skeleton" />
+                  <span className="dashboard-stat-text">
+                    <span className="loading-skeleton dashboard-stat-bar" />
+                    <span className="loading-skeleton dashboard-stat-bar is-value" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function DashboardWidget({
   title,
   children,
   size = "full",
   className = "",
-  action,
 }: {
   title: string;
   children: ReactNode;
   size?: WidgetSize;
   className?: string;
-  action?: ReactNode;
 }) {
   const id = `dashboard-widget-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
@@ -526,7 +950,6 @@ function DashboardWidget({
     >
       <div className="widget-heading">
         <h2 id={id}>{title}</h2>
-        {action}
       </div>
       {children}
     </section>
@@ -538,8 +961,8 @@ type QuickAction = {
   description: string;
   to: string;
   permission: Permission;
-  icon: "document" | "people" | "box" | "send" | "download";
-  tone: "purple" | "teal" | "green" | "orange" | "charcoal";
+  icon: "document" | "people" | "box" | "send" | "download" | "journal";
+  tone: "purple" | "teal" | "green" | "orange" | "charcoal" | "blue";
 };
 
 const quickActions: QuickAction[] = [
@@ -574,6 +997,14 @@ const quickActions: QuickAction[] = [
     permission: "sales.manage",
     icon: "send",
     tone: "orange",
+  },
+  {
+    label: "Journal Vouchers",
+    description: "Create an accounting entry",
+    to: "/accounting/journals/new",
+    permission: "accounting.manage",
+    icon: "journal",
+    tone: "blue",
   },
   {
     label: "Export Data",
@@ -614,6 +1045,13 @@ function QuickActionIcon({ name }: { name: QuickAction["icon"] }) {
     download: (
       <>
         <path d="M12 3.5v11m-4-4 4 4 4-4M5 16v4h14v-4" />
+      </>
+    ),
+    journal: (
+      <>
+        <rect x="5" y="3.5" width="14" height="17" rx="2" />
+        <path d="M8.5 8h7m-7 4h7m-7 4h4" />
+        <path d="M8 3.5v17" />
       </>
     ),
   };
@@ -678,102 +1116,87 @@ function QuickActions({
   );
 }
 
-function customerInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return words.length > 1
-    ? `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase()
-    : (words[0]?.slice(0, 2) ?? "?").toUpperCase();
-}
-
 function DashboardTopCustomers({
-  metrics,
-  canViewParties,
+  metric,
+  canViewCustomers,
 }: {
-  metrics: DashboardSummaryMetrics;
-  canViewParties: boolean;
+  metric: DashboardSummaryMetrics["top_customers"];
+  canViewCustomers: boolean;
 }) {
-  const metric = metrics.top_customers;
-
   if (!metric.available) {
+    return <UnavailableWidget metric={metric} />;
+  }
+  if (metric.value.length === 0) {
     return (
-      <DashboardWidget
-        title="Top Customers"
-        size="third"
-        className="dashboard-top-customers"
-      >
-        <UnavailableWidget metric={metric} />
-      </DashboardWidget>
+      <p className="widget-empty" role="status">
+        No customers have an outstanding balance.
+      </p>
     );
   }
 
   const customers = [...metric.value]
-    .sort((left, right) => left.rank - right.rank)
+    .sort(
+      (left, right) =>
+        Number(right.outstanding_amount) - Number(left.outstanding_amount),
+    )
     .slice(0, 5);
 
   return (
-    <DashboardWidget
-      title="Top Customers"
-      size="third"
-      className="dashboard-top-customers"
-      action={
-        canViewParties ? (
-          <Link
-            className="dashboard-widget-action"
-            to="/masters/parties"
-            aria-label="View all customers"
-            title="View all customers"
-          >
-            <span aria-hidden="true">→</span>
-          </Link>
-        ) : null
-      }
-    >
-      {customers.length === 0 ? (
-        <p className="widget-empty" role="status">
-          No customers have an outstanding balance.
-        </p>
-      ) : (
-        <ol className="dashboard-top-customer-list">
-          {customers.map((customer, index) => {
-            const content = (
-              <>
-                <span
-                  className={`dashboard-top-customer-avatar dashboard-top-customer-avatar--${index + 1}`}
-                  aria-hidden="true"
-                >
-                  {customerInitials(customer.name)}
+    <div className="dashboard-top-customers">
+      <ol>
+        {customers.map((customer) => {
+          const initials = customer.name
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((part) => part[0]?.toUpperCase())
+            .join("");
+          const row = (
+            <>
+              <span className="dashboard-customer-avatar" aria-hidden="true">
+                {initials || "?"}
+              </span>
+              <span className="dashboard-customer-copy">
+                <strong>{customer.name}</strong>
+                <span>
+                  {customer.invoice_count === undefined
+                    ? "Outstanding balance"
+                    : `No of invoices : ${customer.invoice_count}`}
                 </span>
-                <span className="dashboard-top-customer-copy">
-                  <strong>{customer.name}</strong>
-                  <span>
-                    Outstanding:{" "}
-                    {formatIndianRupees(customer.outstanding_amount)}
-                  </span>
-                </span>
-                <span className="dashboard-top-customer-rank">
-                  #{customer.rank}
-                </span>
-              </>
-            );
+              </span>
+              <span className="dashboard-customer-outstanding">
+                <span>Outstanding</span>
+                <strong>
+                  {formatIndianRupees(customer.outstanding_amount)}
+                </strong>
+              </span>
+            </>
+          );
 
-            return (
-              <li key={customer.party_id}>
-                {canViewParties ? (
-                  <Link
-                    className="dashboard-top-customer-row"
-                    to={`/masters/parties/${customer.party_id}`}
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  <div className="dashboard-top-customer-row">{content}</div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </DashboardWidget>
+          return (
+            <li key={customer.party_id}>
+              {canViewCustomers ? (
+                <Link
+                  className="dashboard-customer-row"
+                  to={`/masters/parties/${customer.party_id}`}
+                  aria-label={`${customer.name}. Outstanding: ${formatIndianRupees(customer.outstanding_amount)}. Rank ${customer.rank}`}
+                >
+                  {row}
+                </Link>
+              ) : (
+                <div className="dashboard-customer-row">{row}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {canViewCustomers ? (
+        <Link className="dashboard-customer-all" to="/masters/parties">
+          View all customers
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
@@ -890,6 +1313,166 @@ function AgingTable({
         </table>
       </div>
     </>
+  );
+}
+
+function PayablesAgingView({
+  companyId,
+  asOfDate,
+  rows,
+  metric,
+}: {
+  companyId: string;
+  asOfDate: string;
+  rows?: AgingRow[];
+  metric: MetricState;
+}) {
+  const [drilldown, setDrilldown] = useState<
+    Array<{
+      id: string;
+      number: string;
+      balance: string;
+      bucket?: string;
+    }>
+  >([]);
+  const [drilldownLoading, setDrilldownLoading] = useState(false);
+
+  useEffect(() => {
+    if (!metric.available) return;
+    const controller = new AbortController();
+    setDrilldownLoading(true);
+    void getPaymentDataSource()
+      .then((source) =>
+        source.outstanding(
+          companyId,
+          { direction: "payable", as_of_date: asOfDate, per_page: "5" },
+          controller.signal,
+        ),
+      )
+      .then((result) =>
+        setDrilldown(
+          result.data.slice(0, 5).map((row) => ({
+            id: String(row.document_id ?? row.invoice_id ?? row.id ?? ""),
+            number:
+              row.document_number ??
+              row.number ??
+              (row.id !== undefined ? `#${row.id}` : "Payable"),
+            balance: row.balance ?? row.grand_total ?? row.total ?? "0.00",
+            bucket: row.aging_bucket,
+          })),
+        ),
+      )
+      .catch(() => setDrilldown([]))
+      .finally(() => {
+        if (!controller.signal.aborted) setDrilldownLoading(false);
+      });
+    return () => controller.abort();
+  }, [asOfDate, companyId, metric.available]);
+
+  if (!metric.available || !rows) {
+    return <UnavailableWidget metric={metric} />;
+  }
+
+  const amountByBucket = new Map(rows.map((row) => [row.bucket, row.amount]));
+  const total = addMoney(...rows.map((row) => row.amount));
+  const totalValue = Number(total);
+  if (rows.length === 0 || totalValue === 0) {
+    return (
+      <p className="widget-empty" role="status">
+        No outstanding payables in this aging view.
+      </p>
+    );
+  }
+
+  return (
+    <div className="payables-aging-visual">
+      <div className="payables-aging-total">
+        <span>Outstanding payables</span>
+        <strong>{formatIndianRupees(total)}</strong>
+      </div>
+      <div className="payables-aging-bars">
+        {agingBuckets.map(({ key, label }, index) => {
+          const amount = amountByBucket.get(key) ?? "0";
+          const width =
+            totalValue > 0
+              ? Math.max(0, (Number(amount) / totalValue) * 100)
+              : 0;
+          return (
+            <div className="payables-aging-bucket" key={key}>
+              <div>
+                <span>
+                  <i className={`ageing-${index}`} aria-hidden="true" />
+                  {label}
+                </span>
+                <strong>{formatIndianRupees(amount)}</strong>
+              </div>
+              <div className="payables-aging-track" aria-hidden="true">
+                <span
+                  className={`ageing-${index}`}
+                  style={{ width: `${width}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {drilldownLoading ? (
+        <p className="payables-aging-status">Loading payable invoices…</p>
+      ) : drilldown.length > 0 ? (
+        <div className="payables-aging-invoices">
+          <span>Invoice drilldown</span>
+          {drilldown.map((row) => (
+            <div
+              className="payables-aging-invoice"
+              key={`${row.id}-${row.number}`}
+            >
+              <span>{row.number}</span>
+              <strong>{formatIndianRupees(row.balance)}</strong>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function NeedsAttentionView({ metrics }: { metrics: DashboardSummaryMetrics }) {
+  const items = [
+    {
+      label: "Pending approvals",
+      value: metrics.pending_approvals.available
+        ? String(metricCount(metrics.pending_approvals))
+        : "—",
+      tone: "amber",
+    },
+    {
+      label: "Draft invoices",
+      value: metrics.draft_invoices.available
+        ? String(metricCount(metrics.draft_invoices, "invoice_count"))
+        : "—",
+      tone: "purple",
+    },
+    {
+      label: "Invoices without due date",
+      value: metrics.receivables_no_due_date.available
+        ? String(metrics.receivables_no_due_date.value.invoice_count)
+        : "—",
+      tone: "blue",
+    },
+  ];
+
+  return (
+    <div className="dashboard-insight-list">
+      {items.map((item) => (
+        <div
+          className={`dashboard-insight-row is-${item.tone}`}
+          key={item.label}
+        >
+          <span>{item.label}</span>
+          <strong>{item.value}</strong>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -1377,7 +1960,11 @@ function DashboardPageContent({
   permissionsAvailable,
   financialFlowPeriod,
   onFinancialFlowPeriodChange,
+  userName,
+  companyName,
 }: {
+  userName?: string;
+  companyName?: string;
   data: DashboardSummary;
   permissions: Permission[];
   permissionsAvailable: boolean;
@@ -1385,76 +1972,161 @@ function DashboardPageContent({
   onFinancialFlowPeriodChange: (period: FinancialFlowPeriod) => void;
 }) {
   const { metrics } = data;
-  const trendRows = getTrendRows(metrics);
-  const cards = [
+  const tax = metrics.tax_collected;
+  const taxAmount = tax.available
+    ? addMoney(tax.value.cgst, tax.value.sgst, tax.value.igst, tax.value.cess)
+    : undefined;
+  const panels: Array<{
+    title: string;
+    icon: "overview" | "analytics" | "invoices";
+    tiles: StatTileData[];
+  }> = [
     {
-      label: "Billed sales",
-      metric: metrics.billed_sales,
-      value: metricAmount(metrics.billed_sales),
-      detail: "Posted sales · excluding tax",
-      trend: trendRows?.map((row) => Number(row.billed_sales)),
-      featured: true,
-      tone: "sales" as const,
-      to: "/invoices",
+      title: "Overview",
+      icon: "overview",
+      tiles: [
+        {
+          label: "Receivables",
+          metric: metrics.receivables,
+          value: metricAmount(metrics.receivables),
+          detail: metrics.receivables.available
+            ? `${metrics.receivables.value.invoice_count} open invoices`
+            : undefined,
+          tone: "receivables",
+          icon: "receivables",
+          to: "/invoices",
+        },
+        {
+          label: "Payables",
+          metric: metrics.payables,
+          value: metricAmount(metrics.payables),
+          detail: metrics.payables.available
+            ? `${metrics.payables.value.invoice_count} open invoices`
+            : undefined,
+          tone: "payables",
+          icon: "payables",
+          to: "/invoices",
+        },
+        {
+          label: "Overdue receivables",
+          metric: metrics.overdue_receivables,
+          value: metricAmount(metrics.overdue_receivables),
+          detail: metrics.overdue_receivables.available
+            ? `${metrics.overdue_receivables.value.invoice_count} past-due invoices`
+            : undefined,
+          tone: "overdue",
+          icon: "overdue",
+          to: "/invoices",
+        },
+        {
+          label: "Cash position",
+          metric: metrics.cash_position,
+          value: metricAmount(metrics.cash_position),
+          detail: "Cash and bank balances",
+          tone: "cash",
+          icon: "cash",
+        },
+      ],
     },
     {
-      label: "Collections",
-      metric: metrics.collections,
-      value: metricAmount(metrics.collections),
-      detail: "Money received · posted receipts",
-      trend: trendRows?.map((row) => Number(row.collections ?? 0)),
-      featured: true,
-      tone: "collections" as const,
-      to: "/money/receipts",
+      title: "Sales Analytics",
+      icon: "analytics",
+      tiles: [
+        {
+          label: "Billed sales",
+          metric: metrics.billed_sales,
+          value: metricAmount(metrics.billed_sales),
+          detail: "Posted sales · excluding tax",
+          tone: "sales",
+          icon: "sales",
+          to: "/invoices",
+        },
+        {
+          label: "Collections",
+          metric: metrics.collections,
+          value: metricAmount(metrics.collections),
+          detail: "Money received · posted receipts",
+          tone: "collections",
+          icon: "collections",
+          to: "/money/receipts",
+        },
+        {
+          label: "Total invoiced",
+          metric: metrics.total_invoiced,
+          value: metricAmount(metrics.total_invoiced),
+          tone: "receivables",
+          icon: "receipt",
+        },
+        {
+          label: "Tax on sales",
+          metric: tax,
+          value: taxAmount,
+          detail: tax.available
+            ? `CGST ${formatIndianRupees(tax.value.cgst)} · SGST ${formatIndianRupees(tax.value.sgst)} · IGST ${formatIndianRupees(tax.value.igst)} · Cess ${formatIndianRupees(tax.value.cess)}`
+            : undefined,
+          tone: "overdue",
+          icon: "tax",
+        },
+      ],
     },
     {
-      label: "Receivables",
-      metric: metrics.receivables,
-      value: metricAmount(metrics.receivables),
-      detail: metrics.receivables.available
-        ? `${metrics.receivables.value.invoice_count} open invoices`
-        : undefined,
-      tone: "receivables" as const,
-      to: "/invoices",
-    },
-    {
-      label: "Payables",
-      metric: metrics.payables,
-      value: metricAmount(metrics.payables),
-      detail: metrics.payables.available
-        ? `${metrics.payables.value.invoice_count} open invoices`
-        : undefined,
-      tone: "payables" as const,
-      to: "/invoices",
-    },
-    {
-      label: "Overdue receivables",
-      metric: metrics.overdue_receivables,
-      value: metricAmount(metrics.overdue_receivables),
-      detail: metrics.overdue_receivables.available
-        ? `${metrics.overdue_receivables.value.invoice_count} past-due invoices`
-        : undefined,
-      tone: "overdue" as const,
-      to: "/invoices",
-    },
-    {
-      label: "Cash position",
-      metric: metrics.cash_position,
-      value: metricAmount(metrics.cash_position),
-      detail: "Cash and bank balances",
-      tone: "cash" as const,
+      title: "Invoice Statistics",
+      icon: "invoices",
+      tiles: [
+        {
+          label: "Draft invoices",
+          metric: metrics.draft_invoices,
+          value: metricCount(metrics.draft_invoices, "invoice_count"),
+          count: true,
+          detail: metrics.draft_invoices.available
+            ? `${formatIndianRupees(metrics.draft_invoices.value.amount)} in draft value`
+            : undefined,
+          tone: "sales",
+          icon: "draft",
+        },
+        {
+          label: "Pending approvals",
+          metric: metrics.pending_approvals,
+          value: metricCount(metrics.pending_approvals),
+          count: true,
+          tone: "overdue",
+          icon: "pending",
+        },
+        {
+          label: "Customer advances",
+          metric: metrics.customer_advances,
+          value: metricAmount(metrics.customer_advances),
+          tone: "collections",
+          icon: "advances",
+        },
+        {
+          label: "Estimated GST liability",
+          metric: metrics.estimated_gst_liability,
+          value: metricAmount(metrics.estimated_gst_liability),
+          detail: metrics.estimated_gst_liability.available
+            ? "Estimate only; not a filing amount."
+            : undefined,
+          tone: "payables",
+          icon: "gst",
+        },
+      ],
     },
   ];
   const noDueDate = metrics.receivables_no_due_date;
 
   return (
     <section className="dashboard-body">
+      <WelcomeBanner
+        userName={userName}
+        companyName={companyName}
+        data={data}
+      />
       <section
-        className="workspace-grid dashboard-kpi-grid"
+        className="dashboard-stats"
         aria-label="Finance key performance indicators"
       >
-        {cards.map((card) => (
-          <MetricCard key={card.label} {...card} />
+        {panels.map((panel) => (
+          <StatPanel key={panel.title} {...panel} />
         ))}
       </section>
       <div className="dashboard-layout">
@@ -1467,7 +2139,23 @@ function DashboardPageContent({
           permissions={permissions}
           permissionsAvailable={permissionsAvailable}
         />
-        <DashboardWidget title="Receivables ageing" size="half">
+        <DashboardWidget
+          title="Top Customers"
+          size="third"
+          className="dashboard-top-customer-widget"
+        >
+          <DashboardTopCustomers
+            metric={metrics.top_customers}
+            canViewCustomers={
+              permissionsAvailable && can("party.view", permissions)
+            }
+          />
+        </DashboardWidget>
+        <DashboardWidget
+          title="Receivables ageing"
+          size="half"
+          className="dashboard-ageing-widget"
+        >
           <AgingTable
             title="Receivables ageing"
             rows={getAgingRows(metrics.receivables_aging)}
@@ -1481,25 +2169,48 @@ function DashboardPageContent({
             </p>
           ) : null}
         </DashboardWidget>
-        <DashboardWidget title="Payables ageing" size="half">
-          <AgingTable
-            title="Payables ageing"
+        <DashboardWidget
+          title="Payables ageing"
+          size="half"
+          className="dashboard-payables-widget"
+        >
+          <PayablesAgingView
+            companyId={data.meta.company_id}
+            asOfDate={data.meta.as_of_date}
             rows={getAgingRows(metrics.payables_aging)}
             metric={metrics.payables_aging}
           />
         </DashboardWidget>
-        <DashboardTopCustomers
-          metrics={metrics}
-          canViewParties={can("party.view", permissions)}
-        />
-        <DashboardWidget title="Cash flow" size="third">
-          <UnavailableWidget metric={metrics.cash_flow} />
+        <DashboardWidget
+          title="Cash flow"
+          size="third"
+          className="dashboard-status-widget is-cash"
+        >
+          <div className="dashboard-status-visual">
+            <span className="dashboard-status-orbit" aria-hidden="true" />
+            <strong>Not available</strong>
+            <p>Cash flow is not supported in the verified dashboard feed.</p>
+          </div>
         </DashboardWidget>
-        <DashboardWidget title="Needs attention" size="third">
-          <UnavailableWidget metric={metrics.attention_items} />
+        <DashboardWidget
+          title="Needs attention"
+          size="third"
+          className="dashboard-status-widget is-attention"
+        >
+          <NeedsAttentionView metrics={metrics} />
         </DashboardWidget>
-        <DashboardWidget title="Recent activity" size="third">
-          <UnavailableWidget metric={metrics.recent_activity} />
+        <DashboardWidget
+          title="Recent activity"
+          size="third"
+          className="dashboard-status-widget is-activity"
+        >
+          <div className="dashboard-status-visual">
+            <span className="dashboard-status-orbit" aria-hidden="true" />
+            <strong>Awaiting feed</strong>
+            <p>
+              Audit and approval APIs are not yet a normalized dashboard feed.
+            </p>
+          </div>
         </DashboardWidget>
         <DashboardWidget title="Additional finance metrics">
           <FinanceMetricsTable metrics={metrics} />
@@ -1998,6 +2709,8 @@ export function DashboardSummaryView({
   permissions,
   permissionsAvailable,
   view,
+  userName,
+  companyName,
 }: Props) {
   const [period, setPeriod] = useState<ExecutivePeriod>("month");
   const [financialFlowPeriod, setFinancialFlowPeriod] =
@@ -2042,7 +2755,7 @@ export function DashboardSummaryView({
       <ExecutiveLoading />
     ) : (
       <div className="dashboard-body" aria-busy="true">
-        <LoadingCards count={6} />
+        <DashboardTopLoading />
         <div className="dashboard-layout">
           {(
             [
@@ -2050,7 +2763,6 @@ export function DashboardSummaryView({
               ["Quick Actions", "third"],
               ["Receivables ageing", "half"],
               ["Payables ageing", "half"],
-              ["Top Customers", "third"],
               ["Cash flow", "third"],
               ["Needs attention", "third"],
               ["Recent activity", "third"],
@@ -2100,6 +2812,8 @@ export function DashboardSummaryView({
 
     return (
       <DashboardPageContent
+        userName={userName}
+        companyName={companyName}
         data={data}
         permissions={permissions}
         permissionsAvailable={permissionsAvailable}

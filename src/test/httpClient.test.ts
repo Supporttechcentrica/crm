@@ -4,6 +4,7 @@ import {
   apiDownload,
   apiRequest,
   apiUpload,
+  isAbortError,
   newIdempotencyKey,
   parseRetryAfter,
   resolveApiUrl,
@@ -124,6 +125,20 @@ describe("http client helpers", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
     await expect(apiRequest("/api/resource")).rejects.toMatchObject({
       kind: "network",
+      status: 0,
+    });
+  });
+
+  it("recognizes browser and client-library cancellation errors", () => {
+    expect(isAbortError(new DOMException("Aborted", "AbortError"))).toBe(true);
+    expect(isAbortError({ code: "ERR_CANCELED" })).toBe(true);
+    expect(isAbortError(new Error("offline"))).toBe(false);
+  });
+
+  it("normalizes client-library cancellation as an aborted API request", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue({ code: "ERR_CANCELED" }));
+    await expect(apiRequest("/api/resource")).rejects.toMatchObject({
+      kind: "aborted",
       status: 0,
     });
   });

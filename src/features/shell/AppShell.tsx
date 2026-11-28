@@ -153,8 +153,7 @@ const pageDetails: Record<
 > = {
   "/dashboard": {
     title: "Dashboard",
-    description:
-      "Finance activity, receivables, cash position, and items needing attention.",
+    description: "",
     group: "Overview",
   },
   "/invoices": {
@@ -299,8 +298,14 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => sessionStorage.getItem("finance-crm:sidebar-collapsed") === "true",
+  );
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
+
+  useEffect(() => {
+    sessionStorage.setItem("finance-crm:sidebar-collapsed", String(collapsed));
+  }, [collapsed]);
   const page =
     pageDetails[location.pathname] ??
     (location.pathname.startsWith("/money/receipts/")
@@ -334,22 +339,29 @@ export function AppShell({
                 description: "Update customer or vendor details.",
                 group: "Masters",
               }
-            : location.pathname.startsWith("/masters/items/")
+            : location.pathname.startsWith("/masters/parties/")
               ? {
-                  title: "Item",
-                  description: "View and manage an item and its variants.",
+                  title: "Party details",
+                  description: "View customer or vendor master details.",
                   group: "Masters",
                 }
-              : {
-                  title: "Page not found",
-                  description:
-                    "We could not find this page in the finance workspace.",
-                  group: "Workspace",
-                });
-  const liveSummaryPage =
-    location.pathname === "/dashboard" ||
-    location.pathname === "/prototypes/executive";
+              : location.pathname.startsWith("/masters/items/")
+                ? {
+                    title: "Item",
+                    description: "View and manage an item and its variants.",
+                    group: "Masters",
+                  }
+                : {
+                    title: "Page not found",
+                    description:
+                      "We could not find this page in the finance workspace.",
+                    group: "Workspace",
+                  });
   const invoiceListPage = location.pathname === "/invoices";
+  const invoiceBuilderPage =
+    location.pathname === "/invoices/new" ||
+    (location.pathname.startsWith("/invoices/") &&
+      location.pathname.endsWith("/edit"));
 
   useEffect(() => {
     document.title = `${page.title} | Finance CRM`;
@@ -537,37 +549,21 @@ export function AppShell({
           </div>
         ) : null}
 
-        {liveSummaryPage ? (
-          <div className="prototype-banner" role="status">
-            <div className="prototype-banner-copy">
-              <span aria-hidden="true">ⓘ</span>
-              <span>
-                Live company data. Unsupported feeds are identified in the
-                widgets.
-              </span>
+        {!invoiceBuilderPage ? (
+          <header className="page-header">
+            <div>
+              <h1 tabIndex={-1}>{page.title}</h1>
+              {page.description ? <p>{page.description}</p> : null}
             </div>
-          </div>
+            {invoiceListPage ? (
+              <div className="page-header-actions">
+                <NavLink className="primary-button" to="/invoices/new">
+                  New invoice
+                </NavLink>
+              </div>
+            ) : null}
+          </header>
         ) : null}
-
-        <header className="page-header">
-          <div>
-            <h1 tabIndex={-1}>{page.title}</h1>
-            <p>{page.description}</p>
-          </div>
-          {location.pathname === "/dashboard" ? (
-            <div className="page-header-actions">
-              <NavLink className="secondary-button" to="/invoices">
-                View invoices
-              </NavLink>
-            </div>
-          ) : invoiceListPage ? (
-            <div className="page-header-actions">
-              <NavLink className="primary-button" to="/invoices/new">
-                New invoice
-              </NavLink>
-            </div>
-          ) : null}
-        </header>
 
         {children ?? <Outlet />}
       </main>
