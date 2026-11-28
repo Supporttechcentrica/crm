@@ -88,6 +88,46 @@ const topCustomerSchema = z
   })
   .passthrough();
 
+const cashFlowAmountSchema = z
+  .object({
+    value: moneySchema.nullable(),
+    available: z.boolean(),
+  })
+  .passthrough();
+
+const cashFlowBucketSchema = z
+  .object({
+    period_start: dateSchema,
+    period_end: dateSchema,
+    money_in: cashFlowAmountSchema,
+    money_out: cashFlowAmountSchema,
+  })
+  .passthrough();
+
+const activityValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.record(z.string(), z.unknown()),
+]);
+
+const recentActivityEventSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).optional(),
+    label: z.string().nullable().optional(),
+    action: z.string().nullable().optional(),
+    event_type: z.string().nullable().optional(),
+    actor: activityValueSchema.nullable().optional(),
+    subject: activityValueSchema.nullable().optional(),
+    reference: activityValueSchema.nullable().optional(),
+    timestamp: z.string().nullable().optional(),
+    event_at: z.string().nullable().optional(),
+    occurred_at: z.string().nullable().optional(),
+    source_type: z.string().nullable().optional(),
+    source_id: activityValueSchema.nullable().optional(),
+    outcome: z.string().nullable().optional(),
+  })
+  .passthrough();
+
 const summaryMetricSchemas = {
   billed_sales: metricSchema(amountValueSchema),
   tax_collected: metricSchema(
@@ -182,9 +222,9 @@ const summaryMetricSchemas = {
       })
       .passthrough(),
   ),
-  cash_flow: metricSchema(z.array(z.unknown())),
+  cash_flow: metricSchema(z.array(cashFlowBucketSchema)),
   attention_items: metricSchema(z.array(z.unknown())),
-  recent_activity: metricSchema(z.array(z.unknown())),
+  recent_activity: metricSchema(z.array(recentActivityEventSchema)),
   reconciliation_exceptions: metricSchema(z.array(z.unknown())),
   compliance_items: metricSchema(z.array(z.unknown())),
 };
@@ -230,6 +270,10 @@ const dashboardSummarySchema = z
 
 export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;
 export type DashboardSummaryMetrics = DashboardSummary["metrics"];
+export type DashboardCashFlowBucket = z.infer<typeof cashFlowBucketSchema>;
+export type DashboardRecentActivityEvent = z.infer<
+  typeof recentActivityEventSchema
+>;
 
 export type DashboardSummaryFilters = {
   from_date?: string;

@@ -6,7 +6,10 @@ import {
   formatIndianCompact,
   formatIndianRupees,
 } from "../../shared/lib/money";
+import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import type {
+  DashboardCashFlowBucket,
+  DashboardRecentActivityEvent,
   DashboardSummary,
   DashboardSummaryFilters,
   DashboardSummaryMetrics,
@@ -1717,6 +1720,319 @@ function NeedsAttentionView({
   );
 }
 
+function cashFlowAmount(
+  amount: DashboardCashFlowBucket["money_in"],
+): string | undefined {
+  return amount.available ? (amount.value ?? undefined) : undefined;
+}
+
+function CashFlowView({
+  metric,
+  currency,
+  fromDate,
+  toDate,
+}: {
+  metric: DashboardSummaryMetrics["cash_flow"];
+  currency: string;
+  fromDate: string;
+  toDate: string;
+}) {
+  if (!metric.available) {
+    if (metric.reason === "not_supported") {
+      return (
+        <WidgetEmpty icon="cash" title="Not available" compact tone="cash">
+          The cash flow feed is not supported yet.
+        </WidgetEmpty>
+      );
+    }
+    return <UnavailableWidget metric={metric} />;
+  }
+  if (metric.value.length === 0) {
+    return (
+      <WidgetEmpty
+        icon="cash"
+        title="No cash flow data for this period"
+        compact
+        tone="cash"
+      >
+        No money-in or money-out data was returned for the selected period.
+      </WidgetEmpty>
+    );
+  }
+
+  const rows = metric.value.map((bucket) => ({
+    ...bucket,
+    label: trendLabel(bucket.period_start, bucket.period_end),
+    moneyIn: cashFlowAmount(bucket.money_in),
+    moneyOut: cashFlowAmount(bucket.money_out),
+  }));
+  const amounts = rows
+    .flatMap((row) => [row.moneyIn, row.moneyOut])
+    .filter((amount): amount is string => amount !== undefined)
+    .map(Number)
+    .filter(Number.isFinite);
+  const maximum = Math.max(0, ...amounts.map(Math.abs));
+  const baseline = 104;
+  const chartHeight = 62;
+  const slotWidth = 760 / rows.length;
+  const barWidth = Math.min(20, slotWidth * 0.32);
+  const barHeight = (amount: string | undefined) => {
+    if (amount === undefined || maximum === 0) return 0;
+    const numericAmount = Number(amount);
+    return Number.isFinite(numericAmount)
+      ? (Math.abs(numericAmount) / maximum) * chartHeight
+      : 0;
+  };
+  const barY = (amount: string | undefined, height: number) =>
+    amount !== undefined && Number(amount) < 0 ? baseline : baseline - height;
+
+  return (
+    <div className="dashboard-cash-flow">
+      <p className="dashboard-cash-flow-period">
+        {currency} · {fromDate} to {toDate}
+      </p>
+      <div className="dashboard-cash-flow-legend" aria-label="Cash flow legend">
+        <span>
+          <i className="cash-flow-swatch money-in" aria-hidden="true" />
+          Money in
+        </span>
+        <span>
+          <i className="cash-flow-swatch money-out" aria-hidden="true" />
+          Money out
+        </span>
+      </div>
+      <svg
+        className="dashboard-cash-flow-chart"
+        viewBox="0 0 800 180"
+        role="img"
+        aria-label={`Money in and money out by period, ${currency}, ${fromDate} to ${toDate}`}
+      >
+        <line
+          className="cash-flow-baseline"
+          x1="20"
+          x2="780"
+          y1={baseline}
+          y2={baseline}
+        />
+        {rows.map((row, index) => {
+          const center = 20 + slotWidth * (index + 0.5);
+          const inHeight = barHeight(row.moneyIn);
+          const outHeight = barHeight(row.moneyOut);
+          const labelEvery = Math.max(1, Math.ceil(rows.length / 10));
+          return (
+            <g key={`${row.period_start}-${row.period_end}`}>
+              {row.moneyIn !== undefined ? (
+                <rect
+                  className="cash-flow-bar money-in"
+                  x={center - barWidth - 1}
+                  y={barY(row.moneyIn, inHeight)}
+                  width={barWidth}
+                  height={inHeight}
+                  rx="2"
+                />
+              ) : null}
+              {row.moneyOut !== undefined ? (
+                <rect
+                  className="cash-flow-bar money-out"
+                  x={center + 1}
+                  y={barY(row.moneyOut, outHeight)}
+                  width={barWidth}
+                  height={outHeight}
+                  rx="2"
+                />
+              ) : null}
+              {index % labelEvery === 0 || index === rows.length - 1 ? (
+                <text className="cash-flow-date-label" x={center} y="160">
+                  {row.label}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+      <div className="dashboard-cash-flow-table-wrap">
+        <table
+          className="dashboard-cash-flow-table"
+          aria-label="Cash flow details"
+        >
+          <thead>
+            <tr>
+              <th scope="col">Period</th>
+              <th scope="col">Money in</th>
+              <th scope="col">Money out</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.period_start}-${row.period_end}`}>
+                <th scope="row">
+                  {row.period_start} to {row.period_end}
+                </th>
+                <td>
+                  {row.moneyIn === undefined
+                    ? "Not available"
+                    : formatIndianRupees(row.moneyIn)}
+                </td>
+                <td>
+                  {row.moneyOut === undefined
+                    ? "Not available"
+                    : formatIndianRupees(row.moneyOut)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function safeActivityText(value: unknown): string | undefined {
+  const safeString = (candidate: unknown): string | undefined => {
+    if (typeof candidate === "number" && Number.isFinite(candidate)) {
+      return String(candidate);
+    }
+    if (typeof candidate !== "string") return undefined;
+    const text = Array.from(candidate, (character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || (code >= 127 && code <= 159) ? " " : character;
+    })
+      .join("")
+      .trim();
+    return text ? text.slice(0, 120) : undefined;
+  };
+
+  const primitive = safeString(value);
+  if (primitive) return primitive;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  return ["display_name", "name", "label", "reference", "number"]
+    .map((key) => safeString(record[key]))
+    .find((text) => text !== undefined);
+}
+
+const activityActionLabels: Record<string, string> = {
+  approved: "Approved",
+  cancelled: "Cancelled",
+  completed: "Completed",
+  created: "Created",
+  deleted: "Deleted",
+  issued: "Issued",
+  paid: "Payment recorded",
+  rejected: "Rejected",
+  sent: "Sent",
+  updated: "Updated",
+};
+
+const activityOutcomeLabels: Record<string, string> = {
+  approved: "Approved",
+  completed: "Completed",
+  failed: "Failed",
+  pending: "Pending",
+  rejected: "Rejected",
+  success: "Successful",
+  succeeded: "Successful",
+};
+
+function activityLabel(event: DashboardRecentActivityEvent): string {
+  const label = safeActivityText(event.label);
+  if (label) return label;
+  const action =
+    safeActivityText(event.action) ?? safeActivityText(event.event_type);
+  const actionKey = action
+    ?.split(/[.:/]/)
+    .pop()
+    ?.toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return (actionKey && activityActionLabels[actionKey]) || "Activity updated";
+}
+
+function ActivityView({
+  metric,
+}: {
+  metric: DashboardSummaryMetrics["recent_activity"];
+}) {
+  if (!metric.available) {
+    if (metric.reason === "not_supported") {
+      return (
+        <WidgetEmpty icon="activity" title="Not available" compact tone="sales">
+          The recent activity feed is not supported yet.
+        </WidgetEmpty>
+      );
+    }
+    return <UnavailableWidget metric={metric} />;
+  }
+  if (metric.value.length === 0) {
+    return (
+      <WidgetEmpty
+        icon="activity"
+        title="No recent activity"
+        compact
+        tone="sales"
+      >
+        No activity for this period.
+      </WidgetEmpty>
+    );
+  }
+
+  return (
+    <ol
+      className="dashboard-recent-activity"
+      aria-label="Recent activity events"
+    >
+      {metric.value.map((event, index) => {
+        const actor = safeActivityText(event.actor);
+        const subject =
+          safeActivityText(event.subject) ?? safeActivityText(event.source_type);
+        const reference =
+          safeActivityText(event.reference) ?? safeActivityText(event.source_id);
+        const timestamp =
+          safeActivityText(event.timestamp) ??
+          safeActivityText(event.event_at) ??
+          safeActivityText(event.occurred_at);
+        const formattedTimestamp = timestamp
+          ? formatFinanceDateTime(timestamp)
+          : null;
+        const outcomeKey = safeActivityText(event.outcome)?.toLowerCase();
+        const outcome =
+          outcomeKey === undefined
+            ? undefined
+            : activityOutcomeLabels[outcomeKey];
+        const eventKey =
+          event.id === undefined
+            ? `${timestamp ?? "activity"}-${index}`
+            : String(event.id);
+        return (
+          <li key={eventKey}>
+            <div className="recent-activity-copy">
+              <strong>{activityLabel(event)}</strong>
+              {subject ? <span>{subject}</span> : null}
+              {reference ? (
+                <span className="recent-activity-reference">
+                  Reference {reference}
+                </span>
+              ) : null}
+              {actor ? (
+                <span className="recent-activity-actor">By {actor}</span>
+              ) : null}
+            </div>
+            <div className="recent-activity-meta">
+              {formattedTimestamp && timestamp ? (
+                <time dateTime={timestamp}>{formattedTimestamp}</time>
+              ) : null}
+              {outcome ? (
+                <span className="recent-activity-outcome">{outcome}</span>
+              ) : null}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function FinanceMetricsTable({
   metrics,
 }: {
@@ -2476,21 +2792,22 @@ function DashboardPageContent({
           size="half"
           className="dashboard-compact-widget"
         >
-          <WidgetEmpty icon="cash" title="Not available" compact tone="cash">
-            Cash flow is not supported in the verified dashboard feed.
-          </WidgetEmpty>
+          <CashFlowView
+            metric={metrics.cash_flow}
+            currency={data.meta.currency}
+            fromDate={data.meta.from_date}
+            toDate={data.meta.to_date}
+          />
         </DashboardWidget>
         <DashboardWidget
           title="Recent activity"
-          subtitle="Audit and approval events"
+          subtitle="Recent company activity"
           icon="activity"
           tone="sales"
           size="half"
           className="dashboard-compact-widget"
         >
-          <WidgetEmpty icon="activity" title="Awaiting feed" compact tone="sales">
-            Audit and approval APIs are not yet a normalized dashboard feed.
-          </WidgetEmpty>
+          <ActivityView metric={metrics.recent_activity} />
         </DashboardWidget>
         <DashboardWidget
           title="Additional finance metrics"
@@ -3050,6 +3367,8 @@ export function DashboardSummaryView({
               ["Payables ageing", "half"],
               ["Top Customers", "half"],
               ["Needs attention", "half"],
+              ["Cash flow", "half"],
+              ["Recent activity", "half"],
               ["Additional finance metrics", "full"],
             ] as const
           ).map(([title, size]) => (
