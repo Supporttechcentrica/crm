@@ -324,6 +324,15 @@ export function AppShell({
           description: "Record or review a customer receipt.",
           group: "Money",
         }
+      : location.pathname.startsWith("/accounting/journals/")
+        ? {
+            title: location.pathname.endsWith("/edit")
+              ? "Edit journal voucher"
+              : "Journal voucher",
+            description:
+              "Review or update a draft journal voucher for this company.",
+            group: "Accounting",
+          }
       : location.pathname.startsWith("/invoices/")
         ? {
             title: location.pathname.endsWith("/edit")

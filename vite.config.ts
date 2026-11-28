@@ -130,6 +130,26 @@ export default defineConfig(({ mode }) => {
             lines: 90,
             branches: 90,
           },
+          "src/features/accounting/journalDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/accounting/journalMockDataSource.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/accounting/journalSchemas.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/accounting/journalLogic.ts": {
+            lines: 90,
+            branches: 90,
+          },
+          "src/features/accounting/JournalPages.tsx": {
+            lines: 85,
+            branches: 85,
+          },
           "src/features/sales/salesConversionLogic.ts": {
             lines: 90,
             branches: 90,

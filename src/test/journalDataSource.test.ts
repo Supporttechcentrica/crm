@@ -1,0 +1,725 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getJournalDataSource,
+  RealJournalDataSource,
+} from "../features/accounting/journalDataSource";
+import {
+  MockJournalDataSource,
+  resetJournalMockData,
+} from "../features/accounting/journalMockDataSource";
+import type {
+  JournalCreateInput,
+  JournalUpdateInput,
+} from "../features/accounting/journalLogic";
+import type {
+  JournalAccount,
+  JournalDetail,
+} from "../features/accounting/journalSchemas";
+
+const account: JournalAccount = {
+  id: "11",
+  code: "1001",
+  name: "Cash",
+  type: "asset",
+  is_active: true,
+  is_group: false,
+};
+
+const detail: JournalDetail = {
+  id: "journal-7",
+  financial_year_id: "fy-1",
+  document_type: "journal",
+  document_number: null,
+  entry_date: "2026-04-02T00:00:00.000Z",
+  reference: "ref-1",
+  narration: "Opening entry",
+  status: "draft",
+  total_debit: "100.00",
+  total_credit: "100.00",
+  created_by: "user-1",
+  created_at: "2026-04-02T10:00:00.000Z",
+  financial_year: {
+    name: "2026-27",
+    start_date: "2026-04-01T00:00:00.000Z",
+    end_date: "2027-03-31T00:00:00.000Z",
+  },
+  creator: { name: "Finance user" },
+  lines: [
+    {
+      id: "line-1",
+      line_number: 1,
+      account_id: "11",
+      description: "Cash",
+      debit: "100.00",
+      credit: "0.00",
+      account,
+    },
+    {
+      id: "line-2",
+      line_number: 2,
+      account_id: "12",
+      description: null,
+      debit: "0.00",
+      credit: "100.00",
+      account: {
+        id: "12",
+        code: "4001",
+        name: "Income",
+        type: "income",
+      },
+    },
+  ],
+};
+
+const createInput: JournalCreateInput = {
+  financial_year_id: "fy-1",
+  entry_date: "2026-04-02",
+  reference: "ref-1",
+  narration: "Opening entry",
+  lines: [
+    { account_id: "11", debit: "100.00", credit: "0.00" },
+    { account_id: "12", debit: "0.00", credit: "100.00" },
+  ],
+};
+
+const updateInput: JournalUpdateInput = {
+  entry_date: "2026-04-03",
+  reference: "ref-2",
+  narration: "Updated entry",
+  lines: [
+    { account_id: "11", debit: "10.00", credit: "0.00" },
+    { account_id: "12", debit: "0.00", credit: "10.00" },
+  ],
+};
+
+function response(
+  status: number,
+  payload?: unknown,
+  headers: Record<string, string> = {},
+) {
+  return new Response(payload === undefined ? null : JSON.stringify(payload), {
+    status,
+    headers: {
+      ...(payload === undefined ? {} : { "Content-Type": "application/json" }),
+      ...headers,
+    },
+  });
+}
+
+function stubFetch(
+  handler: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Response | Promise<Response>,
+) {
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) =>
+    handler(input, init),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  sessionStorage.setItem("finance-crm:token", "session-token");
+  return fetchMock;
+}
+
+function parsedUrl(input: string | URL | Request): URL {
+  return new URL(String(input), "http://test.local");
+}
+
+beforeEach(() => {
+  vi.stubEnv("VITE_USE_MOCK_API", "false");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  sessionStorage.clear();
+  resetJournalMockData();
+});
+
+describe("RealJournalDataSource", () => {
+  it("uses page-number filters and authenticated company-scoped headers", async () => {
+    const fetchMock = stubFetch(() =>
+      response(200, {
+        data: [detail],
+        current_page: 2,
+        last_page: 4,
+        per_page: 50,
+        total: 151,
+      }),
+    );
+    const page = await new RealJournalDataSource().list("company-1", {
+      financial_year_id: "fy-1",
+      status: "draft",
+      from_date: "2026-04-01",
+      to_date: "2026-04-30",
+      per_page: 50,
+      page: 2,
+    });
+    expect(page).toMatchObject({
+      current_page: 2,
+      last_page: 4,
+      per_page: 50,
+      total: 151,
+      data: [{ id: "journal-7" }],
+    });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    const requestUrl = parsedUrl(url);
+    expect(requestUrl.pathname).toBe("/api/v1/journals");
+    expect(Object.fromEntries(requestUrl.searchParams)).toEqual({
+      per_page: "50",
+      page: "2",
+      financial_year_id: "fy-1",
+      status: "draft",
+      from_date: "2026-04-01",
+      to_date: "2026-04-30",
+    });
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer session-token");
+    expect(headers.get("X-Company-ID")).toBe("company-1");
+    expect(headers.has("Idempotency-Key")).toBe(false);
+  });
+
+  it("parses nested paginator metadata and omits unset filters", async () => {
+    const fetchMock = stubFetch(() =>
+      response(200, {
+        data: {
+          data: [detail],
+          current_page: 1,
+          last_page: 1,
+          per_page: 25,
+          total: 1,
+        },
+      }),
+    );
+    const result = await new RealJournalDataSource().list("company-1", {
+      per_page: 25,
+      page: 1,
+    });
+    expect(result.data).toHaveLength(1);
+    const query = parsedUrl(fetchMock.mock.calls[0]![0]).searchParams;
+    expect(query.has("status")).toBe(false);
+    expect(query.has("financial_year_id")).toBe(false);
+  });
+
+  it("uses metadata string totals and falls back to requested page values", async () => {
+    stubFetch(() =>
+      response(200, {
+        data: { data: [detail] },
+        meta: {
+          current_page: "2.5",
+          per_page: "invalid",
+          last_page: "3",
+          total: "51",
+        },
+      }),
+    );
+    const result = await new RealJournalDataSource().list("company-1", {
+      per_page: 50,
+      page: 2,
+    });
+    expect(result).toMatchObject({
+      current_page: 2,
+      last_page: 3,
+      per_page: 50,
+      total: 51,
+    });
+  });
+
+  it("rejects a bare non-paginator response", async () => {
+    stubFetch(() => response(200, [detail]));
+    await expect(
+      new RealJournalDataSource().list("company-1", {
+        per_page: 25,
+        page: 1,
+      }),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+  });
+
+  it("loads account pages sequentially, filtering inactive and group accounts", async () => {
+    const fetchMock = stubFetch((input) => {
+      const page = parsedUrl(input).searchParams.get("page");
+      return response(
+        200,
+        page === "1"
+          ? {
+              data: [
+                account,
+                { ...account, id: 12, is_active: false },
+                { ...account, id: 13, is_group: true },
+              ],
+              current_page: 1,
+              last_page: 2,
+            }
+          : {
+              data: [{ ...account, id: 14, code: "1002" }],
+              current_page: 2,
+              last_page: 2,
+            },
+      );
+    });
+    const result = await new RealJournalDataSource().listAccounts("company-1");
+    expect(result.data.map((item) => item.id)).toEqual(["11", "14"]);
+    expect(result.capped).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      parsedUrl(fetchMock.mock.calls[1]![0]).searchParams.get("page"),
+    ).toBe("2");
+  });
+
+  it("supports bare account arrays and marks the ten-page safety cap", async () => {
+    const bareFetch = stubFetch(() => response(200, [account]));
+    expect(
+      await new RealJournalDataSource().listAccounts("company-1"),
+    ).toMatchObject({ data: [{ id: "11" }], capped: false });
+    expect(bareFetch).toHaveBeenCalledTimes(1);
+
+    const cappedFetch = stubFetch(() =>
+      response(200, {
+        data: Array.from({ length: 100 }, (_, index) => ({
+          ...account,
+          id: index + 1,
+        })),
+        current_page: 1,
+        last_page: 12,
+      }),
+    );
+    const result = await new RealJournalDataSource().listAccounts("company-1");
+    expect(result.data).toHaveLength(1000);
+    expect(result.capped).toBe(true);
+    expect(cappedFetch).toHaveBeenCalledTimes(10);
+  });
+
+  it("caps full account pages when the server omits pagination metadata", async () => {
+    const fetchMock = stubFetch(() =>
+      response(
+        200,
+        Array.from({ length: 100 }, (_, index) => ({
+          ...account,
+          id: index + 1,
+        })),
+      ),
+    );
+    const result = await new RealJournalDataSource().listAccounts("company-1");
+    expect(result).toMatchObject({ capped: true });
+    expect(result.data).toHaveLength(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+  });
+
+  it("parses nested account collections and excludes rows without confirmed flags", async () => {
+    stubFetch(() =>
+      response(200, {
+        data: {
+          data: [
+            account,
+            { ...account, id: "unknown-active", is_active: undefined },
+            { ...account, id: "unknown-group", is_group: true },
+          ],
+          meta: { last_page: "1" },
+        },
+      }),
+    );
+    const result = await new RealJournalDataSource().listAccounts("company-1");
+    expect(result.data.map((item) => item.id)).toEqual(["11"]);
+    expect(result.capped).toBe(false);
+  });
+
+  it("rejects malformed account pages", async () => {
+    stubFetch(() => response(200, { data: [{ id: "missing fields" }] }));
+    await expect(
+      new RealJournalDataSource().listAccounts("company-1"),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+  });
+
+  it("uses the existing financial-year loader and filters open years", async () => {
+    const fetchMock = stubFetch(() =>
+      response(200, {
+        data: [
+          {
+            id: 1,
+            name: "2026-27",
+            start_date: "2026-04-01",
+            end_date: "2027-03-31",
+            status: "open",
+          },
+          {
+            id: 2,
+            name: "2025-26",
+            start_date: "2025-04-01",
+            end_date: "2026-03-31",
+            status: "closed",
+          },
+        ],
+      }),
+    );
+    const source = new RealJournalDataSource();
+    expect(await source.listOpenFinancialYears("company-1")).toMatchObject([
+      { id: "1", status: "open" },
+    ]);
+    expect(await source.listFinancialYears("company-1")).toHaveLength(2);
+    expect(parsedUrl(fetchMock.mock.calls[0]![0]).pathname).toBe(
+      "/api/v1/financial-years",
+    );
+  });
+
+  it("accepts bare detail and wrapped create responses with no idempotency key", async () => {
+    const fetchMock = stubFetch((input) => {
+      if (String(input).includes("/journals?")) {
+        return response(200, {
+          data: [],
+          current_page: 1,
+          last_page: 1,
+          total: 0,
+        });
+      }
+      if (String(input).includes("/journals/journal-7")) {
+        return response(200, detail);
+      }
+      return response(201, { data: detail });
+    });
+    const source = new RealJournalDataSource();
+    expect(await source.get("company-1", "journal-7")).toMatchObject({
+      id: "journal-7",
+    });
+    expect(await source.create("company-1", createInput)).toMatchObject({
+      id: "journal-7",
+    });
+    const [, init] = fetchMock.mock.calls[1]!;
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual(createInput);
+    expect(new Headers(init?.headers).has("Idempotency-Key")).toBe(false);
+  });
+
+  it("sends a full replacement with PUT and never changes the financial year", async () => {
+    const fetchMock = stubFetch(() => response(200, { data: detail }));
+    await new RealJournalDataSource().update(
+      "company-1",
+      "journal-7",
+      updateInput,
+    );
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain("/api/v1/journals/journal-7");
+    expect(init?.method).toBe("PUT");
+    expect(JSON.parse(String(init?.body))).toEqual(updateInput);
+    expect(JSON.parse(String(init?.body))).not.toHaveProperty(
+      "financial_year_id",
+    );
+  });
+
+  it("distinguishes immediate posting from approval submission", async () => {
+    const fetchMock = stubFetch(() =>
+      response(200, { data: { ...detail, status: "posted" } }),
+    );
+    const posted = await new RealJournalDataSource().post(
+      "company-1",
+      "journal-7",
+    );
+    expect(posted).toMatchObject({
+      responseStatus: 200,
+      journal: { status: "posted" },
+    });
+    expect(fetchMock.mock.calls[0]![1]?.method).toBe("POST");
+    expect(fetchMock.mock.calls[0]![1]?.body).toBeUndefined();
+
+    stubFetch(() =>
+      response(202, {
+        data: detail,
+        approval: {
+          id: 99,
+          action: "journal.post",
+          subject_type: "journal_entry",
+          subject_id: "journal-7",
+          status: "pending",
+        },
+      }),
+    );
+    expect(
+      await new RealJournalDataSource().post("company-1", "journal-7"),
+    ).toMatchObject({
+      responseStatus: 202,
+      journal: { status: "draft" },
+      approval: { id: "99", status: "pending" },
+    });
+  });
+
+  it.each([
+    ["unexpected successful status", 200, { data: detail }],
+    [
+      "approval with an unexpected state",
+      202,
+      {
+        data: detail,
+        approval: {
+          action: "journal.post",
+          subject_type: "journal_entry",
+          subject_id: "journal-7",
+          status: "approved",
+        },
+      },
+    ],
+    ["empty response", 204, undefined],
+  ])("rejects %s from the post endpoint", async (_label, status, payload) => {
+    stubFetch(() => response(status as number, payload));
+    await expect(
+      new RealJournalDataSource().post("company-1", "journal-7"),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+  });
+
+  it("deletes a draft through a bodyless request", async () => {
+    const fetchMock = stubFetch(() => response(204));
+    await expect(
+      new RealJournalDataSource().deleteDraft("company-1", "journal-7"),
+    ).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain("/api/v1/journals/journal-7");
+    expect(init?.method).toBe("DELETE");
+    expect(init?.body).toBeUndefined();
+  });
+
+  it.each([
+    [
+      422,
+      {
+        message: "Invalid fields.",
+        errors: { "lines.0.account_id": ["Choose an account."] },
+      },
+      0,
+      "Invalid fields.",
+    ],
+    [409, { message: "Voucher is locked." }, 0, "Voucher is locked."],
+    [403, { message: "Permission denied." }, 0, "Permission denied."],
+    [404, { message: "Voucher not found." }, 0, "Voucher not found."],
+    [429, { message: "Wait before retrying." }, 13, "Wait before retrying."],
+  ])(
+    "preserves HTTP %i errors and request metadata",
+    async (status, payload, _retry, message) => {
+      stubFetch(() =>
+        response(status as number, payload, {
+          "X-Request-ID": "request-header",
+          ...(status === 429 ? { "Retry-After": "13" } : {}),
+        }),
+      );
+      const expected = {
+        status,
+        message,
+        requestId: "request-header",
+        ...(status === 429 ? { retryAfterSeconds: 13 } : {}),
+      };
+      await expect(
+        new RealJournalDataSource().get("company-1", "missing"),
+      ).rejects.toMatchObject(expected);
+      if (status === 422) {
+        await expect(
+          new RealJournalDataSource().get("company-1", "missing"),
+        ).rejects.toMatchObject({
+          errors: { "lines.0.account_id": ["Choose an account."] },
+        });
+      }
+    },
+  );
+
+  it("rejects malformed lists and details as contract errors", async () => {
+    stubFetch(() => response(200, { data: [], current_page: 1 }));
+    await expect(
+      new RealJournalDataSource().list("company-1", {
+        per_page: 25,
+        page: 1,
+      }),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+    stubFetch(() => response(200, { data: { id: "missing" } }));
+    await expect(
+      new RealJournalDataSource().get("company-1", "missing"),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+  });
+
+  it("rejects a malformed approval envelope and invalid financial-year data", async () => {
+    stubFetch(() =>
+      response(202, {
+        data: detail,
+        approval: { action: "journal.post", status: "pending" },
+      }),
+    );
+    await expect(
+      new RealJournalDataSource().post("company-1", "journal-7"),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+
+    stubFetch(() =>
+      response(200, {
+        data: [
+          {
+            id: "fy-1",
+            name: 2026,
+            start_date: "2026-04-01",
+            end_date: "2027-03-31",
+          },
+        ],
+      }),
+    );
+    await expect(
+      new RealJournalDataSource().listFinancialYears("company-1"),
+    ).rejects.toMatchObject({ status: 502, kind: "contract" });
+  });
+
+  it("passes abort signals through the hardened client", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetchMock = stubFetch((_input, init) => {
+      if (init?.signal?.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      return response(200, { data: detail });
+    });
+    await expect(
+      new RealJournalDataSource().get(
+        "company-1",
+        "journal-7",
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ status: 0, kind: "aborted" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MockJournalDataSource", () => {
+  it("filters and pages vouchers, and returns cloned account and year lists", async () => {
+    const source = new MockJournalDataSource();
+    const page = await source.list("company-1", {
+      status: "draft",
+      financial_year_id: "fake-fy-1",
+      from_date: "2026-04-01",
+      to_date: "2026-04-30",
+      per_page: 25,
+      page: 1,
+    });
+    expect(page).toMatchObject({
+      total: 1,
+      current_page: 1,
+      data: [{ status: "draft" }],
+    });
+    expect(
+      await source.list("company-1", {
+        status: "posted",
+        per_page: 25,
+        page: 1,
+      }),
+    ).toMatchObject({ total: 0, last_page: 1, data: [] });
+    const accounts = await source.listAccounts("company-1");
+    accounts.data[0]!.name = "Changed locally";
+    expect((await source.listAccounts("company-1")).data[0]?.name).toBe(
+      "Sample Cash",
+    );
+    expect(await source.listOpenFinancialYears("company-1")).toHaveLength(1);
+    expect(await source.listFinancialYears("company-1")).toHaveLength(1);
+  });
+
+  it("creates, updates, posts balanced drafts, and deletes drafts", async () => {
+    const source = new MockJournalDataSource();
+    const created = await source.create("company-1", createInput);
+    expect(created.status).toBe("draft");
+    expect(created.total_debit).toBe("100.00");
+    const updated = await source.update("company-1", created.id, updateInput);
+    expect(updated.narration).toBe("Updated entry");
+    expect(updated.financial_year_id).toBe("fy-1");
+
+    const balancedInput = {
+      ...updateInput,
+      lines: [
+        { account_id: "fake-account-cash", debit: "10.00", credit: "0.00" },
+        { account_id: "fake-account-income", debit: "0.00", credit: "10.00" },
+      ],
+    };
+    const balanced = await source.update(
+      "company-1",
+      created.id,
+      balancedInput,
+    );
+    const posted = await source.post("company-1", balanced.id);
+    expect(posted).toMatchObject({
+      responseStatus: 200,
+      journal: { status: "posted", document_number: expect.any(String) },
+    });
+    await expect(
+      source.deleteDraft("company-1", created.id),
+    ).rejects.toMatchObject({
+      status: 409,
+    });
+
+    const toDelete = await source.create("company-1", createInput);
+    await expect(
+      source.deleteDraft("company-1", toDelete.id),
+    ).resolves.toBeUndefined();
+    await expect(source.get("company-1", toDelete.id)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it("preserves safe fallbacks for missing mock year and account records", async () => {
+    const source = new MockJournalDataSource();
+    const created = await source.create("company-1", {
+      ...createInput,
+      financial_year_id: "missing-year",
+      lines: [
+        { account_id: "missing-account", debit: "1.00", credit: "0.00" },
+        { account_id: "missing-account-2", debit: "0.00", credit: "1.00" },
+      ],
+    });
+    expect(created.financial_year).toBeUndefined();
+    expect(created.lines[0]?.account).toBeUndefined();
+
+    const updated = await source.update("company-1", created.id, {
+      ...updateInput,
+      lines: [
+        ...updateInput.lines,
+        { account_id: "missing-account-3", debit: "0.00", credit: "0.00" },
+      ],
+    });
+    expect(updated.financial_year).toBeUndefined();
+    expect(updated.lines[2]?.id).toBe("fake-journal-line-3");
+    expect(updated.lines[2]?.account).toBeUndefined();
+  });
+
+  it("reports missing records, immutable records, and unbalanced post attempts", async () => {
+    const source = new MockJournalDataSource();
+    await expect(source.get("company-1", "missing")).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      source.update("company-1", "missing", updateInput),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(source.post("company-1", "missing")).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      source.deleteDraft("company-1", "missing"),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      source.post("company-1", "fake-journal-draft"),
+    ).rejects.toMatchObject({
+      status: 422,
+    });
+
+    const balanced = await source.create("company-1", {
+      ...createInput,
+      lines: [
+        { account_id: "fake-account-cash", debit: "1.00", credit: "0.00" },
+        { account_id: "fake-account-income", debit: "0.00", credit: "1.00" },
+      ],
+    });
+    await source.post("company-1", balanced.id);
+    await expect(
+      source.update("company-1", balanced.id, updateInput),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(source.post("company-1", balanced.id)).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it("uses the mock source only in development mock mode", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    expect(await getJournalDataSource()).toBeInstanceOf(MockJournalDataSource);
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    expect(await getJournalDataSource()).toBeInstanceOf(RealJournalDataSource);
+  });
+});

@@ -1,0 +1,1930 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import { ApiError } from "../../shared/api/httpClient";
+import { formatFinanceDateTime } from "../../shared/lib/dateTime";
+import { compareMoney, formatIndianRupees } from "../../shared/lib/money";
+import { can, type Permission } from "../../shared/permissions";
+import {
+  calculateJournalTotals,
+  createEmptyJournalDraft,
+  datePart,
+  formatJournalDate,
+  journalDateInYear,
+  journalToDraft,
+  newJournalLine,
+  parseMoneyToMinorUnits,
+  toJournalCreateInput,
+  toJournalUpdateInput,
+  validateJournalDraft,
+  type JournalDraft,
+  type JournalLineDraft,
+} from "./journalLogic";
+import {
+  getJournalDataSource,
+  type JournalDataSource,
+  type JournalListParams,
+  type JournalPage,
+  type JournalPostResult,
+} from "./journalDataSource";
+import type {
+  JournalAccount,
+  JournalApproval,
+  JournalDetail,
+  JournalEntry,
+  JournalFinancialYear,
+} from "./journalSchemas";
+import "./journal-vouchers.css";
+
+type Props = {
+  companyId: string;
+  permissions: Permission[];
+};
+
+type PageError = {
+  message: string;
+  requestId?: string;
+  status?: number;
+};
+
+type RetryState = {
+  remaining: number;
+  start(seconds: number): void;
+};
+
+function useRetryCountdown(): RetryState {
+  const [remaining, setRemaining] = useState(0);
+  const start = useCallback((seconds: number) => {
+    setRemaining(Math.max(0, Math.ceil(seconds)));
+  }, []);
+  useEffect(() => {
+    if (remaining <= 0) return undefined;
+    const timer = window.setTimeout(
+      () => setRemaining((current) => Math.max(0, current - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [remaining]);
+  return useMemo(() => ({ remaining, start }), [remaining, start]);
+}
+
+function useJournalSource() {
+  const [source, setSource] = useState<JournalDataSource | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void getJournalDataSource()
+      .then((loaded) => {
+        if (active) setSource(loaded);
+      })
+      .catch((caught: unknown) => {
+        if (active) setError(errorMessage(caught));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return { source, error };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : "The request could not be completed.";
+}
+
+function pageError(error: unknown): PageError {
+  if (error instanceof ApiError) {
+    return {
+      message: error.message,
+      requestId: error.requestId,
+      status: error.status,
+    };
+  }
+  return { message: errorMessage(error) };
+}
+
+function fieldErrors(error: unknown): Record<string, string> {
+  if (!(error instanceof ApiError)) return {};
+  return Object.fromEntries(
+    Object.entries(error.errors).map(([field, messages]) => [
+      field,
+      messages[0] ?? "The value is invalid.",
+    ]),
+  );
+}
+
+function fullDateTime(value?: string | null): string {
+  if (!value) return "—";
+  return formatFinanceDateTime(value) ?? "—";
+}
+
+function statusChip(status: "draft" | "posted") {
+  return (
+    <span className={`jv-status is-${status}`}>
+      <span aria-hidden="true">{status === "posted" ? "●" : "○"}</span>
+      {status === "posted" ? "Posted" : "Draft"}
+    </span>
+  );
+}
+
+function requestIdText(requestId?: string) {
+  return requestId ? (
+    <small className="jv-request-id">Request ID: {requestId}</small>
+  ) : null;
+}
+
+function retryNotice(retry: RetryState) {
+  return retry.remaining > 0 ? (
+    <p className="jv-retry-note" role="status">
+      Retry available in {retry.remaining} seconds.
+    </p>
+  ) : null;
+}
+
+function useListFilters() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawPage = Number(searchParams.get("page") ?? "1");
+  const rawPerPage = Number(searchParams.get("per_page") ?? "25");
+  const perPage: 25 | 50 | 100 =
+    rawPerPage === 50 || rawPerPage === 100 ? rawPerPage : 25;
+  const statusValue = searchParams.get("status");
+  const status =
+    statusValue === "draft" || statusValue === "posted" ? statusValue : "all";
+  const params = useMemo<JournalListParams>(
+    () => ({
+      financial_year_id: searchParams.get("financial_year_id") || undefined,
+      status: status === "all" ? undefined : status,
+      from_date: searchParams.get("from_date") || undefined,
+      to_date: searchParams.get("to_date") || undefined,
+      per_page: perPage,
+      page: Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1,
+    }),
+    [searchParams, status, perPage, rawPage],
+  );
+
+  const update = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== "page") next.delete("page");
+    setSearchParams(next);
+  };
+  return { searchParams, setSearchParams, params, status, update };
+}
+
+function ListError({
+  error,
+  retry,
+  countdown,
+  retrying,
+}: {
+  error: PageError;
+  retry: () => void;
+  countdown: RetryState;
+  retrying: boolean;
+}) {
+  return (
+    <div className="jv-alert is-error" role="alert">
+      <p>{error.message}</p>
+      {requestIdText(error.requestId)}
+      {retrying ? (
+        retryNotice(countdown)
+      ) : (
+        <button type="button" className="secondary-button" onClick={retry}>
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function JournalListPage({ companyId, permissions }: Props) {
+  const canView = can("accounting.view", permissions);
+  const canManage = can("accounting.manage", permissions);
+  const { source, error: sourceError } = useJournalSource();
+  const navigate = useNavigate();
+  const {
+    searchParams,
+    params,
+    status,
+    update: updateFilter,
+    setSearchParams,
+  } = useListFilters();
+  const [years, setYears] = useState<JournalFinancialYear[]>([]);
+  const [page, setPage] = useState<JournalPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<PageError | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useRetryCountdown();
+  const retryStart = retry.start;
+
+  useEffect(() => {
+    if (!source || !canView) return undefined;
+    const controller = new AbortController();
+    void source
+      .listFinancialYears(companyId, controller.signal)
+      .then((allYears) => {
+        if (!controller.signal.aborted) setYears(allYears);
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) setFailure(pageError(caught));
+      });
+    return () => controller.abort();
+  }, [source, companyId, canView]);
+
+  useEffect(() => {
+    if (!source || !canView) return undefined;
+    const controller = new AbortController();
+    void source
+      .list(companyId, params, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setPage(result);
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) {
+          setFailure(pageError(caught));
+          if (caught instanceof ApiError && caught.status === 429) {
+            retryStart(caught.retryAfterSeconds ?? 0);
+          }
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [source, companyId, canView, params, attempt, retryStart]);
+
+  const update = (key: string, value: string) => {
+    setLoading(true);
+    setFailure(null);
+    updateFilter(key, value);
+  };
+
+  const pageNumber = params.page;
+  const pageCount = page?.last_page ?? 1;
+  const firstItem =
+    page && page.total > 0 ? (pageNumber - 1) * params.per_page + 1 : 0;
+  const lastItem = page
+    ? Math.min(pageNumber * params.per_page, page.total)
+    : 0;
+
+  const retryList = () => {
+    if (retry.remaining > 0) return;
+    setLoading(true);
+    setFailure(null);
+    setAttempt((current) => current + 1);
+  };
+
+  if (!canView) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-warning" role="alert">
+          You do not have permission to view journal vouchers.
+        </div>
+      </section>
+    );
+  }
+
+  if (sourceError) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-error" role="alert">
+          {sourceError}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="journal-vouchers">
+      <div className="jv-page-heading">
+        <div>
+          <h2>Journal vouchers</h2>
+          <p>Review and manage company journal entries.</p>
+        </div>
+        {canManage ? (
+          <Link className="primary-button" to="/accounting/journals/new">
+            New voucher
+          </Link>
+        ) : null}
+      </div>
+
+      <div className="jv-filter-panel" aria-label="Journal voucher filters">
+        <div className="jv-status-filter" role="group" aria-label="Status">
+          {(["all", "draft", "posted"] as const).map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={status === value}
+              onClick={() => update("status", value === "all" ? "" : value)}
+            >
+              {value === "all" ? "All" : value === "draft" ? "Draft" : "Posted"}
+            </button>
+          ))}
+        </div>
+        <label>
+          Financial year
+          <select
+            aria-label="Filter by financial year"
+            value={params.financial_year_id ?? ""}
+            onChange={(event) =>
+              update("financial_year_id", event.currentTarget.value)
+            }
+          >
+            <option value="">All financial years</option>
+            {years.map((year) => (
+              <option key={year.id} value={year.id}>
+                {year.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          From
+          <input
+            type="date"
+            aria-label="From date"
+            value={params.from_date ?? ""}
+            onChange={(event) => update("from_date", event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          To
+          <input
+            type="date"
+            aria-label="To date"
+            value={params.to_date ?? ""}
+            onChange={(event) => update("to_date", event.currentTarget.value)}
+          />
+        </label>
+        <label>
+          Rows per page
+          <select
+            aria-label="Rows per page"
+            value={params.per_page}
+            onChange={(event) => {
+              const next = new URLSearchParams(searchParams);
+              next.set("per_page", event.currentTarget.value);
+              next.delete("page");
+              setLoading(true);
+              setFailure(null);
+              setSearchParams(next);
+            }}
+          >
+            <option value="25">25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </label>
+      </div>
+
+      {failure ? (
+        <ListError
+          error={failure}
+          retry={retryList}
+          countdown={retry}
+          retrying={retry.remaining > 0}
+        />
+      ) : null}
+
+      <div className="jv-table-wrap">
+        <table className="jv-table">
+          <thead>
+            <tr>
+              <th scope="col">Number</th>
+              <th scope="col">Entry date</th>
+              <th scope="col">Reference</th>
+              <th scope="col">Narration</th>
+              <th scope="col" className="jv-number-cell">
+                Total
+              </th>
+              <th scope="col">Status</th>
+              <th scope="col">Created by</th>
+              <th scope="col">Posted at</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              Array.from({ length: 5 }, (_, index) => (
+                <tr key={`loading-${index}`} aria-hidden="true">
+                  <td colSpan={8}>
+                    <span className="jv-skeleton" />
+                  </td>
+                </tr>
+              ))
+            ) : page?.data.length ? (
+              page.data.map((entry) => (
+                <JournalListRow
+                  key={entry.id}
+                  entry={entry}
+                  onOpen={() =>
+                    navigate(
+                      `/accounting/journals/${encodeURIComponent(entry.id)}`,
+                    )
+                  }
+                />
+              ))
+            ) : !failure ? (
+              <tr>
+                <td colSpan={8}>
+                  <div className="jv-empty-state">
+                    <strong>No journal vouchers found</strong>
+                    <p>
+                      {canManage
+                        ? "Create a draft voucher to record an accounting entry."
+                        : "Try changing the filters or date range."}
+                    </p>
+                    {canManage ? (
+                      <Link
+                        className="primary-button"
+                        to="/accounting/journals/new"
+                      >
+                        New voucher
+                      </Link>
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+
+      <footer className="jv-pagination">
+        <span>
+          Showing {firstItem}–{lastItem} of {page?.total ?? 0}
+        </span>
+        <div>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={pageNumber <= 1 || loading}
+            onClick={() => update("page", String(Math.max(1, pageNumber - 1)))}
+          >
+            Previous
+          </button>
+          <span>
+            Page {pageNumber} of {pageCount}
+          </span>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={pageNumber >= pageCount || loading}
+            onClick={() =>
+              update("page", String(Math.min(pageCount, pageNumber + 1)))
+            }
+          >
+            Next
+          </button>
+        </div>
+      </footer>
+    </section>
+  );
+}
+
+function JournalListRow({
+  entry,
+  onOpen,
+}: {
+  entry: JournalEntry;
+  onOpen: () => void;
+}) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onOpen();
+    }
+  };
+  return (
+    <tr
+      className="jv-clickable-row"
+      tabIndex={0}
+      aria-label={`Open ${entry.document_number ?? "draft journal voucher"}`}
+      onClick={onOpen}
+      onKeyDown={handleKeyDown}
+    >
+      <td>{entry.document_number ?? "Draft"}</td>
+      <td>{formatJournalDate(entry.entry_date)}</td>
+      <td>{entry.reference || "—"}</td>
+      <td title={entry.narration}>
+        <span className="jv-truncated">{entry.narration}</span>
+      </td>
+      <td className="jv-number-cell">
+        {formatIndianRupees(entry.total_debit)}
+      </td>
+      <td>{statusChip(entry.status)}</td>
+      <td>{entry.creator?.name ?? "—"}</td>
+      <td>{fullDateTime(entry.posted_at)}</td>
+    </tr>
+  );
+}
+
+function DraftNavigationGuard({ dirty }: { dirty: boolean }) {
+  const location = useLocation();
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const interceptNavigation = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (
+        !(anchor instanceof HTMLAnchorElement) ||
+        anchor.target === "_blank"
+      ) {
+        return;
+      }
+      const next = new URL(anchor.href, window.location.href);
+      if (
+        next.origin !== window.location.origin ||
+        next.pathname === location.pathname
+      ) {
+        return;
+      }
+      if (!window.confirm("You have unsaved changes. Leave this page?")) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", interceptNavigation, true);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", interceptNavigation, true);
+    };
+  }, [dirty, location.pathname]);
+  return null;
+}
+
+function draftSignature(draft: JournalDraft): string {
+  return JSON.stringify({
+    financial_year_id: draft.financial_year_id,
+    entry_date: draft.entry_date,
+    reference: draft.reference,
+    narration: draft.narration,
+    lines: draft.lines.map(({ account_id, description, debit, credit }) => ({
+      account_id,
+      description,
+      debit,
+      credit,
+    })),
+  });
+}
+
+function localToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date());
+}
+
+function selectDefaultYear(
+  years: JournalFinancialYear[],
+  entryDate: string,
+): string {
+  return (
+    years.find(
+      (year) =>
+        datePart(entryDate) >= datePart(year.start_date) &&
+        datePart(entryDate) <= datePart(year.end_date),
+    )?.id ??
+    years.find((year) => year.is_current)?.id ??
+    years[0]?.id ??
+    ""
+  );
+}
+
+function writeAmount(
+  current: JournalLineDraft,
+  field: "debit" | "credit",
+  value: string,
+): Partial<JournalLineDraft> {
+  const parsed = parseMoneyToMinorUnits(value);
+  if (parsed !== null && parsed > 0n) {
+    return {
+      [field]: value,
+      [field === "debit" ? "credit" : "debit"]: "0.00",
+    };
+  }
+  return {
+    [field]: value,
+    [field === "debit" ? "credit" : "debit"]:
+      current[field === "debit" ? "credit" : "debit"],
+  };
+}
+
+export function JournalFormPage({ companyId, permissions }: Props) {
+  const canManage = can("accounting.manage", permissions);
+  const { source, error: sourceError } = useJournalSource();
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [accounts, setAccounts] = useState<JournalAccount[]>([]);
+  const [accountsCapped, setAccountsCapped] = useState(false);
+  const [years, setYears] = useState<JournalFinancialYear[]>([]);
+  const [record, setRecord] = useState<JournalDetail | null>(null);
+  const [initialDraft] = useState(() => createEmptyJournalDraft(localToday()));
+  const [draft, setDraft] = useState<JournalDraft>(initialDraft);
+  const draftRef = useRef(draft);
+  const [savedSignature, setSavedSignature] = useState("");
+  const [loading, setLoading] = useState(Boolean(id));
+  const [lookupsLoading, setLookupsLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<PageError | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [savedMessage, setSavedMessage] = useState("");
+  const [createUncertain, setCreateUncertain] = useState(false);
+  const [approval, setApproval] = useState<JournalApproval | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const initializedYear = useRef(false);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+  const retry = useRetryCountdown();
+  const retryStart = retry.start;
+  const signature = draftSignature(draft);
+  const dirty = Boolean(savedSignature) && signature !== savedSignature;
+  const selectedYear = useMemo(
+    () =>
+      years.find((year) => year.id === draft.financial_year_id) ??
+      record?.financial_year ??
+      undefined,
+    [years, draft.financial_year_id, record?.financial_year],
+  );
+  const totals = calculateJournalTotals(draft.lines);
+  const validationErrors = validateJournalDraft(
+    draft,
+    accounts,
+    selectedYear && !years.some((year) => year.id === selectedYear.id)
+      ? [...years, selectedYear]
+      : years,
+  );
+  const currentId = record?.id ?? id;
+  const isPosted = record?.status === "posted";
+  const approvalPending = approval?.status === "pending";
+  const readOnly = !canManage || isPosted || approvalPending;
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  const focusErrors = () => {
+    requestAnimationFrame(() => errorSummaryRef.current?.focus());
+  };
+
+  const updateField = <K extends keyof JournalDraft>(
+    key: K,
+    value: JournalDraft[K],
+  ) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setErrors((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setError(null);
+    setSavedMessage("");
+  };
+
+  const updateLine = (index: number, patch: Partial<JournalLineDraft>) => {
+    setDraft((current) => ({
+      ...current,
+      lines: current.lines.map((line, lineIndex) =>
+        lineIndex === index ? { ...line, ...patch } : line,
+      ),
+    }));
+    setErrors((current) => {
+      const next = { ...current };
+      Object.keys(next).forEach((key) => {
+        if (key === `lines.${index}` || key.startsWith(`lines.${index}.`)) {
+          delete next[key];
+        }
+      });
+      delete next.lines;
+      return next;
+    });
+    setError(null);
+    setSavedMessage("");
+  };
+
+  useEffect(() => {
+    if (!source || !canManage) return undefined;
+    const controller = new AbortController();
+    void Promise.all([
+      source.listAccounts(companyId, controller.signal),
+      source.listOpenFinancialYears(companyId, controller.signal),
+    ])
+      .then(([accountResult, openYears]) => {
+        if (controller.signal.aborted) return;
+        setAccounts(accountResult.data);
+        setAccountsCapped(accountResult.capped);
+        setYears(openYears);
+        if (!id && !initializedYear.current) {
+          initializedYear.current = true;
+          const next = {
+            ...draftRef.current,
+            financial_year_id: selectDefaultYear(
+              openYears,
+              draftRef.current.entry_date,
+            ),
+          };
+          setDraft(next);
+          setSavedSignature(draftSignature(next));
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) setError(pageError(caught));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLookupsLoading(false);
+      });
+    return () => controller.abort();
+  }, [source, companyId, canManage, id, attempt]);
+
+  useEffect(() => {
+    if (!id || !source || !canManage) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    void source
+      .get(companyId, id, controller.signal)
+      .then((entry) => {
+        if (controller.signal.aborted) return;
+        setRecord(entry);
+        const next = journalToDraft(entry);
+        setDraft(next);
+        setSavedSignature(draftSignature(next));
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) setError(pageError(caught));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [source, companyId, id, canManage, attempt]);
+
+  const saveCurrent = useCallback(
+    async (navigateAfterCreate = true): Promise<JournalDetail | null> => {
+      const invalid = validateJournalDraft(
+        draft,
+        accounts,
+        selectedYear && !years.some((year) => year.id === selectedYear.id)
+          ? [...years, selectedYear]
+          : years,
+      );
+      if (Object.keys(invalid).length) {
+        setErrors(invalid);
+        setError({
+          message: "Review the highlighted fields before saving this draft.",
+        });
+        focusErrors();
+        return null;
+      }
+      if (!source) return null;
+      setError(null);
+      setErrors({});
+      try {
+        const result = currentId
+          ? await source.update(
+              companyId,
+              currentId,
+              toJournalUpdateInput(draft),
+            )
+          : await source.create(companyId, toJournalCreateInput(draft));
+        setRecord(result);
+        const nextDraft = journalToDraft(result);
+        setDraft(nextDraft);
+        setSavedSignature(draftSignature(nextDraft));
+        setSavedMessage("Draft saved.");
+        setCreateUncertain(false);
+        if (!currentId && navigateAfterCreate) {
+          navigate(
+            `/accounting/journals/${encodeURIComponent(result.id)}/edit`,
+            {
+              replace: true,
+            },
+          );
+        }
+        return result;
+      } catch (caught) {
+        const apiError = pageError(caught);
+        setError({
+          ...apiError,
+          message:
+            !currentId &&
+            caught instanceof ApiError &&
+            (caught.kind === "network" || caught.kind === "timeout")
+              ? "The draft may have been created. Check the draft list before saving again."
+              : apiError.message,
+        });
+        setErrors(fieldErrors(caught));
+        if (caught instanceof ApiError && caught.status === 429) {
+          retryStart(caught.retryAfterSeconds ?? 0);
+        }
+        if (
+          !currentId &&
+          caught instanceof ApiError &&
+          (caught.kind === "network" || caught.kind === "timeout")
+        ) {
+          setCreateUncertain(true);
+        }
+        focusErrors();
+        return null;
+      }
+    },
+    [
+      draft,
+      accounts,
+      years,
+      selectedYear,
+      source,
+      currentId,
+      companyId,
+      navigate,
+      retryStart,
+    ],
+  );
+
+  const saveDraft = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+    if (busy || readOnly || retry.remaining > 0) return;
+    setBusy(true);
+    try {
+      await saveCurrent();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePost = async () => {
+    if (busy || readOnly || retry.remaining > 0) return;
+    const invalid = validateJournalDraft(
+      draft,
+      accounts,
+      selectedYear && !years.some((year) => year.id === selectedYear.id)
+        ? [...years, selectedYear]
+        : years,
+      true,
+    );
+    if (Object.keys(invalid).length) {
+      setErrors(invalid);
+      setError({
+        message: "The voucher must be valid and balanced before posting.",
+      });
+      focusErrors();
+      return;
+    }
+    if (
+      !window.confirm(
+        "Posting assigns a voucher number, records the entry in the ledger and locks it. Posted vouchers cannot be edited or deleted.",
+      )
+    ) {
+      return;
+    }
+    if (!source) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const entry = dirty || !currentId ? await saveCurrent(false) : record;
+      if (!entry) return;
+      const result: JournalPostResult = await source.post(companyId, entry.id);
+      setRecord(result.journal);
+      if (result.responseStatus === 202) {
+        setApproval(result.approval);
+        setSavedMessage(
+          "Submitted for approval. Nothing has been posted to the ledger yet.",
+        );
+      } else {
+        setApproval(null);
+        setSavedMessage("Voucher posted.");
+        navigate(`/accounting/journals/${encodeURIComponent(entry.id)}`, {
+          replace: true,
+        });
+      }
+    } catch (caught) {
+      setError(pageError(caught));
+      setErrors(fieldErrors(caught));
+      if (caught instanceof ApiError && caught.status === 429) {
+        retryStart(caught.retryAfterSeconds ?? 0);
+      }
+      focusErrors();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!currentId || !source || busy || retry.remaining > 0) return;
+    if (
+      !window.confirm(
+        "Delete this draft journal voucher? This action cannot be undone.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await source.deleteDraft(companyId, currentId);
+      navigate("/accounting/journals", { replace: true });
+    } catch (caught) {
+      setError(pageError(caught));
+      if (caught instanceof ApiError && caught.status === 429) {
+        retryStart(caught.retryAfterSeconds ?? 0);
+      }
+      focusErrors();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    void saveDraft(event);
+  };
+
+  if (!canManage) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-warning" role="alert">
+          You do not have permission to create or edit journal vouchers.
+        </div>
+      </section>
+    );
+  }
+  if (sourceError) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-error" role="alert">
+          {sourceError}
+        </div>
+      </section>
+    );
+  }
+  if (loading || lookupsLoading) {
+    return (
+      <section className="journal-vouchers" aria-busy="true">
+        <p role="status">Loading journal voucher…</p>
+      </section>
+    );
+  }
+  if (error?.status === 404) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-error" role="alert">
+          {error.message}
+          {requestIdText(error.requestId)}
+        </div>
+        <Link to="/accounting/journals">Back to journal vouchers</Link>
+      </section>
+    );
+  }
+  if (isPosted) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-warning" role="status">
+          This voucher is posted and cannot be edited.
+        </div>
+        <Link to={`/accounting/journals/${encodeURIComponent(record.id)}`}>
+          View voucher
+        </Link>
+      </section>
+    );
+  }
+
+  const yearDateState = selectedYear
+    ? journalDateInYear(draft.entry_date, selectedYear)
+    : null;
+  const totalsLabel = totals.balanced
+    ? "Balanced"
+    : `Out of balance by ${formatIndianRupees(totals.difference)}`;
+  const postEnabled =
+    !readOnly &&
+    !busy &&
+    retry.remaining === 0 &&
+    Object.keys(validationErrors).length === 0 &&
+    totals.balanced;
+  const cancel = () => {
+    if (
+      dirty &&
+      !window.confirm("You have unsaved changes. Leave this page?")
+    ) {
+      return;
+    }
+    navigate(
+      currentId
+        ? `/accounting/journals/${encodeURIComponent(currentId)}`
+        : "/accounting/journals",
+    );
+  };
+
+  return (
+    <section className="journal-vouchers">
+      <DraftNavigationGuard dirty={dirty} />
+      <div className="jv-page-heading">
+        <div>
+          <h2>{currentId ? "Edit journal voucher" : "New journal voucher"}</h2>
+          <p>Save a draft first; posting is a separate, irreversible action.</p>
+        </div>
+        <Link className="secondary-button" to="/accounting/journals">
+          All vouchers
+        </Link>
+      </div>
+
+      {error ? (
+        <div
+          ref={errorSummaryRef}
+          className="jv-alert is-error"
+          role="alert"
+          tabIndex={-1}
+          aria-live="assertive"
+        >
+          <p>{error.message}</p>
+          {requestIdText(error.requestId)}
+          {createUncertain ? (
+            <p>
+              <Link to="/accounting/journals">Check the draft list</Link> before
+              you decide whether to save again.
+            </p>
+          ) : null}
+          {retryNotice(retry)}
+          {!lookupsLoading && (!accounts.length || !years.length) ? (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                setError(null);
+                setLookupsLoading(true);
+                setAttempt((current) => current + 1);
+              }}
+            >
+              Reload account and year data
+            </button>
+          ) : null}
+          {Object.keys(errors).length ? (
+            <ul>
+              {Object.entries(errors).map(([field, message]) => (
+                <li key={field}>
+                  <a href={`#${fieldId(field)}`}>{message}</a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      {accountsCapped ? (
+        <div className="jv-alert is-warning" role="status">
+          Only the first 10 pages of active accounts are loaded. Refine the
+          chart of accounts or contact an administrator if an account is
+          missing.
+        </div>
+      ) : null}
+      {!years.length && !record?.financial_year ? (
+        <div className="jv-alert is-warning" role="status">
+          No open financial year is available.{" "}
+          <Link to="/admin/financial-years">Manage financial years</Link> before
+          creating a voucher.
+        </div>
+      ) : null}
+      {approvalPending ? (
+        <div className="jv-alert is-info" role="status">
+          <strong>Submitted for approval</strong>
+          <p>
+            This voucher remains a draft. Nothing is posted until an approver
+            approves it. Editing, posting, and deletion are disabled while this
+            request is pending.
+          </p>
+          <ApprovalSummary approval={approval} />
+        </div>
+      ) : null}
+      {savedMessage ? (
+        <div className="jv-alert is-success" role="status">
+          {savedMessage}
+        </div>
+      ) : null}
+
+      <form className="jv-form" onSubmit={submit} noValidate>
+        <div className="jv-card">
+          <div className="jv-form-grid">
+            <label htmlFor="jv-financial-year">
+              Financial year
+              {currentId ? (
+                <input
+                  id="jv-financial-year"
+                  value={
+                    record?.financial_year?.name ??
+                    selectedYear?.name ??
+                    record?.financial_year_id ??
+                    ""
+                  }
+                  readOnly
+                  aria-describedby="jv-financial-year-help"
+                />
+              ) : (
+                <select
+                  id="jv-financial-year"
+                  value={draft.financial_year_id}
+                  onChange={(event) =>
+                    updateField("financial_year_id", event.currentTarget.value)
+                  }
+                  aria-invalid={Boolean(errors.financial_year_id)}
+                  aria-describedby="jv-financial-year-help jv-error-financial-year"
+                  disabled={readOnly || !years.length}
+                >
+                  <option value="">Select financial year</option>
+                  {years.map((year) => (
+                    <option key={year.id} value={year.id}>
+                      {year.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <small id="jv-financial-year-help">
+                The financial year cannot be changed after the draft is created.
+              </small>
+              <FieldError
+                id="jv-error-financial-year"
+                message={errors.financial_year_id}
+              />
+            </label>
+            <label htmlFor="jv-entry-date">
+              Entry date
+              <input
+                id="jv-entry-date"
+                type="date"
+                value={draft.entry_date}
+                onChange={(event) =>
+                  updateField("entry_date", event.currentTarget.value)
+                }
+                aria-invalid={Boolean(errors.entry_date)}
+                aria-describedby="jv-entry-date-help jv-error-entry-date"
+                disabled={readOnly}
+              />
+              <small id="jv-entry-date-help">
+                {yearDateState === false
+                  ? "This date is outside the selected financial year; the server may reject it."
+                  : "Use the accounting date for this voucher."}
+              </small>
+              <FieldError
+                id="jv-error-entry-date"
+                message={errors.entry_date}
+              />
+            </label>
+            <label htmlFor="jv-reference">
+              Reference
+              <input
+                id="jv-reference"
+                value={draft.reference}
+                maxLength={100}
+                onChange={(event) =>
+                  updateField("reference", event.currentTarget.value)
+                }
+                aria-describedby="jv-reference-help jv-error-reference"
+                readOnly={readOnly}
+              />
+              <small id="jv-reference-help">Optional source reference.</small>
+              <FieldError id="jv-error-reference" message={errors.reference} />
+            </label>
+            <label htmlFor="jv-narration" className="jv-narration-field">
+              Narration
+              <textarea
+                id="jv-narration"
+                value={draft.narration}
+                rows={3}
+                maxLength={1000}
+                onChange={(event) =>
+                  updateField("narration", event.currentTarget.value)
+                }
+                aria-invalid={Boolean(errors.narration)}
+                aria-describedby="jv-narration-help jv-error-narration"
+                readOnly={readOnly}
+              />
+              <small id="jv-narration-help">
+                Explain the business purpose of this journal entry.
+              </small>
+              <FieldError id="jv-error-narration" message={errors.narration} />
+            </label>
+          </div>
+        </div>
+
+        <div className="jv-card">
+          <div className="jv-section-heading">
+            <div>
+              <h3>Voucher lines</h3>
+              <p>
+                Use active, non-group accounts. Debits and credits must balance
+                to post.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={readOnly || draft.lines.length >= 100}
+              onClick={() =>
+                setDraft((current) => ({
+                  ...current,
+                  lines: [...current.lines, newJournalLine()],
+                }))
+              }
+            >
+              Add line
+            </button>
+          </div>
+          {errors.lines ? (
+            <FieldError id="jv-error-lines" message={errors.lines} />
+          ) : null}
+          <div className="jv-table-wrap">
+            <table className="jv-table jv-lines-table">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col">Description</th>
+                  <th scope="col" className="jv-number-cell">
+                    Debit (INR)
+                  </th>
+                  <th scope="col" className="jv-number-cell">
+                    Credit (INR)
+                  </th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {draft.lines.map((line, index) => (
+                  <JournalLineEditor
+                    key={line.rowId}
+                    index={index}
+                    line={line}
+                    accounts={accounts}
+                    errors={errors}
+                    disabled={readOnly}
+                    onChange={(patch) => updateLine(index, patch)}
+                    onDuplicate={() =>
+                      setDraft((current) => ({
+                        ...current,
+                        lines: [
+                          ...current.lines.slice(0, index + 1),
+                          newJournalLine(line),
+                          ...current.lines.slice(index + 1),
+                        ],
+                      }))
+                    }
+                    onRemove={() =>
+                      setDraft((current) => ({
+                        ...current,
+                        lines: current.lines.filter(
+                          (_, lineIndex) => lineIndex !== index,
+                        ),
+                      }))
+                    }
+                    canRemove={draft.lines.length > 2}
+                    canDuplicate={draft.lines.length < 100}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div
+          className={`jv-totals ${totals.balanced ? "is-balanced" : "is-unbalanced"}`}
+        >
+          <div>
+            <span>Total debit</span>
+            <strong>{formatIndianRupees(totals.debit)}</strong>
+          </div>
+          <div>
+            <span>Total credit</span>
+            <strong>{formatIndianRupees(totals.credit)}</strong>
+          </div>
+          <div className="jv-balance-state" role="status">
+            <span>{totals.balanced ? "✓ Balanced" : `! ${totalsLabel}`}</span>
+            {!totals.balanced ? (
+              <small>Save is allowed; posting is disabled.</small>
+            ) : null}
+          </div>
+        </div>
+        {record ? (
+          <div className="jv-server-totals" role="status">
+            <strong>Server totals</strong>
+            <span>Debit {formatIndianRupees(record.total_debit)}</span>
+            <span>Credit {formatIndianRupees(record.total_credit)}</span>
+            {record.document_number ? (
+              <span>Voucher {record.document_number}</span>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="jv-sticky-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={cancel}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          {currentId && !approvalPending ? (
+            <button
+              type="button"
+              className="danger-button"
+              onClick={() => void handleDelete()}
+              disabled={readOnly || busy || retry.remaining > 0}
+            >
+              Delete draft
+            </button>
+          ) : null}
+          <button
+            type="submit"
+            className="secondary-button"
+            disabled={
+              readOnly ||
+              busy ||
+              lookupsLoading ||
+              retry.remaining > 0 ||
+              (!years.length && !record?.financial_year)
+            }
+          >
+            {busy ? "Saving…" : "Save draft"}
+          </button>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => void handlePost()}
+            disabled={!postEnabled}
+          >
+            Post voucher
+          </button>
+        </div>
+        {retryNotice(retry)}
+      </form>
+    </section>
+  );
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  return (
+    <small id={id} className="jv-field-error">
+      {message ?? ""}
+    </small>
+  );
+}
+
+function fieldId(field: string): string {
+  const [group, index, name] = field.split(".");
+  if (group === "lines" && index && name) {
+    if (["account_id", "description", "debit", "credit"].includes(name)) {
+      return `jv-error-line-${index}-${name}`;
+    }
+  }
+  if (group === "lines" && index) return `jv-error-line-${index}`;
+  if (field === "lines") return "jv-error-lines";
+  if (field === "financial_year_id") return "jv-error-financial-year";
+  if (field === "entry_date") return "jv-error-entry-date";
+  return `jv-error-${field.replace(/[^a-z0-9-]/gi, "-")}`;
+}
+
+function JournalLineEditor({
+  index,
+  line,
+  accounts,
+  errors,
+  disabled,
+  onChange,
+  onDuplicate,
+  onRemove,
+  canRemove,
+  canDuplicate,
+}: {
+  index: number;
+  line: JournalLineDraft;
+  accounts: JournalAccount[];
+  errors: Record<string, string>;
+  disabled: boolean;
+  onChange: (patch: Partial<JournalLineDraft>) => void;
+  onDuplicate: () => void;
+  onRemove: () => void;
+  canRemove: boolean;
+  canDuplicate: boolean;
+}) {
+  const accountError = errors[`lines.${index}.account_id`];
+  const lineError = errors[`lines.${index}`];
+  return (
+    <tr>
+      <td>
+        <label className="jv-sr-only" htmlFor={`jv-account-${index}`}>
+          Account for line {index + 1}
+        </label>
+        <select
+          id={`jv-account-${index}`}
+          value={line.account_id}
+          onChange={(event) =>
+            onChange({ account_id: event.currentTarget.value })
+          }
+          aria-invalid={Boolean(accountError || lineError)}
+          aria-describedby={`jv-error-line-${index}-account_id jv-error-line-${index}`}
+          disabled={disabled}
+          required
+        >
+          <option value="">Select account</option>
+          {accounts
+            .filter(
+              (account) =>
+                account.is_active === true && account.is_group === false,
+            )
+            .map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.code} - {account.name} ({account.type})
+              </option>
+            ))}
+        </select>
+        <FieldError
+          id={`jv-error-line-${index}-account_id`}
+          message={accountError}
+        />
+        <FieldError id={`jv-error-line-${index}`} message={lineError} />
+      </td>
+      <td>
+        <label className="jv-sr-only" htmlFor={`jv-description-${index}`}>
+          Description for line {index + 1}
+        </label>
+        <input
+          id={`jv-description-${index}`}
+          value={line.description}
+          maxLength={255}
+          onChange={(event) =>
+            onChange({ description: event.currentTarget.value })
+          }
+          aria-describedby={`jv-error-line-${index}-description`}
+          disabled={disabled}
+        />
+        <FieldError
+          id={`jv-error-line-${index}-description`}
+          message={errors[`lines.${index}.description`]}
+        />
+      </td>
+      <td className="jv-number-cell">
+        <label className="jv-sr-only" htmlFor={`jv-debit-${index}`}>
+          Debit for line {index + 1}
+        </label>
+        <input
+          id={`jv-debit-${index}`}
+          inputMode="decimal"
+          value={line.debit}
+          onChange={(event) =>
+            onChange(writeAmount(line, "debit", event.currentTarget.value))
+          }
+          aria-invalid={Boolean(errors[`lines.${index}.debit`])}
+          aria-describedby={`jv-error-line-${index}-debit`}
+          disabled={disabled}
+        />
+        <FieldError
+          id={`jv-error-line-${index}-debit`}
+          message={errors[`lines.${index}.debit`]}
+        />
+      </td>
+      <td className="jv-number-cell">
+        <label className="jv-sr-only" htmlFor={`jv-credit-${index}`}>
+          Credit for line {index + 1}
+        </label>
+        <input
+          id={`jv-credit-${index}`}
+          inputMode="decimal"
+          value={line.credit}
+          onChange={(event) =>
+            onChange(writeAmount(line, "credit", event.currentTarget.value))
+          }
+          aria-invalid={Boolean(errors[`lines.${index}.credit`])}
+          aria-describedby={`jv-error-line-${index}-credit`}
+          disabled={disabled}
+        />
+        <FieldError
+          id={`jv-error-line-${index}-credit`}
+          message={errors[`lines.${index}.credit`]}
+        />
+      </td>
+      <td className="jv-line-actions">
+        <button
+          type="button"
+          className="ghost-button"
+          onClick={onDuplicate}
+          disabled={disabled || !canDuplicate}
+          aria-label={`Duplicate line ${index + 1}`}
+        >
+          Duplicate
+        </button>
+        <button
+          type="button"
+          className="ghost-button"
+          onClick={onRemove}
+          disabled={disabled || !canRemove}
+          aria-label={`Remove line ${index + 1}`}
+        >
+          Remove
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function ApprovalSummary({ approval }: { approval: JournalApproval }) {
+  return (
+    <dl className="jv-approval-summary">
+      {approval.id ? (
+        <>
+          <dt>Request ID</dt>
+          <dd>{approval.id}</dd>
+        </>
+      ) : null}
+      <dt>Action</dt>
+      <dd>{approval.action}</dd>
+      <dt>Subject type</dt>
+      <dd>{approval.subject_type}</dd>
+      <dt>Subject ID</dt>
+      <dd>{approval.subject_id}</dd>
+      <dt>Status</dt>
+      <dd>{approval.status}</dd>
+    </dl>
+  );
+}
+
+function DetailError({ error, back }: { error: PageError; back?: boolean }) {
+  return (
+    <div className="jv-alert is-error" role="alert">
+      <p>{error.message}</p>
+      {requestIdText(error.requestId)}
+      {back ? <Link to="/accounting/journals">Back to vouchers</Link> : null}
+    </div>
+  );
+}
+
+export function JournalDetailPage({ companyId, permissions }: Props) {
+  const canView = can("accounting.view", permissions);
+  const canManage = can("accounting.manage", permissions);
+  const { source, error: sourceError } = useJournalSource();
+  const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const [entry, setEntry] = useState<JournalDetail | null>(null);
+  const [approval, setApproval] = useState<JournalApproval | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<PageError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useRetryCountdown();
+  const retryStart = retry.start;
+
+  const load = useCallback(
+    (signal?: AbortSignal) => {
+      if (!source || !canView) return Promise.resolve();
+      return source
+        .get(companyId, id, signal)
+        .then((result) => {
+          if (!signal?.aborted) setEntry(result);
+        })
+        .catch((caught: unknown) => {
+          if (!signal?.aborted) {
+            setError(pageError(caught));
+            if (caught instanceof ApiError && caught.status === 429) {
+              retryStart(caught.retryAfterSeconds ?? 0);
+            }
+          }
+        })
+        .finally(() => {
+          if (!signal?.aborted) setLoading(false);
+        });
+    },
+    [source, companyId, id, canView, retryStart],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load, attempt]);
+
+  const totalsBalanced = useMemo(() => {
+    if (!entry) return false;
+    try {
+      return compareMoney(entry.total_debit, entry.total_credit) === 0;
+    } catch {
+      return false;
+    }
+  }, [entry]);
+
+  const postEntry = async () => {
+    if (!source || !entry || busy || !canManage || entry.status !== "draft") {
+      return;
+    }
+    if (!totalsBalanced) return;
+    if (
+      !window.confirm(
+        "Posting assigns a voucher number, records the entry in the ledger and locks it. Posted vouchers cannot be edited or deleted.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await source.post(companyId, entry.id);
+      setEntry(result.journal);
+      if (result.responseStatus === 202) {
+        setApproval(result.approval);
+      } else {
+        navigate(`/accounting/journals/${encodeURIComponent(entry.id)}`, {
+          replace: true,
+        });
+      }
+    } catch (caught) {
+      setError(pageError(caught));
+      if (caught instanceof ApiError && caught.status === 429) {
+        retryStart(caught.retryAfterSeconds ?? 0);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteEntry = async () => {
+    if (!source || !entry || busy || !canManage || entry.status !== "draft") {
+      return;
+    }
+    if (
+      !window.confirm(
+        "Delete this draft journal voucher? This action cannot be undone.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await source.deleteDraft(companyId, entry.id);
+      navigate("/accounting/journals", { replace: true });
+    } catch (caught) {
+      setError(pageError(caught));
+      if (caught instanceof ApiError && caught.status === 429) {
+        retryStart(caught.retryAfterSeconds ?? 0);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!canView) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-warning" role="alert">
+          You do not have permission to view journal vouchers.
+        </div>
+      </section>
+    );
+  }
+  if (sourceError) {
+    return (
+      <section className="journal-vouchers">
+        <div className="jv-alert is-error" role="alert">
+          {sourceError}
+        </div>
+      </section>
+    );
+  }
+  if (loading) {
+    return (
+      <section className="journal-vouchers" aria-busy="true">
+        <p role="status">Loading journal voucher…</p>
+      </section>
+    );
+  }
+  if (error) {
+    return (
+      <section className="journal-vouchers">
+        <DetailError
+          error={error}
+          back={error.status === 404 || error.status === 403}
+        />
+        {error.status === 429 && retryNotice(retry)}
+        {error.status === 429 && retry.remaining === 0 ? (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              setLoading(true);
+              setError(null);
+              setAttempt((current) => current + 1);
+            }}
+          >
+            Retry
+          </button>
+        ) : null}
+      </section>
+    );
+  }
+  if (!entry) return null;
+
+  const detailBalance = entry.status === "draft" && !totalsBalanced;
+  return (
+    <section className="journal-vouchers">
+      <div className="jv-page-heading">
+        <div>
+          <p className="jv-eyebrow">Journal voucher</p>
+          <h2>{entry.document_number ?? "Draft"}</h2>
+          {statusChip(entry.status)}
+        </div>
+        <div className="jv-detail-actions">
+          {entry.status === "draft" && canManage && !approval ? (
+            <>
+              <Link
+                className="secondary-button"
+                to={`/accounting/journals/${encodeURIComponent(entry.id)}/edit`}
+              >
+                Edit draft
+              </Link>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void postEntry()}
+                disabled={!totalsBalanced || busy || retry.remaining > 0}
+              >
+                Post voucher
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                onClick={() => void deleteEntry()}
+                disabled={busy || retry.remaining > 0}
+              >
+                Delete draft
+              </button>
+            </>
+          ) : null}
+          <button
+            type="button"
+            className="secondary-button jv-no-print"
+            onClick={() => window.print()}
+          >
+            Print voucher
+          </button>
+        </div>
+      </div>
+      {approval?.status === "pending" ? (
+        <div className="jv-alert is-info" role="status">
+          <strong>Submitted for approval</strong>
+          <p>
+            This voucher remains a draft and has not been posted to the ledger.
+          </p>
+          <ApprovalSummary approval={approval} />
+        </div>
+      ) : null}
+      {detailBalance ? (
+        <div className="jv-alert is-warning" role="status">
+          This saved draft is not balanced. Edit the voucher before posting.
+        </div>
+      ) : null}
+      {error ? <DetailError error={error} /> : null}
+      {retry.remaining ? retryNotice(retry) : null}
+
+      <article className="jv-voucher-sheet">
+        <header className="jv-voucher-header">
+          <div>
+            <p className="jv-eyebrow">Journal voucher</p>
+            <h3>{entry.document_number ?? "Draft"}</h3>
+          </div>
+          {statusChip(entry.status)}
+        </header>
+        <dl className="jv-voucher-meta">
+          <div>
+            <dt>Entry date</dt>
+            <dd>{formatJournalDate(entry.entry_date)}</dd>
+          </div>
+          <div>
+            <dt>Financial year</dt>
+            <dd>{entry.financial_year?.name ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>Reference</dt>
+            <dd>{entry.reference || "—"}</dd>
+          </div>
+          <div className="jv-voucher-narration">
+            <dt>Narration</dt>
+            <dd>{entry.narration}</dd>
+          </div>
+        </dl>
+        <div className="jv-table-wrap">
+          <table className="jv-table">
+            <thead>
+              <tr>
+                <th scope="col">Line</th>
+                <th scope="col">Account</th>
+                <th scope="col">Type</th>
+                <th scope="col">Description</th>
+                <th scope="col" className="jv-number-cell">
+                  Debit
+                </th>
+                <th scope="col" className="jv-number-cell">
+                  Credit
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {entry.lines.map((line, index) => (
+                <tr key={line.id ?? `${line.account_id}-${index}`}>
+                  <td>{line.line_number ?? index + 1}</td>
+                  <td>
+                    {line.account
+                      ? `${line.account.code} - ${line.account.name}`
+                      : line.account_id}
+                  </td>
+                  <td>{line.account?.type ?? "—"}</td>
+                  <td>{line.description || "—"}</td>
+                  <td className="jv-number-cell">
+                    {formatIndianRupees(line.debit)}
+                  </td>
+                  <td className="jv-number-cell">
+                    {formatIndianRupees(line.credit)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row" colSpan={4}>
+                  Total
+                </th>
+                <th className="jv-number-cell">
+                  {formatIndianRupees(entry.total_debit)}
+                </th>
+                <th className="jv-number-cell">
+                  {formatIndianRupees(entry.total_credit)}
+                </th>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <dl className="jv-voucher-audit">
+          <div>
+            <dt>Created by</dt>
+            <dd>{entry.creator?.name ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>Created at</dt>
+            <dd>{fullDateTime(entry.created_at)}</dd>
+          </div>
+          {entry.status === "posted" ? (
+            <>
+              <div>
+                <dt>Posted by</dt>
+                <dd>{entry.poster?.name ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Posted at</dt>
+                <dd>{fullDateTime(entry.posted_at)}</dd>
+              </div>
+            </>
+          ) : null}
+        </dl>
+        <p className="jv-server-authority">
+          Amounts are as recorded by the server.
+        </p>
+        <div className="jv-print-signatures">
+          <div>
+            <span>Prepared by</span>
+            <strong>{entry.creator?.name ?? " "}</strong>
+          </div>
+          <div>
+            <span>Posted by</span>
+            <strong>{entry.poster?.name ?? " "}</strong>
+          </div>
+          <div className="jv-signature-line">Authorized signature</div>
+          <div className="jv-signature-line">Received / reviewed by</div>
+        </div>
+      </article>
+    </section>
+  );
+}

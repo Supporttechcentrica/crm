@@ -149,6 +149,21 @@ const ReceiptDetailPage = lazy(() =>
     default: module.ReceiptDetailPage,
   })),
 );
+const JournalListPage = lazy(() =>
+  import("./features/accounting/JournalPages").then((module) => ({
+    default: module.JournalListPage,
+  })),
+);
+const JournalFormPage = lazy(() =>
+  import("./features/accounting/JournalPages").then((module) => ({
+    default: module.JournalFormPage,
+  })),
+);
+const JournalDetailPage = lazy(() =>
+  import("./features/accounting/JournalPages").then((module) => ({
+    default: module.JournalDetailPage,
+  })),
+);
 
 function LegacyInvoiceRouteRedirect() {
   const location = useLocation();
@@ -1091,6 +1106,78 @@ function AppContent() {
               >
                 <Suspense fallback={<RouteLoading />}>
                   <ReceiptDetailPage
+                    key={companyId}
+                    companyId={companyId}
+                    permissions={effectivePermissions}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="accounting/journals"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="accounting.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <JournalListPage
+                    key={companyId}
+                    companyId={companyId}
+                    permissions={effectivePermissions}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="accounting/journals/new"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="accounting.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <JournalFormPage
+                    key={companyId}
+                    companyId={companyId}
+                    permissions={effectivePermissions}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="accounting/journals/:id/edit"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="accounting.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <JournalFormPage
+                    key={companyId}
+                    companyId={companyId}
+                    permissions={effectivePermissions}
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="accounting/journals/:id"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="accounting.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <JournalDetailPage
                     key={companyId}
                     companyId={companyId}
                     permissions={effectivePermissions}

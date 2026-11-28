@@ -1,0 +1,374 @@
+import { z } from "zod";
+import { ApiError, apiRequest } from "../../shared/api/httpClient";
+import { getFinancialYearsDataSource } from "../admin/financialYearsDataSource";
+import {
+  journalAccountSchema,
+  journalApprovalSchema,
+  journalDetailSchema,
+  journalFinancialYearSchema,
+  journalSchema,
+  type JournalAccount,
+  type JournalApproval,
+  type JournalDetail,
+  type JournalEntry,
+  type JournalFinancialYear,
+} from "./journalSchemas";
+import type { JournalCreateInput, JournalUpdateInput } from "./journalLogic";
+
+export type JournalListParams = {
+  financial_year_id?: string;
+  status?: "draft" | "posted";
+  from_date?: string;
+  to_date?: string;
+  per_page: number;
+  page: number;
+};
+
+export type JournalPage = {
+  data: JournalEntry[];
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+};
+
+export type JournalAccountsResult = {
+  data: JournalAccount[];
+  capped: boolean;
+};
+
+export type JournalPostResult =
+  | { responseStatus: 200; journal: JournalDetail }
+  | {
+      responseStatus: 202;
+      journal: JournalDetail;
+      approval: JournalApproval;
+    };
+
+export interface JournalDataSource {
+  list(
+    companyId: string,
+    params: JournalListParams,
+    signal?: AbortSignal,
+  ): Promise<JournalPage>;
+  listAccounts(
+    companyId: string,
+    signal?: AbortSignal,
+  ): Promise<JournalAccountsResult>;
+  listOpenFinancialYears(
+    companyId: string,
+    signal?: AbortSignal,
+  ): Promise<JournalFinancialYear[]>;
+  listFinancialYears(
+    companyId: string,
+    signal?: AbortSignal,
+  ): Promise<JournalFinancialYear[]>;
+  get(
+    companyId: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<JournalDetail>;
+  create(companyId: string, input: JournalCreateInput): Promise<JournalDetail>;
+  update(
+    companyId: string,
+    id: string,
+    input: JournalUpdateInput,
+  ): Promise<JournalDetail>;
+  post(companyId: string, id: string): Promise<JournalPostResult>;
+  deleteDraft(companyId: string, id: string): Promise<void>;
+}
+
+function contractError(message: string): ApiError {
+  return new ApiError({ status: 502, kind: "contract", message });
+}
+
+function unwrap<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
+  const direct = schema.safeParse(value);
+  if (direct.success) return direct.data;
+  if (isRecord(value) && "data" in value) {
+    const wrapped = schema.safeParse(value.data);
+    if (wrapped.success) return wrapped.data;
+  }
+  throw contractError(message);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function numberField(...values: Array<unknown>): number | undefined {
+  const value = values.find(
+    (candidate) =>
+      typeof candidate === "number" ||
+      (typeof candidate === "string" && /^\d+$/.test(candidate)),
+  );
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function pageParts(
+  value: unknown,
+  requestedPage: number,
+  perPage: number,
+): JournalPage {
+  const root = isRecord(value) ? value : null;
+  const data = root?.data;
+  const nested = isRecord(data) ? data : null;
+  const rows = Array.isArray(data)
+    ? data
+    : Array.isArray(nested?.data)
+      ? nested.data
+      : null;
+  if (!rows) {
+    throw contractError("The server returned a malformed journal list.");
+  }
+  const pagination = isRecord(root?.meta)
+    ? root.meta
+    : isRecord(nested?.meta)
+      ? nested.meta
+      : (nested ?? root ?? {});
+  const parsedRows = z.array(journalSchema).safeParse(rows);
+  if (!parsedRows.success) {
+    throw contractError("The server returned a malformed journal list.");
+  }
+  const currentPage =
+    numberField(pagination.current_page, root?.current_page) ?? requestedPage;
+  const lastPage = numberField(pagination.last_page, root?.last_page);
+  const total = numberField(pagination.total, root?.total);
+  if (lastPage === undefined || total === undefined) {
+    throw contractError(
+      "The server returned journal rows without page totals.",
+    );
+  }
+  return {
+    data: parsedRows.data,
+    current_page: currentPage,
+    last_page: Math.max(1, lastPage),
+    per_page: numberField(pagination.per_page, root?.per_page) ?? perPage,
+    total,
+  };
+}
+
+function parseAccountPage(value: unknown): {
+  rows: JournalAccount[];
+  lastPage?: number;
+} {
+  const root = isRecord(value) ? value : null;
+  const data = root?.data;
+  const nested = isRecord(data) ? data : null;
+  const rows = Array.isArray(value)
+    ? value
+    : Array.isArray(data)
+      ? data
+      : Array.isArray(nested?.data)
+        ? nested.data
+        : null;
+  const parsed = z.array(journalAccountSchema).safeParse(rows);
+  if (!parsed.success) {
+    throw contractError("The server returned a malformed account list.");
+  }
+  const pagination = isRecord(root?.meta)
+    ? root.meta
+    : isRecord(nested?.meta)
+      ? nested.meta
+      : (nested ?? root ?? {});
+  return {
+    rows: parsed.data,
+    lastPage: numberField(pagination.last_page, root?.last_page),
+  };
+}
+
+export class RealJournalDataSource implements JournalDataSource {
+  async list(
+    companyId: string,
+    params: JournalListParams,
+    signal?: AbortSignal,
+  ): Promise<JournalPage> {
+    const query = new URLSearchParams({
+      per_page: String(params.per_page),
+      page: String(params.page),
+    });
+    if (params.financial_year_id)
+      query.set("financial_year_id", params.financial_year_id);
+    if (params.status) query.set("status", params.status);
+    if (params.from_date) query.set("from_date", params.from_date);
+    if (params.to_date) query.set("to_date", params.to_date);
+    const response = await apiRequest<unknown>(`/api/v1/journals?${query}`, {
+      scope: "company",
+      companyId,
+      signal,
+    });
+    return pageParts(response, params.page, params.per_page);
+  }
+
+  async listAccounts(
+    companyId: string,
+    signal?: AbortSignal,
+  ): Promise<JournalAccountsResult> {
+    const accounts: JournalAccount[] = [];
+    let capped = false;
+    for (let page = 1; page <= 10; page += 1) {
+      const query = new URLSearchParams({
+        is_active: "true",
+        per_page: "100",
+        page: String(page),
+      });
+      const response = await apiRequest<unknown>(`/api/v1/accounts?${query}`, {
+        scope: "company",
+        companyId,
+        signal,
+      });
+      const result = parseAccountPage(response);
+      accounts.push(
+        ...result.rows.filter(
+          (account) => account.is_active === true && account.is_group === false,
+        ),
+      );
+      if (result.lastPage !== undefined) {
+        if (page >= result.lastPage) break;
+        if (page === 10) capped = true;
+      } else if (result.rows.length < 100) {
+        break;
+      } else if (page === 10) {
+        capped = true;
+      }
+    }
+    return { data: accounts, capped };
+  }
+
+  async listFinancialYears(
+    companyId: string,
+    signal?: AbortSignal,
+  ): Promise<JournalFinancialYear[]> {
+    const source = await getFinancialYearsDataSource();
+    const years = await source.list(companyId, signal);
+    return years.map((year) => {
+      const parsed = journalFinancialYearSchema.safeParse(year);
+      if (!parsed.success) {
+        throw contractError(
+          "The server returned malformed financial-year data.",
+        );
+      }
+      return parsed.data;
+    });
+  }
+
+  async listOpenFinancialYears(
+    companyId: string,
+    signal?: AbortSignal,
+  ): Promise<JournalFinancialYear[]> {
+    return (await this.listFinancialYears(companyId, signal)).filter(
+      (year) => year.status === "open",
+    );
+  }
+
+  async get(
+    companyId: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<JournalDetail> {
+    const response = await apiRequest<unknown>(
+      `/api/v1/journals/${encodeURIComponent(id)}`,
+      { scope: "company", companyId, signal },
+    );
+    return unwrap(
+      journalDetailSchema,
+      response,
+      "The server returned a malformed journal voucher.",
+    );
+  }
+
+  async create(
+    companyId: string,
+    input: JournalCreateInput,
+  ): Promise<JournalDetail> {
+    const response = await apiRequest<unknown>("/api/v1/journals", {
+      scope: "company",
+      companyId,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    return unwrap(
+      journalDetailSchema,
+      response,
+      "The server returned a malformed created journal voucher.",
+    );
+  }
+
+  async update(
+    companyId: string,
+    id: string,
+    input: JournalUpdateInput,
+  ): Promise<JournalDetail> {
+    const response = await apiRequest<unknown>(
+      `/api/v1/journals/${encodeURIComponent(id)}`,
+      {
+        scope: "company",
+        companyId,
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
+    return unwrap(
+      journalDetailSchema,
+      response,
+      "The server returned a malformed updated journal voucher.",
+    );
+  }
+
+  async post(companyId: string, id: string): Promise<JournalPostResult> {
+    let responseStatus = 0;
+    const response = await apiRequest<unknown>(
+      `/api/v1/journals/${encodeURIComponent(id)}/post`,
+      {
+        scope: "company",
+        companyId,
+        method: "POST",
+        onResponse: (result) => {
+          responseStatus = result.status;
+        },
+      },
+    );
+    const envelope = isRecord(response) ? response : null;
+    const journal = unwrap(
+      journalDetailSchema,
+      response,
+      "The server returned a malformed journal-post response.",
+    );
+    if (responseStatus === 202) {
+      const approval = journalApprovalSchema.safeParse(envelope?.approval);
+      if (!approval.success || approval.data.status !== "pending") {
+        throw contractError(
+          "The server returned a malformed journal approval response.",
+        );
+      }
+      return { responseStatus: 202, journal, approval: approval.data };
+    }
+    if (responseStatus !== 200 || journal.status !== "posted") {
+      throw contractError(
+        "The server returned an unexpected journal-post response.",
+      );
+    }
+    return { responseStatus: 200, journal };
+  }
+
+  async deleteDraft(companyId: string, id: string): Promise<void> {
+    await apiRequest<void>(`/api/v1/journals/${encodeURIComponent(id)}`, {
+      scope: "company",
+      companyId,
+      method: "DELETE",
+      parseJson: false,
+    });
+  }
+}
+
+export async function getJournalDataSource(): Promise<JournalDataSource> {
+  if (!import.meta.env.DEV || import.meta.env.VITE_USE_MOCK_API !== "true") {
+    return new RealJournalDataSource();
+  }
+  const module = await import("./journalMockDataSource");
+  return new module.MockJournalDataSource();
+}

@@ -12,7 +12,7 @@ async function collectFiles(directory) {
   return files;
 }
 
-const forbiddenRoutes = ["/accounting"];
+const forbiddenRoutes = ["accounting"];
 const requiredRoutes = [
   "/masters/items",
   "/masters/reference-data",
@@ -26,6 +26,12 @@ const allowedReceiptRoutes = [
   "money/receipts",
   "money/receipts/new",
   "money/receipts/:id",
+];
+const allowedJournalRoutes = [
+  "accounting/journals",
+  "accounting/journals/new",
+  "accounting/journals/:id/edit",
+  "accounting/journals/:id",
 ];
 const allowedInvoiceRoutes = [
   "invoices",
@@ -42,7 +48,14 @@ const files = await collectFiles("dist");
 let combined = "";
 for (const file of files) combined += await readFile(file, "utf8");
 
-const found = forbiddenRoutes.filter((route) => combined.includes(route));
+const routePaths = [
+  ...new Set(
+    [...combined.matchAll(/\bpath\s*:\s*["'`]([^"'`]+)["'`]/g)]
+      .map((match) => match[1])
+      .map((route) => route.replace(/^\/+/, "")),
+  ),
+].sort();
+const found = forbiddenRoutes.filter((route) => routePaths.includes(route));
 if (found.length > 0) {
   throw new Error(`Production route strings found: ${found.join(", ")}`);
 }
@@ -52,13 +65,6 @@ const missing = requiredRoutes.filter(
 if (missing.length > 0) {
   throw new Error(`Production route strings missing: ${missing.join(", ")}`);
 }
-const routePaths = [
-  ...new Set(
-    [...combined.matchAll(/\bpath\s*:\s*["'`]([^"'`]+)["'`]/g)]
-      .map((match) => match[1])
-      .map((route) => route.replace(/^\/+/, "")),
-  ),
-].sort();
 const compiledInvoiceRoutes = routePaths.filter(
   (route) => route === "invoices" || route.startsWith("invoices/"),
 );
@@ -102,7 +108,18 @@ if (
   );
 }
 
+const compiledJournalRoutes = allowedJournalRoutes.filter((route) =>
+  compiledReceiptRouteSet.has(route),
+);
+if (
+  JSON.stringify(compiledJournalRoutes) !== JSON.stringify(allowedJournalRoutes)
+) {
+  throw new Error(
+    `Production journal routes differ from the allow-list. Found: ${compiledJournalRoutes.join(", ") || "(none)"}`,
+  );
+}
+
 process.stdout.write(
   "Production invoice route allow-list exact: invoices, invoices/new, invoices/:id/edit, invoices/:id. Legacy invoice routes redirect to the live workspace.\n" +
-    "Production routes present: /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/company-settings, /admin/roles. Normal 404 state is present.\n",
+    "Production routes present: /accounting/journals, /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/company-settings, /admin/roles. The accounting preview remains hidden; normal 404 state is present.\n",
 );

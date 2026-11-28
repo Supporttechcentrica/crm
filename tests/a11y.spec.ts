@@ -66,6 +66,62 @@ async function preparePage(page: Page, theme: Theme, authenticate: boolean) {
       body: JSON.stringify({ data: [] }),
     });
   });
+  await page.route("**/api/v1/accounts**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: [],
+        current_page: 1,
+        last_page: 1,
+        total: 0,
+      }),
+    });
+  });
+  await page.route("**/api/v1/journals**", async (route) => {
+    const url = new URL(route.request().url());
+    const isDetail = url.pathname !== "/api/v1/journals";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        isDetail
+          ? {
+              data: {
+                id: "a11y-journal",
+                financial_year_id: "a11y-year",
+                entry_date: "2026-04-02T00:00:00.000Z",
+                reference: null,
+                narration: "Accessibility journal",
+                status: "draft",
+                total_debit: "100.00",
+                total_credit: "100.00",
+                lines: [
+                  {
+                    id: "a11y-line-1",
+                    account_id: "a11y-account-1",
+                    debit: "100.00",
+                    credit: "0.00",
+                  },
+                  {
+                    id: "a11y-line-2",
+                    account_id: "a11y-account-2",
+                    debit: "0.00",
+                    credit: "100.00",
+                  },
+                ],
+              },
+            }
+          : {
+              data: [],
+              current_page: 1,
+              last_page: 1,
+              per_page: 25,
+              total: 0,
+            },
+      ),
+    });
+  });
 
   await page.emulateMedia({ colorScheme: theme });
   await page.goto("/");
@@ -93,6 +149,10 @@ const routes = [
   "/invoices/fake-doc-1",
   "/invoices/fake-doc-1/edit",
   "/accounting",
+  "/accounting/journals",
+  "/accounting/journals/new",
+  "/accounting/journals/a11y-journal",
+  "/accounting/journals/a11y-journal/edit",
   "/masters/parties",
   "/masters/parties/new",
   "/masters/parties/fake-party-1",
