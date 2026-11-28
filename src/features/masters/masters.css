@@ -31,6 +31,15 @@
   min-height: 38px;
   width: 100%;
 }
+.gstin-field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.gstin-field > label {
+  display: grid;
+  gap: 6px;
+}
 .segmented-field {
   display: flex;
   flex-wrap: wrap;

@@ -494,6 +494,7 @@ Live GSTIN registration details can be requested separately with:
 - Configure `GST_PROVIDER_BASE_URL`, `GST_PROVIDER_API_KEY`, `GST_PROVIDER_TIMEOUT`, and `GST_PROVIDER_CACHE_TTL` on the server.
 - The endpoint sends `x-api-key: GST_PROVIDER_API_KEY` to `GET {GST_PROVIDER_BASE_URL}/v1/gstin/{GSTIN}`.
 - Successful provider responses are cached for 24 hours by default and returned as `provider` in the API response.
+- The new customer/vendor form looks up details when a valid GSTIN field loses focus, with a manual lookup button as well. It maps `provider.legal_name`, `provider.trade_name`, `provider.address` (string or object with `address_line1`, `city`, and `postal_code`), and the corresponding top-level address fields into the form. Existing user-entered values are preserved; the form derives the state from the GSTIN prefix.
 - `00AAAAA0000A1ZT` is the provider test GSTIN; provider test mode may return sample data and must not be treated as a real registration.
 
 The server normalizes an accepted GSTIN to uppercase and trimmed text. A GSTIN must be 15 characters and match the format

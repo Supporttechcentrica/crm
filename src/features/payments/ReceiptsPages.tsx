@@ -56,6 +56,35 @@ function paymentMethodLabel(method: PaymentMethod): string {
 
 type Props = { companyId: string; permissions: Permission[] };
 
+const monthNames = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+// Display only: 2026-11-27 -> 27 Nov 2026, without timezone conversion.
+function displayDate(value: unknown): string {
+  const text = String(value ?? "");
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  const month = match ? monthNames[Number(match[2]) - 1] : undefined;
+  return match && month ? `${match[3]} ${month} ${match[1]}` : text || "—";
+}
+
+function displayMethod(value: unknown): string {
+  return value
+    ? paymentMethodLabel({ value: String(value) } as PaymentMethod)
+    : "—";
+}
+
+// Display only: shows how much of a receipt is allocated.
+function AllocationMeter(props: { allocated: string; total: string }) {
+  const ratio = Number(props.allocated) / Number(props.total);
+  const percent = Number.isFinite(ratio)
+    ? Math.min(Math.max(ratio, 0), 1) * 100
+    : 0;
+  return (
+    <div className="receipt-meter" aria-hidden="true">
+      <span style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
+
 export function ReceiptsListPage({ companyId, permissions }: Props) {
   const [searchParams] = useSearchParams();
   const manage = can("payment.manage", permissions);
@@ -93,6 +122,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
         <div>
           <p className="eyebrow">Money</p>
           <h1>Receipts</h1>
+          <p className="receipt-subtitle">Posted customer receipts</p>
         </div>
         {manage ? (
           <Link className="primary-button" to="/money/receipts/new">
@@ -137,9 +167,9 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                       {row.number ?? row.payment_number}
                     </Link>
                   </td>
-                  <td>{row.payment_date ?? row.date}</td>
+                  <td>{displayDate(row.payment_date ?? row.date)}</td>
                   <td>{row.party?.display_name ?? row.party_id}</td>
-                  <td>{row.payment_method ?? row.method}</td>
+                  <td>{displayMethod(row.payment_method ?? row.method)}</td>
                   <td>{row.reference ?? "—"}</td>
                   <td className="receipt-numeric">
                     {formatIndianRupees(row.amount ?? "0.00")}
@@ -150,7 +180,11 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                   <td className="receipt-numeric">
                     {formatIndianRupees(row.unallocated_amount ?? "0.00")}
                   </td>
-                  <td>{row.status}</td>
+                  <td>
+                    <span className="receipt-status" data-status={row.status}>
+                      {row.status}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -252,46 +286,48 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
     }
   };
 
-  if (loading) return <section role="status">Loading receipt…</section>;
-  if (error) return <section role="alert">{error}</section>;
-  if (!payment) return <section role="alert">Receipt not found.</section>;
+  if (loading)
+    return (
+      <section className="receipt-state-panel" role="status">
+        Loading receipt…
+      </section>
+    );
+  if (error)
+    return (
+      <section className="receipt-error-summary" role="alert">
+        {error}
+      </section>
+    );
+  if (!payment)
+    return (
+      <section className="receipt-error-summary" role="alert">
+        Receipt not found.
+      </section>
+    );
   return (
     <section className="receipt-page">
       <MockModeBanner />
       <header className="page-header">
         <div>
-          <p className="eyebrow">Receipt</p>
+          <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/money/receipts">Receipts</Link>
+          </nav>
           <h1>{payment.number ?? payment.payment_number}</h1>
+          <p className="receipt-subtitle">
+            Posted receipts cannot be edited or deleted.
+          </p>
         </div>
+        {manage &&
+        compareMoney(payment.unallocated_amount ?? "0.00", "0.00") > 0 ? (
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => setAllocateOpen(true)}
+          >
+            Allocate advance
+          </button>
+        ) : null}
       </header>
-      <section className="receipt-card">
-        <dl className="receipt-customer-facts">
-          <div>
-            <dt>Receipt date</dt>
-            <dd>{payment.payment_date ?? payment.date}</dd>
-          </div>
-          <div>
-            <dt>Customer</dt>
-            <dd>{payment.party?.display_name ?? payment.party_id}</dd>
-          </div>
-          <div>
-            <dt>Method</dt>
-            <dd>{payment.payment_method ?? payment.method}</dd>
-          </div>
-          <div>
-            <dt>Reference</dt>
-            <dd>{payment.reference ?? "—"}</dd>
-          </div>
-          <div>
-            <dt>Deposit account</dt>
-            <dd>{payment.account?.name ?? payment.account_id ?? "—"}</dd>
-          </div>
-          <div>
-            <dt>Status</dt>
-            <dd>{payment.status}</dd>
-          </div>
-        </dl>
-      </section>
       <aside className="receipt-summary-bar" aria-label="Receipt summary">
         <div className="receipt-summary-value">
           <span>Received</span>
@@ -309,127 +345,172 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
             {formatIndianRupees(payment.unallocated_amount ?? "0.00")}
           </strong>
         </div>
+        <AllocationMeter
+          allocated={payment.allocated_amount ?? "0.00"}
+          total={payment.amount ?? "0.00"}
+        />
       </aside>
-      <section className="receipt-card">
-        <h2>Allocations</h2>
-        <table className="receipt-table">
-          <thead>
-            <tr>
-              <th>Invoice</th>
-              <th className="receipt-numeric">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(payment.allocations ?? []).map((row, index) => (
-              <tr key={row.id ?? row.document_id ?? index}>
-                <td>
-                  <Link
-                    to={`/invoices/${encodeURIComponent(row.document_id ?? row.invoice_id ?? "")}`}
-                  >
-                    {row.document_number ??
-                      row.number ??
-                      row.document_id ??
-                      row.invoice_id}
-                  </Link>
-                </td>
-                <td className="receipt-numeric">
-                  {formatIndianRupees(row.amount ?? "0.00")}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-      <section className="receipt-card">
-        <h2>Posted journal</h2>
-        <p>
-          {payment.journal?.number ?? "—"} ·{" "}
-          {payment.journal?.status ?? "posted"}
-        </p>
-      </section>
-      <p>Posted receipts cannot be edited or deleted.</p>
-      {manage &&
-      compareMoney(payment.unallocated_amount ?? "0.00", "0.00") > 0 ? (
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={() => setAllocateOpen(true)}
-        >
-          Allocate advance
-        </button>
-      ) : null}
-      {allocateOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="advance-title"
-          className="receipt-result"
-        >
-          <h2 id="advance-title">Allocate advance</h2>
-          <label className="receipt-field">
-            <span>Allocation date</span>
-            <input
-              type="date"
-              value={allocateDate}
-              onChange={(event) => setAllocateDate(event.target.value)}
-            />
-          </label>
-          <table className="receipt-table">
-            <thead>
-              <tr>
-                <th>Invoice</th>
-                <th>Balance</th>
-                <th>Allocate</th>
-              </tr>
-            </thead>
-            <tbody>
-              {outstanding.map((row) => {
-                const documentId = String(
-                  row.document_id ?? row.invoice_id ?? row.id,
-                );
-                const balance = row.balance ?? "0.00";
-                return (
-                  <tr key={documentId}>
+      <div className="receipt-detail-grid">
+        <div className="receipt-detail-main">
+          <section className="receipt-card">
+            <h2>Allocations</h2>
+            <table className="receipt-table is-compact">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th className="receipt-numeric">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(payment.allocations ?? []).map((row, index) => (
+                  <tr key={row.id ?? row.document_id ?? index}>
                     <td>
-                      <Link to={`/invoices/${encodeURIComponent(documentId)}`}>
-                        {row.document_number ?? row.number}
+                      <Link
+                        to={`/invoices/${encodeURIComponent(row.document_id ?? row.invoice_id ?? "")}`}
+                      >
+                        {row.document_number ??
+                          row.number ??
+                          row.document_id ??
+                          row.invoice_id}
                       </Link>
                     </td>
-                    <td>{formatIndianRupees(balance)}</td>
-                    <td>
-                      <input
-                        aria-label={`Allocate to ${row.document_number ?? row.number}`}
-                        value={allocateValues[documentId] ?? ""}
-                        onChange={(event) =>
-                          setAllocateValues((current) => ({
-                            ...current,
-                            [documentId]: event.target.value,
-                          }))
-                        }
-                      />
+                    <td className="receipt-numeric">
+                      {formatIndianRupees(row.amount ?? "0.00")}
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {saveError ? <p role="alert">{saveError}</p> : null}
-          <div className="receipt-allocation-actions">
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={() => setAllocateOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="primary-button"
-              disabled={busy || compareMoney(allocationTotal, advance) > 0}
-              onClick={() => void saveAllocation()}
-            >
-              Allocate
-            </button>
+                ))}
+                {(payment.allocations ?? []).length === 0 ? (
+                  <tr>
+                    <td colSpan={2} className="receipt-empty-cell">
+                      No allocations yet.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </section>
+          <section className="receipt-card">
+            <h2>Posted journal</h2>
+            <p>
+              {payment.journal?.number ?? "—"} ·{" "}
+              {payment.journal?.status ?? "posted"}
+            </p>
+          </section>
+        </div>
+        <section className="receipt-card receipt-detail-facts">
+          <h2>Details</h2>
+          <dl className="receipt-customer-facts">
+            <div>
+              <dt>Receipt date</dt>
+              <dd>{displayDate(payment.payment_date ?? payment.date)}</dd>
+            </div>
+            <div>
+              <dt>Customer</dt>
+              <dd>{payment.party?.display_name ?? payment.party_id}</dd>
+            </div>
+            <div>
+              <dt>Method</dt>
+              <dd>{displayMethod(payment.payment_method ?? payment.method)}</dd>
+            </div>
+            <div>
+              <dt>Reference</dt>
+              <dd>{payment.reference ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Deposit account</dt>
+              <dd>{payment.account?.name ?? payment.account_id ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Status</dt>
+              <dd>
+                <span className="receipt-status" data-status={payment.status}>
+                  {payment.status}
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+      {allocateOpen ? (
+        <div className="receipt-dialog-backdrop">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="advance-title"
+            className="receipt-result"
+          >
+            <h2 id="advance-title">Allocate advance</h2>
+            <label className="receipt-field">
+              <span>Allocation date</span>
+              <input
+                type="date"
+                value={allocateDate}
+                onChange={(event) => setAllocateDate(event.target.value)}
+              />
+            </label>
+            <table className="receipt-table is-compact">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th className="receipt-numeric">Balance</th>
+                  <th>Allocate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {outstanding.map((row) => {
+                  const documentId = String(
+                    row.document_id ?? row.invoice_id ?? row.id,
+                  );
+                  const balance = row.balance ?? "0.00";
+                  return (
+                    <tr key={documentId}>
+                      <td>
+                        <Link
+                          to={`/invoices/${encodeURIComponent(documentId)}`}
+                        >
+                          {row.document_number ?? row.number}
+                        </Link>
+                      </td>
+                      <td className="receipt-numeric">
+                        {formatIndianRupees(balance)}
+                      </td>
+                      <td>
+                        <input
+                          className="receipt-allocation-input"
+                          inputMode="decimal"
+                          aria-label={`Allocate to ${row.document_number ?? row.number}`}
+                          value={allocateValues[documentId] ?? ""}
+                          onChange={(event) =>
+                            setAllocateValues((current) => ({
+                              ...current,
+                              [documentId]: event.target.value,
+                            }))
+                          }
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {saveError ? <p role="alert">{saveError}</p> : null}
+            <div className="receipt-allocation-actions">
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => setAllocateOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={busy || compareMoney(allocationTotal, advance) > 0}
+                onClick={() => void saveAllocation()}
+              >
+                Allocate
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -894,6 +975,17 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   return (
     <section className="receipt-page" aria-label="Receipt allocation">
       <MockModeBanner />
+      <header className="page-header">
+        <div>
+          <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/money/receipts">Receipts</Link>
+          </nav>
+          <h1>New receipt</h1>
+          <p className="receipt-subtitle">
+            Record money received and allocate it to outstanding invoices.
+          </p>
+        </div>
+      </header>
       {error ? (
         <div className="receipt-error-summary" role="alert" ref={summaryRef}>
           <p>{error}</p>
@@ -948,6 +1040,7 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                 <div className="receipt-customer-picker-control">
                   <input
                     id="receipt-party-search"
+                    aria-invalid={Boolean(fieldErrors.party_id)}
                     ref={customerSearchRef}
                     type="search"
                     role="combobox"
@@ -1111,23 +1204,24 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                   </div>
                 ) : null}
               </div>
+              {party ? (
+                <dl className="receipt-party-meta">
+                  <div>
+                    <dt>GSTIN</dt>
+                    <dd className="receipt-monospace">{party.gstin ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>State</dt>
+                    <dd>{party.state_code ?? "—"}</dd>
+                  </div>
+                </dl>
+              ) : null}
             </div>
-            {party ? (
-              <dl className="receipt-customer-facts">
-                <div>
-                  <dt>GSTIN</dt>
-                  <dd className="receipt-monospace">{party.gstin ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt>State</dt>
-                  <dd>{party.state_code ?? "—"}</dd>
-                </div>
-              </dl>
-            ) : null}
             <label className="receipt-field">
               <span>Receipt date</span>
               <input
                 id="receipt-payment_date"
+                aria-invalid={Boolean(fieldErrors.payment_date)}
                 type="date"
                 value={receiptDate}
                 onChange={(event) => setReceiptDate(event.target.value)}
@@ -1137,6 +1231,7 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
               <span>Financial year</span>
               <select
                 id="receipt-financial_year_id"
+                aria-invalid={Boolean(fieldErrors.financial_year_id)}
                 value={yearId}
                 onChange={(event) => setYearId(event.target.value)}
               >
@@ -1155,6 +1250,7 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
               <span>Deposit account</span>
               <select
                 id="receipt-account_id"
+                aria-invalid={Boolean(fieldErrors.account_id)}
                 value={accountId}
                 onChange={(event) => setAccountId(event.target.value)}
                 disabled={!accounting}
@@ -1259,15 +1355,17 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
               <span>Reference</span>
               <input
                 id="receipt-reference"
+                aria-invalid={Boolean(fieldErrors.reference)}
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
                 required={method !== "cash"}
               />
             </label>
-            <label className="receipt-field">
+            <label className="receipt-field receipt-amount-field">
               <span>Amount (Rs)</span>
               <input
                 id="receipt-amount"
+                aria-invalid={Boolean(fieldErrors.amount)}
                 inputMode="decimal"
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
@@ -1339,7 +1437,16 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                           ? `Cannot exceed balance of Rs ${invoice.balance}`
                           : "";
                       return (
-                        <tr key={invoice.id}>
+                        <tr
+                          key={invoice.id}
+                          className={
+                            rowError
+                              ? "has-error"
+                              : value
+                                ? "is-allocated"
+                                : undefined
+                          }
+                        >
                           <td className="receipt-monospace">
                             <Link
                               to={`/invoices/${encodeURIComponent(invoice.id)}`}
@@ -1347,8 +1454,8 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                               {invoice.number}
                             </Link>
                           </td>
-                          <td>{invoice.invoiceDate}</td>
-                          <td>{invoice.dueDate}</td>
+                          <td>{displayDate(invoice.invoiceDate)}</td>
+                          <td>{displayDate(invoice.dueDate)}</td>
                           <td className="receipt-numeric">
                             {formatIndianRupees(invoice.total)}
                           </td>
@@ -1401,105 +1508,115 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
             )}
           </section>
         </div>
-        <aside
-          className={`receipt-summary-bar${over ? " is-over" : ""}`}
-          aria-label="Receipt summary"
-        >
-          <div className="receipt-summary-value">
-            <span>Received</span>
-            <strong>{amountValid ? formatIndianRupees(amount) : "—"}</strong>
-          </div>
-          <div className="receipt-summary-value">
-            <span>Allocated</span>
-            <strong>{formatIndianRupees(allocated)}</strong>
-          </div>
-          <div className="receipt-summary-value">
-            <span>Unallocated</span>
-            <strong>{formatIndianRupees(unallocated)}</strong>
-          </div>
-          {!over && amountValid && compareMoney(unallocated, "0") === 0 ? (
-            <p className="receipt-summary-message" role="status">
-              ✓ Fully allocated.
-            </p>
-          ) : !over && amountValid ? (
-            <p className="receipt-summary-message" role="status">
-              i <strong>Advance.</strong> This amount will be held as an advance
-              on the customer&apos;s account.
-            </p>
-          ) : over ? (
-            <p className="receipt-summary-message" role="alert">
-              ! Allocated amount exceeds the receipt by Rs {overAmount}.
-            </p>
-          ) : null}
-        </aside>
-        <footer className="receipt-action-bar">
-          <div>
-            <Link className="secondary-button" to="/money/receipts">
-              Cancel
-            </Link>
-          </div>
-          <button
-            type="submit"
-            className="primary-button"
-            disabled={
-              !manage ||
-              !accounting ||
-              busy ||
-              over ||
-              methodLoading ||
-              Boolean(methodError) ||
-              !paymentMethods.some(
-                (paymentMethod) => paymentMethod.value === method,
-              )
-            }
+        <div className="receipt-dock">
+          <aside
+            className={`receipt-summary-bar${over ? " is-over" : !amountValid ? "" : compareMoney(unallocated, "0") === 0 ? " is-exact" : " is-advance"}`}
+            aria-label="Receipt summary"
           >
-            Save receipt
-          </button>
-        </footer>
+            <div className="receipt-summary-value">
+              <span>Received</span>
+              <strong>{amountValid ? formatIndianRupees(amount) : "—"}</strong>
+            </div>
+            <div className="receipt-summary-value">
+              <span>Allocated</span>
+              <strong>{formatIndianRupees(allocated)}</strong>
+            </div>
+            <div className="receipt-summary-value">
+              <span>Unallocated</span>
+              <strong>{formatIndianRupees(unallocated)}</strong>
+            </div>
+            {!over && amountValid && compareMoney(unallocated, "0") === 0 ? (
+              <p className="receipt-summary-message" role="status">
+                ✓ Fully allocated.
+              </p>
+            ) : !over && amountValid ? (
+              <p className="receipt-summary-message" role="status">
+                i <strong>Advance.</strong> This amount will be held as an
+                advance on the customer&apos;s account.
+              </p>
+            ) : over ? (
+              <p className="receipt-summary-message" role="alert">
+                ! Allocated amount exceeds the receipt by Rs {overAmount}.
+              </p>
+            ) : null}
+            <AllocationMeter
+              allocated={allocated}
+              total={amountValid ? amount : "0"}
+            />
+          </aside>
+          <footer className="receipt-action-bar">
+            <div>
+              <Link className="secondary-button" to="/money/receipts">
+                Cancel
+              </Link>
+            </div>
+            <button
+              type="submit"
+              className="primary-button"
+              disabled={
+                !manage ||
+                !accounting ||
+                busy ||
+                over ||
+                methodLoading ||
+                Boolean(methodError) ||
+                !paymentMethods.some(
+                  (paymentMethod) => paymentMethod.value === method,
+                )
+              }
+            >
+              Save receipt
+            </button>
+          </footer>
+        </div>
       </form>
       {confirm ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="receipt-confirm-title"
-          className="receipt-result"
-        >
-          <h2 id="receipt-confirm-title">Post receipt</h2>
-          <p>
-            This posts the receipt to the ledger and cannot be edited or
-            deleted. Allocated invoices will show the new balance.
-          </p>
-          {conflict ? (
-            <p role="alert">
-              {conflict}{" "}
+        <div className="receipt-dialog-backdrop">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receipt-confirm-title"
+            className="receipt-result"
+          >
+            <h2 id="receipt-confirm-title">Post receipt</h2>
+            <p>
+              This posts the receipt to the ledger and cannot be edited or
+              deleted. Allocated invoices will show the new balance.
+            </p>
+            {conflict ? (
+              <p role="alert">
+                {conflict}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttemptKey("");
+                    setConflict("");
+                  }}
+                >
+                  Start a new save
+                </button>
+              </p>
+            ) : null}
+            {retrySeconds > 0 ? (
+              <p>Retry available in {retrySeconds}s</p>
+            ) : null}
+            <div className="receipt-allocation-actions">
               <button
                 type="button"
-                onClick={() => {
-                  setAttemptKey("");
-                  setConflict("");
-                }}
+                className="ghost-button"
+                onClick={() => setConfirm(false)}
               >
-                Start a new save
+                Cancel
               </button>
-            </p>
-          ) : null}
-          {retrySeconds > 0 ? <p>Retry available in {retrySeconds}s</p> : null}
-          <div className="receipt-allocation-actions">
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={() => setConfirm(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="primary-button"
-              disabled={busy || retrySeconds > 0}
-              onClick={() => void save()}
-            >
-              Confirm
-            </button>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={busy || retrySeconds > 0}
+                onClick={() => void save()}
+              >
+                Confirm
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

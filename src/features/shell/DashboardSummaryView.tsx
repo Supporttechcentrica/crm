@@ -13,6 +13,7 @@ import type {
 } from "./dashboardSummaryDataSource";
 import { useDashboardSummary } from "./useDashboardSummary";
 import "../prototypes/executive.css";
+import "./dashboard.css";
 
 type Props = {
   companyId: string;
@@ -46,6 +47,15 @@ type TrendRow = {
 };
 
 type ExecutivePeriod = "month" | "quarter" | "financial-year";
+type FinancialFlowPeriod = "5D" | "1M" | "3M" | "1Y" | "FY";
+
+const financialFlowPeriods: FinancialFlowPeriod[] = [
+  "5D",
+  "1M",
+  "3M",
+  "1Y",
+  "FY",
+];
 
 const agingBuckets = [
   { key: "current", label: "Current" },
@@ -183,6 +193,50 @@ function getPeriodFilters(
   return { ...filters, from_date: fromDate };
 }
 
+function dateString(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function getFinancialFlowFilters(
+  period: FinancialFlowPeriod,
+  data: DashboardSummary,
+): DashboardSummaryFilters {
+  const asOfDate = data.meta.as_of_date;
+  const [year, month, day] = asOfDate.split("-").map(Number);
+  const asOf = new Date(Date.UTC(year, month - 1, day));
+  const financialYear = data.meta.financial_year;
+  const financialYearStart =
+    financialYear?.start_date ??
+    (month >= 4 ? `${year}-04-01` : `${year - 1}-04-01`);
+  const from = new Date(asOf);
+  const filters: DashboardSummaryFilters = {
+    to_date: asOfDate,
+    as_of_date: asOfDate,
+  };
+
+  if (period === "5D") {
+    from.setUTCDate(from.getUTCDate() - 4);
+  } else if (period === "1M") {
+    from.setUTCDate(1);
+  } else if (period === "3M") {
+    from.setUTCDate(1);
+    from.setUTCMonth(from.getUTCMonth() - 2);
+  } else if (period === "1Y") {
+    from.setUTCDate(1);
+    from.setUTCMonth(from.getUTCMonth() - 11);
+  } else {
+    const financialYearId = financialYear?.id ?? data.meta.financial_year_id;
+    if (financialYearId) filters.financial_year_id = financialYearId;
+    return { ...filters, from_date: financialYearStart };
+  }
+
+  const fromDate = dateString(from);
+  if (fromDate < financialYearStart) {
+    filters.include_all_financial_years = true;
+  }
+  return { ...filters, from_date: fromDate };
+}
+
 function DashboardState({
   view,
   title,
@@ -230,6 +284,9 @@ function MetricCard({
   detail,
   to,
   variant = "dashboard",
+  featured = false,
+  tone = "neutral",
+  trend,
 }: {
   label: string;
   metric: MetricState;
@@ -238,6 +295,16 @@ function MetricCard({
   detail?: string;
   to?: string;
   variant?: "dashboard" | "executive";
+  featured?: boolean;
+  trend?: number[];
+  tone?:
+    | "sales"
+    | "collections"
+    | "receivables"
+    | "payables"
+    | "overdue"
+    | "cash"
+    | "neutral";
 }) {
   const exact =
     value === undefined
@@ -254,8 +321,11 @@ function MetricCard({
   const info = metric.available
     ? detail || comparisonLabel(metric)
     : unavailableReason(metric.reason);
-  const className = variant === "executive" ? "executive-kpi" : "stat-card";
-  const children = (
+  const className =
+    variant === "executive"
+      ? "executive-kpi"
+      : `stat-card stat-card--${tone}${featured ? " stat-card--featured" : ""}`;
+  const executiveChildren = (
     <>
       <span
         className={
@@ -289,6 +359,30 @@ function MetricCard({
       ) : null}
     </>
   );
+  const dashboardChildren = (
+    <>
+      <span className="stat-card-header">
+        <span className="stat-card-label">{label}</span>
+        <MetricCardIcon tone={tone} />
+      </span>
+      <strong title={exact ? `Exact value: ${exact}` : undefined}>
+        {shown}
+      </strong>
+      {info ? (
+        <span
+          className="stat-card-meta"
+          title={!metric.available ? info : undefined}
+        >
+          {info}
+        </span>
+      ) : null}
+      {exact ? <span className="sr-only">Exact value: {exact}</span> : null}
+      {featured && trend ? <Sparkline values={trend} /> : null}
+      {to ? <span className="kpi-view">View</span> : null}
+    </>
+  );
+  const children =
+    variant === "executive" ? executiveChildren : dashboardChildren;
 
   if (to)
     return (
@@ -299,21 +393,387 @@ function MetricCard({
   return <article className={className}>{children}</article>;
 }
 
+function Sparkline({ values }: { values: number[] }) {
+  if (values.length < 2) return null;
+  const width = 120;
+  const height = 44;
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  const range = max - min || 1;
+  const coords = values.map((value, index) => {
+    const x = (index * width) / (values.length - 1);
+    const y = 4 + (1 - (value - min) / range) * (height - 8);
+    return [x, y] as const;
+  });
+  const line = coords
+    .map(
+      ([x, y], index) =>
+        `${index === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`,
+    )
+    .join(" ");
+  const last = coords[coords.length - 1];
+  return (
+    <svg
+      className="stat-card-spark"
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        className="stat-card-spark-area"
+        d={`${line} L${width},${height} L0,${height} Z`}
+      />
+      <path className="stat-card-spark-line" d={line} />
+      <circle
+        className="stat-card-spark-dot"
+        cx={last[0]}
+        cy={last[1]}
+        r="2.5"
+      />
+    </svg>
+  );
+}
+
+function MetricCardIcon({
+  tone,
+}: {
+  tone: NonNullable<Parameters<typeof MetricCard>[0]["tone"]>;
+}) {
+  const icons: Record<typeof tone, ReactNode> = {
+    sales: (
+      <>
+        <path d="M7 3.75h7l4 4v12.5H7z" />
+        <path d="M14 3.75v4h4M10 12h5m-5 3h5" />
+      </>
+    ),
+    collections: (
+      <>
+        <rect x="4" y="6" width="16" height="13" rx="2" />
+        <path d="M4 9h16M15 13h2" />
+        <path d="M7 6V4h10v2" />
+      </>
+    ),
+    receivables: (
+      <>
+        <circle cx="9" cy="8" r="3" />
+        <circle cx="15.5" cy="15.5" r="3.5" />
+        <path d="M3.5 19v-1.2a5.5 5.5 0 0 1 8.2-4.8" />
+        <path d="M15.5 13.5v4m-2-2h4" />
+      </>
+    ),
+    payables: (
+      <>
+        <path d="M5 7h12a3 3 0 0 1 0 6h-1" />
+        <path d="m10 17 4-4-4-4M19 18H7" />
+      </>
+    ),
+    overdue: (
+      <>
+        <path d="m12 3.5 9 16H3z" />
+        <path d="M12 9v4m0 3h.01" />
+      </>
+    ),
+    cash: (
+      <>
+        <path d="M3 9h18M5 9v10m4-10v10m6-10v10m4-10v10M3 20h18M12 4l9 4H3z" />
+      </>
+    ),
+    neutral: (
+      <>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M12 7v10m3-7c0-1.2-1.2-2-3-2s-3 .8-3 2 1.2 2 3 2 3 .8 3 2-1.2 2-3 2-3-.8-3-2" />
+      </>
+    ),
+  };
+
+  return (
+    <span className="stat-card-icon" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.7"
+      >
+        {icons[tone]}
+      </svg>
+    </span>
+  );
+}
+
+type WidgetSize = "full" | "wide" | "half" | "third";
+
 function DashboardWidget({
   title,
   children,
+  size = "full",
+  className = "",
+  action,
 }: {
   title: string;
   children: ReactNode;
+  size?: WidgetSize;
+  className?: string;
+  action?: ReactNode;
 }) {
   const id = `dashboard-widget-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
-    <section className="dashboard-widget" aria-labelledby={id}>
+    <section
+      className={`dashboard-widget dashboard-widget--${size} ${className}`.trim()}
+      aria-labelledby={id}
+    >
       <div className="widget-heading">
         <h2 id={id}>{title}</h2>
+        {action}
       </div>
       {children}
     </section>
+  );
+}
+
+type QuickAction = {
+  label: string;
+  description: string;
+  to: string;
+  permission: Permission;
+  icon: "document" | "people" | "box" | "send" | "download";
+  tone: "purple" | "teal" | "green" | "orange" | "charcoal";
+};
+
+const quickActions: QuickAction[] = [
+  {
+    label: "Create Invoice",
+    description: "Generate a new invoice",
+    to: "/invoices/new?type=sales_invoice",
+    permission: "sales.manage",
+    icon: "document",
+    tone: "purple",
+  },
+  {
+    label: "Add Customer",
+    description: "Create a customer record",
+    to: "/masters/parties/new",
+    permission: "party.manage",
+    icon: "people",
+    tone: "teal",
+  },
+  {
+    label: "Add Product",
+    description: "Add an item to the catalog",
+    to: "/masters/items/new",
+    permission: "product.manage",
+    icon: "box",
+    tone: "green",
+  },
+  {
+    label: "Create Proforma Invoice",
+    description: "Create a non-tax proforma",
+    to: "/invoices/new?type=sales_proforma",
+    permission: "sales.manage",
+    icon: "send",
+    tone: "orange",
+  },
+  {
+    label: "Export Data",
+    description: "Download party and item records",
+    to: "/masters/data-exchange",
+    permission: "data_exchange.view",
+    icon: "download",
+    tone: "charcoal",
+  },
+];
+
+function QuickActionIcon({ name }: { name: QuickAction["icon"] }) {
+  const paths: Record<QuickAction["icon"], ReactNode> = {
+    document: (
+      <>
+        <path d="M7 3.75h7l4 4v12.5H7z" />
+        <path d="M14 3.75v4h4M10 12h5m-5 3h5" />
+      </>
+    ),
+    people: (
+      <>
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3.5 19v-1.2a5.5 5.5 0 0 1 11 0V19zM16 5.3a3 3 0 0 1 0 5.7m1.3 2.4a4.5 4.5 0 0 1 3.2 4.3V19h-3" />
+      </>
+    ),
+    box: (
+      <>
+        <path d="m12 3.5 8 4.3v8.4l-8 4.3-8-4.3V7.8z" />
+        <path d="m4.3 7.9 7.7 4.2 7.7-4.2M12 12.1v8.1m-4-14.5 8 4.3v4.4l-4 2.2-4-2.2z" />
+      </>
+    ),
+    send: (
+      <>
+        <path d="m3.5 11 17-7-6.5 17-3.1-7.4z" />
+        <path d="m10.9 13.6 4.3-4.3" />
+      </>
+    ),
+    download: (
+      <>
+        <path d="M12 3.5v11m-4-4 4 4 4-4M5 16v4h14v-4" />
+      </>
+    ),
+  };
+
+  return (
+    <svg
+      className="quick-action-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
+function QuickActions({
+  permissions,
+  permissionsAvailable,
+}: {
+  permissions: Permission[];
+  permissionsAvailable: boolean;
+}) {
+  if (!permissionsAvailable) return null;
+  const availableActions = quickActions.filter((action) =>
+    can(action.permission, permissions),
+  );
+  if (availableActions.length === 0) return null;
+
+  return (
+    <DashboardWidget
+      title="Quick Actions"
+      size="third"
+      className="dashboard-quick-actions"
+    >
+      <nav className="quick-actions-list" aria-label="Quick actions">
+        {availableActions.map((action) => (
+          <Link
+            className={`quick-action quick-action--${action.tone}`}
+            key={action.label}
+            to={action.to}
+          >
+            <span className="quick-action-icon-wrap">
+              <QuickActionIcon name={action.icon} />
+            </span>
+            <span className="quick-action-copy">
+              <strong>{action.label}</strong>
+              <span>{action.description}</span>
+            </span>
+            <span className="quick-action-arrow" aria-hidden="true">
+              →
+            </span>
+          </Link>
+        ))}
+      </nav>
+    </DashboardWidget>
+  );
+}
+
+function customerInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return words.length > 1
+    ? `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase()
+    : (words[0]?.slice(0, 2) ?? "?").toUpperCase();
+}
+
+function DashboardTopCustomers({
+  metrics,
+  canViewParties,
+}: {
+  metrics: DashboardSummaryMetrics;
+  canViewParties: boolean;
+}) {
+  const metric = metrics.top_customers;
+
+  if (!metric.available) {
+    return (
+      <DashboardWidget
+        title="Top Customers"
+        size="third"
+        className="dashboard-top-customers"
+      >
+        <UnavailableWidget metric={metric} />
+      </DashboardWidget>
+    );
+  }
+
+  const customers = [...metric.value]
+    .sort((left, right) => left.rank - right.rank)
+    .slice(0, 5);
+
+  return (
+    <DashboardWidget
+      title="Top Customers"
+      size="third"
+      className="dashboard-top-customers"
+      action={
+        canViewParties ? (
+          <Link
+            className="dashboard-widget-action"
+            to="/masters/parties"
+            aria-label="View all customers"
+            title="View all customers"
+          >
+            <span aria-hidden="true">→</span>
+          </Link>
+        ) : null
+      }
+    >
+      {customers.length === 0 ? (
+        <p className="widget-empty" role="status">
+          No customers have an outstanding balance.
+        </p>
+      ) : (
+        <ol className="dashboard-top-customer-list">
+          {customers.map((customer, index) => {
+            const content = (
+              <>
+                <span
+                  className={`dashboard-top-customer-avatar dashboard-top-customer-avatar--${index + 1}`}
+                  aria-hidden="true"
+                >
+                  {customerInitials(customer.name)}
+                </span>
+                <span className="dashboard-top-customer-copy">
+                  <strong>{customer.name}</strong>
+                  <span>
+                    Outstanding:{" "}
+                    {formatIndianRupees(customer.outstanding_amount)}
+                  </span>
+                </span>
+                <span className="dashboard-top-customer-rank">
+                  #{customer.rank}
+                </span>
+              </>
+            );
+
+            return (
+              <li key={customer.party_id}>
+                {canViewParties ? (
+                  <Link
+                    className="dashboard-top-customer-row"
+                    to={`/masters/parties/${customer.party_id}`}
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div className="dashboard-top-customer-row">{content}</div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </DashboardWidget>
   );
 }
 
@@ -375,7 +835,7 @@ function AgingTable({
           return (
             <span
               key={key}
-              className={`ageing-segment ageing-${Math.min(index, 3)}`}
+              className={`ageing-segment ageing-${index}`}
               style={{ width: `${width}%` }}
               title={`${label}: ${formatIndianRupees(amount)}`}
             />
@@ -385,10 +845,7 @@ function AgingTable({
       <div className="chart-legend" aria-label={`${title} legend`}>
         {agingBuckets.map(({ key, label }, index) => (
           <span className="legend-item" key={key}>
-            <span
-              className={`legend-dot ageing-${Math.min(index, 3)}`}
-              aria-hidden="true"
-            />
+            <span className={`legend-dot ageing-${index}`} aria-hidden="true" />
             {label}
           </span>
         ))}
@@ -404,7 +861,9 @@ function AgingTable({
           <thead>
             <tr>
               <th scope="col">Age</th>
-              <th scope="col">Invoices</th>
+              <th scope="col" className="amount">
+                Invoices
+              </th>
               <th scope="col" className="amount">
                 Amount
               </th>
@@ -414,15 +873,17 @@ function AgingTable({
             {agingBuckets.map(({ key, label }) => (
               <tr key={key}>
                 <th scope="row">{label}</th>
-                <td>{countByBucket.get(key) ?? 0}</td>
+                <td className="amount">{countByBucket.get(key) ?? 0}</td>
                 <td className="amount">
                   {formatIndianRupees(amountByBucket.get(key) ?? "0")}
                 </td>
               </tr>
             ))}
-            <tr>
+            <tr className="is-total">
               <th scope="row">Total</th>
-              <td>{rows.reduce((sum, row) => sum + row.invoice_count, 0)}</td>
+              <td className="amount">
+                {rows.reduce((sum, row) => sum + row.invoice_count, 0)}
+              </td>
               <td className="amount">{formatIndianRupees(total)}</td>
             </tr>
           </tbody>
@@ -540,19 +1001,410 @@ function FinanceMetricsTable({
   );
 }
 
-function DashboardPageContent({ data }: { data: DashboardSummary }) {
+function FinancialFlowWidget({
+  metrics,
+  period,
+  onPeriodChange,
+}: {
+  metrics: DashboardSummaryMetrics;
+  period: FinancialFlowPeriod;
+  onPeriodChange: (period: FinancialFlowPeriod) => void;
+}) {
+  const rows = getTrendRows(metrics);
+  const revenueMetric = metrics.revenue_trend;
+  const collectionsMetric = metrics.collections_trend;
+  const points = (rows ?? []).map((row, index) => ({
+    ...row,
+    x: rows && rows.length > 1 ? 64 + (index * 824) / (rows.length - 1) : 476,
+  }));
+  const maxAmount = Math.max(
+    0,
+    ...points.flatMap((row) => [
+      Number(row.billed_sales),
+      Number(row.collections ?? 0),
+    ]),
+  );
+  const chartTop = 34;
+  const chartBottom = 284;
+  const chartHeight = chartBottom - chartTop;
+  const yFor = (amount: string) =>
+    chartBottom -
+    (maxAmount > 0 ? (Number(amount) / maxAmount) * chartHeight : 0);
+  const linePath = (field: "billed_sales" | "collections") => {
+    let activeSegment = false;
+    return points
+      .map((point) => {
+        const amount = point[field];
+        if (amount === undefined) {
+          activeSegment = false;
+          return "";
+        }
+        const command = activeSegment ? "L" : "M";
+        activeSegment = true;
+        return `${command}${point.x.toFixed(2)},${yFor(amount).toFixed(2)}`;
+      })
+      .filter(Boolean)
+      .join(" ");
+  };
+  const areaPath = (field: "billed_sales" | "collections") => {
+    if (points.length < 2 || points.some((point) => point[field] === undefined))
+      return "";
+    const line = points
+      .map(
+        (point, index) =>
+          `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${yFor(point[field] as string).toFixed(2)}`,
+      )
+      .join(" ");
+    const first = points[0].x.toFixed(2);
+    const last = points[points.length - 1].x.toFixed(2);
+    return `${line} L${last},${chartBottom} L${first},${chartBottom} Z`;
+  };
+  const [activeIndex, setActiveIndex] = useState(
+    Math.max(0, points.length - 1),
+  );
+  const selectedIndex = Math.min(activeIndex, Math.max(0, points.length - 1));
+  const activePoint = points[selectedIndex];
+  const xLabelEvery = Math.max(1, Math.ceil(points.length / 9));
+
+  return (
+    <section
+      className="dashboard-widget dashboard-financial-flow"
+      aria-labelledby="dashboard-financial-flow-title"
+    >
+      <div className="widget-heading financial-flow-heading">
+        <div>
+          <h2 id="dashboard-financial-flow-title">Financial Flow</h2>
+          <p>INR · billed sales and collections</p>
+        </div>
+        <div
+          className="financial-flow-periods"
+          role="group"
+          aria-label="Financial flow date range"
+        >
+          {financialFlowPeriods.map((option) => (
+            <button
+              type="button"
+              key={option}
+              aria-pressed={period === option}
+              title={
+                option === "FY"
+                  ? "Financial year to date"
+                  : option === "1M"
+                    ? "Month to date"
+                    : `Last ${option}`
+              }
+              onClick={() => onPeriodChange(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!revenueMetric.available ? (
+        <UnavailableWidget metric={revenueMetric} />
+      ) : !collectionsMetric.available ? (
+        <UnavailableWidget metric={collectionsMetric} />
+      ) : !rows?.length ? (
+        <p className="widget-empty" role="status">
+          No financial flow data is available for this period.
+        </p>
+      ) : (
+        <>
+          <div className="financial-flow-legend" aria-label="Chart legend">
+            <span>
+              <i className="financial-flow-swatch billed" aria-hidden="true" />
+              Billed sales
+            </span>
+            <span>
+              <i
+                className="financial-flow-swatch collections"
+                aria-hidden="true"
+              />
+              Collections
+            </span>
+          </div>
+          <div className="financial-flow-chart-wrap">
+            <svg
+              className="financial-flow-chart"
+              viewBox="0 0 920 330"
+              role="group"
+              aria-label="Billed sales and collections over time"
+            >
+              {[0, 1, 2, 3].map((step) => {
+                const y = chartBottom - (step * chartHeight) / 3;
+                const value = (maxAmount * step) / 3;
+                return (
+                  <g key={step}>
+                    <line
+                      className="financial-flow-gridline"
+                      x1="62"
+                      x2="890"
+                      y1={y}
+                      y2={y}
+                    />
+                    <text
+                      className="financial-flow-axis-label"
+                      x="52"
+                      y={y + 4}
+                      textAnchor="end"
+                    >
+                      {formatIndianCompact(value.toFixed(2))}
+                    </text>
+                  </g>
+                );
+              })}
+              <line
+                className="financial-flow-axis"
+                x1="62"
+                x2="890"
+                y1={chartBottom}
+                y2={chartBottom}
+              />
+              <defs>
+                <linearGradient
+                  id="dashboard-flow-billed-fill"
+                  x1="0"
+                  x2="0"
+                  y1="0"
+                  y2="1"
+                >
+                  <stop
+                    offset="0%"
+                    style={{
+                      stopColor: "var(--flow-billed)",
+                      stopOpacity: 0.14,
+                    }}
+                  />
+                  <stop
+                    offset="100%"
+                    style={{ stopColor: "var(--flow-billed)", stopOpacity: 0 }}
+                  />
+                </linearGradient>
+                <linearGradient
+                  id="dashboard-flow-collections-fill"
+                  x1="0"
+                  x2="0"
+                  y1="0"
+                  y2="1"
+                >
+                  <stop
+                    offset="0%"
+                    style={{
+                      stopColor: "var(--flow-collections)",
+                      stopOpacity: 0.08,
+                    }}
+                  />
+                  <stop
+                    offset="100%"
+                    style={{
+                      stopColor: "var(--flow-collections)",
+                      stopOpacity: 0,
+                    }}
+                  />
+                </linearGradient>
+              </defs>
+              <path
+                className="financial-flow-area"
+                fill="url(#dashboard-flow-billed-fill)"
+                d={areaPath("billed_sales")}
+              />
+              <path
+                className="financial-flow-area"
+                fill="url(#dashboard-flow-collections-fill)"
+                d={areaPath("collections")}
+              />
+              {activePoint ? (
+                <line
+                  className="financial-flow-guide"
+                  x1={activePoint.x}
+                  x2={activePoint.x}
+                  y1={chartTop}
+                  y2={chartBottom}
+                />
+              ) : null}
+              <path
+                className="financial-flow-line billed"
+                d={linePath("billed_sales")}
+              />
+              <path
+                className="financial-flow-line collections"
+                d={linePath("collections")}
+              />
+              {points.map((point, index) => (
+                <g key={`${point.period_start}-${point.period_end}`}>
+                  <circle
+                    className="financial-flow-hit-area"
+                    cx={point.x}
+                    cy={yFor(point.billed_sales)}
+                    r="9"
+                    tabIndex={0}
+                    aria-label={`${trendLabel(point.period_start, point.period_end)} billed sales ${formatIndianRupees(point.billed_sales)}`}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onFocus={() => setActiveIndex(index)}
+                  />
+                  <circle
+                    className="financial-flow-point billed"
+                    cx={point.x}
+                    cy={yFor(point.billed_sales)}
+                    r={selectedIndex === index ? 4.5 : 2.5}
+                    aria-hidden="true"
+                  />
+                  {point.collections !== undefined ? (
+                    <>
+                      <circle
+                        className="financial-flow-hit-area"
+                        cx={point.x}
+                        cy={yFor(point.collections)}
+                        r="9"
+                        tabIndex={0}
+                        aria-label={`${trendLabel(point.period_start, point.period_end)} collections ${formatIndianRupees(point.collections)}`}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onFocus={() => setActiveIndex(index)}
+                      />
+                      <circle
+                        className="financial-flow-point collections"
+                        cx={point.x}
+                        cy={yFor(point.collections)}
+                        r={selectedIndex === index ? 4.5 : 2.5}
+                        aria-hidden="true"
+                      />
+                    </>
+                  ) : null}
+                  {index % xLabelEvery === 0 || index === points.length - 1 ? (
+                    <text
+                      className="financial-flow-axis-label"
+                      x={point.x}
+                      y="310"
+                      textAnchor="middle"
+                    >
+                      {trendLabel(point.period_start, point.period_end)}
+                    </text>
+                  ) : null}
+                </g>
+              ))}
+            </svg>
+            {activePoint ? (
+              <div className="financial-flow-tooltip" role="status">
+                <span>
+                  {trendLabel(activePoint.period_start, activePoint.period_end)}
+                </span>
+                <span className="financial-flow-tooltip-primary">
+                  <i
+                    className="financial-flow-swatch billed"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <small>Billed sales</small>
+                    <strong>
+                      {formatIndianRupees(activePoint.billed_sales)}
+                    </strong>
+                  </span>
+                </span>
+                <span className="financial-flow-tooltip-row">
+                  <i
+                    className="financial-flow-swatch collections"
+                    aria-hidden="true"
+                  />
+                  Collections
+                  <b>
+                    {activePoint.collections === undefined
+                      ? "Unavailable"
+                      : formatIndianRupees(activePoint.collections)}
+                  </b>
+                </span>
+              </div>
+            ) : null}
+          </div>
+          <details className="financial-flow-details">
+            <summary>View exact values</summary>
+            <div
+              className="data-table-wrap"
+              role="region"
+              aria-label="Financial flow values"
+              tabIndex={0}
+            >
+              <table className="dashboard-table">
+                <caption className="sr-only">
+                  Exact billed sales and collections by period
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Period</th>
+                    <th scope="col" className="amount">
+                      Billed sales
+                    </th>
+                    <th scope="col" className="amount">
+                      Collections
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {points.map((point) => (
+                    <tr
+                      key={`${point.period_start}-${point.period_end}-values`}
+                    >
+                      <th scope="row">
+                        {point.period_start} – {point.period_end}
+                      </th>
+                      <td className="amount">
+                        {formatIndianRupees(point.billed_sales)}
+                      </td>
+                      <td className="amount">
+                        {point.collections === undefined
+                          ? "Unavailable"
+                          : formatIndianRupees(point.collections)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <p className="dashboard-summary-note">
+            The current backend provides billed-sales and collections trends; it
+            does not provide an expense trend.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function DashboardPageContent({
+  data,
+  permissions,
+  permissionsAvailable,
+  financialFlowPeriod,
+  onFinancialFlowPeriodChange,
+}: {
+  data: DashboardSummary;
+  permissions: Permission[];
+  permissionsAvailable: boolean;
+  financialFlowPeriod: FinancialFlowPeriod;
+  onFinancialFlowPeriodChange: (period: FinancialFlowPeriod) => void;
+}) {
   const { metrics } = data;
+  const trendRows = getTrendRows(metrics);
   const cards = [
     {
       label: "Billed sales",
       metric: metrics.billed_sales,
       value: metricAmount(metrics.billed_sales),
+      detail: "Posted sales · excluding tax",
+      trend: trendRows?.map((row) => Number(row.billed_sales)),
+      featured: true,
+      tone: "sales" as const,
       to: "/invoices",
     },
     {
       label: "Collections",
       metric: metrics.collections,
       value: metricAmount(metrics.collections),
+      detail: "Money received · posted receipts",
+      trend: trendRows?.map((row) => Number(row.collections ?? 0)),
+      featured: true,
+      tone: "collections" as const,
       to: "/money/receipts",
     },
     {
@@ -560,8 +1412,9 @@ function DashboardPageContent({ data }: { data: DashboardSummary }) {
       metric: metrics.receivables,
       value: metricAmount(metrics.receivables),
       detail: metrics.receivables.available
-        ? `${metrics.receivables.value.invoice_count} invoices`
+        ? `${metrics.receivables.value.invoice_count} open invoices`
         : undefined,
+      tone: "receivables" as const,
       to: "/invoices",
     },
     {
@@ -569,8 +1422,9 @@ function DashboardPageContent({ data }: { data: DashboardSummary }) {
       metric: metrics.payables,
       value: metricAmount(metrics.payables),
       detail: metrics.payables.available
-        ? `${metrics.payables.value.invoice_count} invoices`
+        ? `${metrics.payables.value.invoice_count} open invoices`
         : undefined,
+      tone: "payables" as const,
       to: "/invoices",
     },
     {
@@ -578,14 +1432,17 @@ function DashboardPageContent({ data }: { data: DashboardSummary }) {
       metric: metrics.overdue_receivables,
       value: metricAmount(metrics.overdue_receivables),
       detail: metrics.overdue_receivables.available
-        ? `${metrics.overdue_receivables.value.invoice_count} invoices`
+        ? `${metrics.overdue_receivables.value.invoice_count} past-due invoices`
         : undefined,
+      tone: "overdue" as const,
       to: "/invoices",
     },
     {
       label: "Cash position",
       metric: metrics.cash_position,
       value: metricAmount(metrics.cash_position),
+      detail: "Cash and bank balances",
+      tone: "cash" as const,
     },
   ];
   const noDueDate = metrics.receivables_no_due_date;
@@ -593,7 +1450,7 @@ function DashboardPageContent({ data }: { data: DashboardSummary }) {
   return (
     <section className="dashboard-body">
       <section
-        className="workspace-grid"
+        className="workspace-grid dashboard-kpi-grid"
         aria-label="Finance key performance indicators"
       >
         {cards.map((card) => (
@@ -601,7 +1458,16 @@ function DashboardPageContent({ data }: { data: DashboardSummary }) {
         ))}
       </section>
       <div className="dashboard-layout">
-        <DashboardWidget title="Receivables ageing">
+        <FinancialFlowWidget
+          metrics={metrics}
+          period={financialFlowPeriod}
+          onPeriodChange={onFinancialFlowPeriodChange}
+        />
+        <QuickActions
+          permissions={permissions}
+          permissionsAvailable={permissionsAvailable}
+        />
+        <DashboardWidget title="Receivables ageing" size="half">
           <AgingTable
             title="Receivables ageing"
             rows={getAgingRows(metrics.receivables_aging)}
@@ -615,21 +1481,25 @@ function DashboardPageContent({ data }: { data: DashboardSummary }) {
             </p>
           ) : null}
         </DashboardWidget>
-        <DashboardWidget title="Cash flow">
-          <UnavailableWidget metric={metrics.cash_flow} />
-        </DashboardWidget>
-        <DashboardWidget title="Needs attention">
-          <UnavailableWidget metric={metrics.attention_items} />
-        </DashboardWidget>
-        <DashboardWidget title="Recent activity">
-          <UnavailableWidget metric={metrics.recent_activity} />
-        </DashboardWidget>
-        <DashboardWidget title="Payables ageing">
+        <DashboardWidget title="Payables ageing" size="half">
           <AgingTable
             title="Payables ageing"
             rows={getAgingRows(metrics.payables_aging)}
             metric={metrics.payables_aging}
           />
+        </DashboardWidget>
+        <DashboardTopCustomers
+          metrics={metrics}
+          canViewParties={can("party.view", permissions)}
+        />
+        <DashboardWidget title="Cash flow" size="third">
+          <UnavailableWidget metric={metrics.cash_flow} />
+        </DashboardWidget>
+        <DashboardWidget title="Needs attention" size="third">
+          <UnavailableWidget metric={metrics.attention_items} />
+        </DashboardWidget>
+        <DashboardWidget title="Recent activity" size="third">
+          <UnavailableWidget metric={metrics.recent_activity} />
         </DashboardWidget>
         <DashboardWidget title="Additional finance metrics">
           <FinanceMetricsTable metrics={metrics} />
@@ -1130,6 +2000,8 @@ export function DashboardSummaryView({
   view,
 }: Props) {
   const [period, setPeriod] = useState<ExecutivePeriod>("month");
+  const [financialFlowPeriod, setFinancialFlowPeriod] =
+    useState<FinancialFlowPeriod>("1M");
   const [submittedFilters, setSubmittedFilters] =
     useState<DashboardSummaryFilters | null>(null);
   const filters = useMemo(() => submittedFilters ?? {}, [submittedFilters]);
@@ -1172,15 +2044,20 @@ export function DashboardSummaryView({
       <div className="dashboard-body" aria-busy="true">
         <LoadingCards count={6} />
         <div className="dashboard-layout">
-          {[
-            "Receivables ageing",
-            "Cash flow",
-            "Needs attention",
-            "Recent activity",
-            "Payables ageing",
-            "Additional finance metrics",
-          ].map((title) => (
-            <DashboardWidget key={title} title={title}>
+          {(
+            [
+              ["Financial Flow", "wide"],
+              ["Quick Actions", "third"],
+              ["Receivables ageing", "half"],
+              ["Payables ageing", "half"],
+              ["Top Customers", "third"],
+              ["Cash flow", "third"],
+              ["Needs attention", "third"],
+              ["Recent activity", "third"],
+              ["Additional finance metrics", "full"],
+            ] as const
+          ).map(([title, size]) => (
+            <DashboardWidget key={title} title={title} size={size}>
               <div className="widget-skeleton" aria-hidden="true">
                 <span className="loading-skeleton" />
                 <span className="loading-skeleton" />
@@ -1215,7 +2092,22 @@ export function DashboardSummaryView({
   }
 
   const data = summary.data;
-  if (view === "dashboard") return <DashboardPageContent data={data} />;
+  if (view === "dashboard") {
+    function changeFinancialFlowPeriod(nextPeriod: FinancialFlowPeriod) {
+      setFinancialFlowPeriod(nextPeriod);
+      setSubmittedFilters(getFinancialFlowFilters(nextPeriod, data));
+    }
+
+    return (
+      <DashboardPageContent
+        data={data}
+        permissions={permissions}
+        permissionsAvailable={permissionsAvailable}
+        financialFlowPeriod={financialFlowPeriod}
+        onFinancialFlowPeriodChange={changeFinancialFlowPeriod}
+      />
+    );
+  }
 
   function changePeriod(nextPeriod: ExecutivePeriod) {
     setPeriod(nextPeriod);

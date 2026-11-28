@@ -830,14 +830,21 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       </small>
                     </td>
                     <td>
-                      <strong className="invoice-customer-name">
-                        {customerName}
-                      </strong>
-                      {row.party?.gstin ? (
-                        <small className="invoice-customer-gstin">
-                          {row.party.gstin}
-                        </small>
-                      ) : null}
+                      <div className="invoice-customer-cell">
+                        <span className="invoice-avatar" aria-hidden="true">
+                          {initials(customerName)}
+                        </span>
+                        <span className="invoice-customer-text">
+                          <strong className="invoice-customer-name">
+                            {customerName}
+                          </strong>
+                          {row.party?.gstin ? (
+                            <small className="invoice-customer-gstin">
+                              {row.party.gstin}
+                            </small>
+                          ) : null}
+                        </span>
+                      </div>
                     </td>
                     <td>{formatDisplayDate(row.document_date)}</td>
                     <td>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Link,
   useNavigate,
@@ -8,6 +8,7 @@ import {
 import { ApiError } from "../../shared/api/httpClient";
 import { can, type Permission } from "../../shared/permissions";
 import {
+  getGstDetails,
   getPartyDataSource,
   getStates,
   type StateOption,
@@ -40,6 +41,8 @@ function partyError(error: unknown) {
     ? error.message
     : "The request could not be completed.";
 }
+
+const GSTIN_FORMAT = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 export function PartyListPage({ permissions, companyId }: Props) {
   const navigate = useNavigate();
@@ -328,6 +331,9 @@ export function PartyFormPage({ permissions, companyId }: Props) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [gstin, setGstin] = useState("");
+  const [fetchingGstDetails, setFetchingGstDetails] = useState(false);
+  const [gstFetchError, setGstFetchError] = useState("");
+  const [gstFetchStatus, setGstFetchStatus] = useState("");
   const [stateCode, setStateCode] = useState("");
   const [billing, setBilling] = useState("");
   const [billingCity, setBillingCity] = useState("");
@@ -338,6 +344,15 @@ export function PartyFormPage({ permissions, companyId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const gstLookupController = useRef<AbortController | null>(null);
+  const fetchedGstin = useRef("");
+
+  useEffect(
+    () => () => {
+      gstLookupController.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -396,6 +411,54 @@ export function PartyFormPage({ permissions, companyId }: Props) {
       controller.abort();
     };
   }, [companyId, displayName]);
+
+  const fetchGstRegistration = async (manual = false) => {
+    const normalizedGstin = gstin.trim().toUpperCase();
+    if (id || !GSTIN_FORMAT.test(normalizedGstin)) return;
+    if (
+      gstLookupController.current ||
+      (!manual && fetchedGstin.current === normalizedGstin)
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    gstLookupController.current = controller;
+    setFetchingGstDetails(true);
+    setGstFetchError("");
+    setGstFetchStatus("");
+    try {
+      const details = await getGstDetails(normalizedGstin, controller.signal);
+      if (controller.signal.aborted) return;
+
+      setGstin(normalizedGstin);
+      setStateCode(normalizedGstin.slice(0, 2));
+      setLegalName((value) =>
+        value.trim() ? value : (details.legalName ?? ""),
+      );
+      setDisplayName((value) =>
+        value.trim() ? value : (details.tradeName ?? details.legalName ?? ""),
+      );
+      setBilling((value) =>
+        value.trim() ? value : (details.addressLine1 ?? ""),
+      );
+      setBillingCity((value) => (value.trim() ? value : (details.city ?? "")));
+      setPostalCode((value) =>
+        value.trim() ? value : (details.postalCode ?? ""),
+      );
+      fetchedGstin.current = normalizedGstin;
+      setGstFetchStatus(
+        "GST details fetched. Review the filled fields before saving.",
+      );
+    } catch (caught) {
+      if (!controller.signal.aborted) setGstFetchError(partyError(caught));
+    } finally {
+      if (gstLookupController.current === controller) {
+        gstLookupController.current = null;
+        setFetchingGstDetails(false);
+      }
+    }
+  };
 
   if (!manage)
     return (
@@ -525,18 +588,46 @@ export function PartyFormPage({ permissions, companyId }: Props) {
               onChange={(event) => setPhone(event.target.value)}
             />
           </label>
-          <label>
-            <span>GSTIN</span>
+          <div className="gstin-field">
+            <label htmlFor="party-gstin">
+              <span>GSTIN</span>
+            </label>
             <input
+              id="party-gstin"
               className="mono"
               value={gstin}
               onChange={(event) => {
                 const value = event.target.value.toUpperCase();
+                gstLookupController.current?.abort();
+                gstLookupController.current = null;
+                fetchedGstin.current = "";
+                setFetchingGstDetails(false);
+                setGstFetchError("");
+                setGstFetchStatus("");
                 setGstin(value);
                 if (/^\d{2}/.test(value)) setStateCode(value.slice(0, 2));
               }}
+              onBlur={() => {
+                if (!id) void fetchGstRegistration();
+              }}
             />
-          </label>
+            {!id ? (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={
+                  busy ||
+                  fetchingGstDetails ||
+                  !GSTIN_FORMAT.test(gstin.trim().toUpperCase())
+                }
+                onClick={() => void fetchGstRegistration(true)}
+              >
+                {fetchingGstDetails
+                  ? "Fetching GST details…"
+                  : "Fetch GST details"}
+              </button>
+            ) : null}
+          </div>
           <label>
             <span>State</span>
             <select
@@ -552,6 +643,29 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             </select>
           </label>
         </div>
+        {fetchingGstDetails ? (
+          <p className="field-hint" role="status">
+            Fetching GST registration details…
+          </p>
+        ) : null}
+        {gstFetchStatus ? (
+          <p className="field-hint" role="status">
+            {gstFetchStatus}
+          </p>
+        ) : null}
+        {gstFetchError ? (
+          <div className="error-box" role="alert">
+            <p>{gstFetchError}</p>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={fetchingGstDetails}
+              onClick={() => void fetchGstRegistration(true)}
+            >
+              Retry GST lookup
+            </button>
+          </div>
+        ) : null}
         {similar.length > 0 ? (
           <aside className="similar-panel">
             <strong>Similar existing records</strong>
@@ -622,7 +736,11 @@ export function PartyFormPage({ permissions, companyId }: Props) {
           >
             Cancel
           </button>
-          <button type="submit" className="primary-button" disabled={busy}>
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={busy || fetchingGstDetails}
+          >
             {busy ? "Saving…" : "Save party"}
           </button>
         </div>

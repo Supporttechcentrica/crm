@@ -1001,57 +1001,8 @@ button:disabled {
   color: var(--color-muted);
 }
 
-.kpi-view {
-  position: absolute;
-  right: 12px;
-  bottom: 10px;
-  color: var(--color-accent-strong);
-  font-size: 10px;
-  font-weight: 650;
-  opacity: 0;
-}
-
-.stat-card:hover .kpi-view,
-.stat-card:focus-visible .kpi-view {
-  opacity: 1;
-}
-
-.stat-sparkline {
-  width: 56px;
-  height: 20px;
-  color: var(--color-accent);
-}
-
-.dashboard-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 12px;
-  margin-top: 12px;
-}
-
 .dashboard-body {
   min-width: 0;
-}
-
-.dashboard-state-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-}
-
-.dashboard-state-banner p {
-  margin: 0;
-}
-
-.dashboard-state-banner h2 {
-  margin: 0;
-  font-size: 15px;
 }
 
 .dashboard-summary-note,
@@ -1150,69 +1101,6 @@ button:disabled {
   padding: 16px;
 }
 
-.widget-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.widget-heading p {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: 12px;
-}
-
-.ageing-bar {
-  display: flex;
-  height: 14px;
-  overflow: hidden;
-  margin: 12px 0;
-  border-radius: 4px;
-  background: var(--color-surface-muted);
-}
-
-.ageing-segment {
-  min-width: 2px;
-}
-
-.ageing-0 {
-  background: var(--color-accent);
-}
-
-.ageing-1 {
-  background: var(--color-accent);
-}
-
-.ageing-2 {
-  background: var(--color-accent-strong);
-}
-
-.ageing-3 {
-  background: var(--color-danger);
-}
-
-.chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  color: var(--color-muted);
-  font-size: 11px;
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.legend-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-
 .data-table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -1257,74 +1145,6 @@ button:disabled {
   text-align: right !important;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.cashflow-chart {
-  display: block;
-  width: 100%;
-  height: auto;
-  min-height: 150px;
-  color: var(--color-muted);
-}
-
-.cashflow-chart text {
-  fill: currentColor;
-  font:
-    10px system-ui,
-    sans-serif;
-}
-
-.cashflow-gridline {
-  stroke: var(--color-border);
-  stroke-width: 1;
-}
-
-.cashflow-in {
-  fill: var(--color-accent);
-}
-
-.cashflow-out {
-  fill: var(--neutral-300);
-}
-
-.attention-list {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.attention-list a {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 6px;
-  border-radius: var(--radius-control);
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.attention-list a:hover {
-  background: var(--color-surface-muted);
-}
-
-.attention-count {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--color-warning);
-  background: var(--color-warning-tint);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.attention-copy {
-  flex: 1;
-  font-size: 12px;
 }
 
 .activity-table td:first-child {
@@ -1671,10 +1491,6 @@ button:disabled {
 
   .state-preview {
     flex-wrap: wrap;
-  }
-
-  .dashboard-layout {
-    grid-template-columns: 1fr;
   }
 }
 

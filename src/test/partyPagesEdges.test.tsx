@@ -11,9 +11,11 @@ const sourceMocks = vi.hoisted(() => ({
   update: vi.fn(),
   archive: vi.fn(),
   restore: vi.fn(),
+  getGstDetails: vi.fn(),
 }));
 
 vi.mock("../features/masters/partyDataSource", async () => ({
+  getGstDetails: sourceMocks.getGstDetails,
   getPartyDataSource: vi.fn(async () => ({
     list: sourceMocks.list,
     get: sourceMocks.get,
@@ -61,6 +63,13 @@ beforeEach(() => {
   sourceMocks.update.mockResolvedValue(party);
   sourceMocks.archive.mockResolvedValue(undefined);
   sourceMocks.restore.mockResolvedValue(party);
+  sourceMocks.getGstDetails.mockResolvedValue({
+    legalName: "Example Legal Limited",
+    tradeName: "Example Retail",
+    addressLine1: "10 Market Road",
+    city: "Mumbai",
+    postalCode: "400001",
+  });
 });
 
 describe("Party page edge states", () => {
@@ -176,6 +185,92 @@ describe("Party page edge states", () => {
       await screen.findByText(/gstin: The GSTIN is invalid/),
     ).toBeVisible();
     expect(screen.getByDisplayValue("ZZ-TEST")).toBeVisible();
+  });
+
+  it("autofills a new vendor from GST details without replacing entered values", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/new"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/new"
+            element={
+              <PartyFormPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.selectOptions(screen.getByLabelText("Type"), "vendor");
+    await user.type(screen.getByLabelText("Legal name"), "Entered Legal Name");
+    await user.type(screen.getByLabelText("GSTIN"), "27AAAAA0000A1Z5");
+    await user.tab();
+
+    expect(
+      await screen.findByText(
+        "GST details fetched. Review the filled fields before saving.",
+      ),
+    ).toBeVisible();
+    expect(sourceMocks.getGstDetails).toHaveBeenCalledWith(
+      "27AAAAA0000A1Z5",
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByLabelText("Legal name")).toHaveValue(
+      "Entered Legal Name",
+    );
+    expect(screen.getByLabelText(/Display name/)).toHaveValue("Example Retail");
+    expect(screen.getByLabelText("State")).toHaveValue("27");
+    expect(screen.getByLabelText("Billing address line 1")).toHaveValue(
+      "10 Market Road",
+    );
+    expect(screen.getByLabelText("Billing city")).toHaveValue("Mumbai");
+    expect(screen.getByLabelText("Billing postal code")).toHaveValue("400001");
+  });
+
+  it("surfaces GST lookup failures and allows retry", async () => {
+    const user = userEvent.setup();
+    sourceMocks.getGstDetails
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 503,
+          message: "The GST provider is not configured.",
+        }),
+      )
+      .mockResolvedValueOnce({
+        legalName: "Example Legal Limited",
+        tradeName: "Example Retail",
+      });
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/new"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/new"
+            element={
+              <PartyFormPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.type(screen.getByLabelText("GSTIN"), "27AAAAA0000A1Z5");
+    await user.tab();
+    expect(
+      await screen.findByText("The GST provider is not configured."),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry GST lookup" }));
+    expect(
+      await screen.findByText(
+        "GST details fetched. Review the filled fields before saving.",
+      ),
+    ).toBeVisible();
   });
 
   it("shows detail 404 and read-only detail controls", async () => {

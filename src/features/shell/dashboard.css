@@ -1,0 +1,1169 @@
+/* ==========================================================================
+   Dashboard — visual layer
+   Scoped to .dashboard-body so nothing leaks into other pages.
+   Uses the app's existing tokens (--color-*) and adds a few data-viz tokens.
+   ========================================================================== */
+
+.dashboard-body {
+  --db-radius: 12px;
+  --db-gap: 16px;
+  --db-shadow: 0 1px 2px rgb(18 24 33 / 5%);
+  --db-shadow-hover: 0 4px 14px rgb(18 24 33 / 8%);
+
+  /* category tones (icon chips, quick actions) */
+  --tone-sales: #5b43c9;
+  --tone-collections: #0a7d68;
+  --tone-receivables: #1569a8;
+  --tone-payables: #a23d5b;
+  --tone-overdue: #a85c06;
+  --tone-cash: #3f4fc0;
+  --tone-neutral: var(--color-muted);
+
+  /* chart series */
+  --flow-billed: #00857f;
+  --flow-collections: #b87100;
+
+  /* ageing ramp: fresh → critical */
+  --age-0: #2f8f6b;
+  --age-1: #1f7fbf;
+  --age-2: #c98a0a;
+  --age-3: #d2602a;
+  --age-4: var(--color-danger);
+
+  display: grid;
+  min-width: 0;
+  gap: var(--db-gap);
+}
+
+:root[data-theme="dark"] .dashboard-body {
+  --db-shadow: none;
+  --db-shadow-hover: 0 4px 14px rgb(0 0 0 / 30%);
+  --tone-sales: #b9a6ff;
+  --tone-collections: #6fe0c0;
+  --tone-receivables: #7cc4f5;
+  --tone-payables: #f09bb5;
+  --tone-overdue: #ffc56b;
+  --tone-cash: #aab7ff;
+  --flow-billed: #4fd1c5;
+  --flow-collections: #f5b942;
+  --age-0: #5fcf9f;
+  --age-1: #6ab8f0;
+  --age-2: #f0b94a;
+  --age-3: #f58b5a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .dashboard-body {
+    --db-shadow: none;
+    --db-shadow-hover: 0 4px 14px rgb(0 0 0 / 30%);
+    --tone-sales: #b9a6ff;
+    --tone-collections: #6fe0c0;
+    --tone-receivables: #7cc4f5;
+    --tone-payables: #f09bb5;
+    --tone-overdue: #ffc56b;
+    --tone-cash: #aab7ff;
+    --flow-billed: #4fd1c5;
+    --flow-collections: #f5b942;
+    --age-0: #5fcf9f;
+    --age-1: #6ab8f0;
+    --age-2: #f0b94a;
+    --age-3: #f58b5a;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   KPI cards
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .dashboard-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: var(--db-gap);
+}
+
+.dashboard-body .stat-card {
+  --tone: var(--tone-neutral);
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 128px;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--db-radius);
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: var(--db-shadow);
+  text-decoration: none;
+  transition:
+    border-color 140ms ease-out,
+    box-shadow 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.dashboard-body .stat-card--sales {
+  --tone: var(--tone-sales);
+}
+.dashboard-body .stat-card--collections {
+  --tone: var(--tone-collections);
+}
+.dashboard-body .stat-card--receivables {
+  --tone: var(--tone-receivables);
+}
+.dashboard-body .stat-card--payables {
+  --tone: var(--tone-payables);
+}
+.dashboard-body .stat-card--overdue {
+  --tone: var(--tone-overdue);
+}
+.dashboard-body .stat-card--cash {
+  --tone: var(--tone-cash);
+}
+
+.dashboard-body a.stat-card:hover {
+  border-color: color-mix(in srgb, var(--tone) 45%, var(--color-border));
+  background: var(--color-surface);
+  box-shadow: var(--db-shadow-hover);
+  transform: translateY(-1px);
+}
+
+.dashboard-body .stat-card--featured {
+  min-height: 148px;
+  grid-column: span 2;
+  padding: 20px 22px;
+  border-color: color-mix(in srgb, var(--tone) 28%, var(--color-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--tone) 10%, var(--color-surface)) 0%,
+    var(--color-surface) 70%
+  );
+}
+
+.dashboard-body a.stat-card--featured:hover {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--tone) 14%, var(--color-surface)) 0%,
+    var(--color-surface) 70%
+  );
+}
+
+.dashboard-body .stat-card-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dashboard-body .stat-card-label {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.dashboard-body .stat-card--featured .stat-card-label {
+  font-size: 13px;
+}
+
+.dashboard-body .stat-card-icon {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, transparent);
+  border-radius: 9px;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 11%, var(--color-surface));
+}
+
+.dashboard-body .stat-card-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.dashboard-body .stat-card strong {
+  overflow: hidden;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-body .stat-card--featured strong {
+  font-size: clamp(28px, 2.6vw, 36px);
+  letter-spacing: -0.03em;
+}
+
+.dashboard-body .stat-card-meta {
+  display: block;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dashboard-body a.stat-card .stat-card-meta {
+  padding-right: 40px;
+}
+
+.dashboard-body .kpi-view {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  color: var(--tone);
+  font-size: 11px;
+  font-weight: 650;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.dashboard-body .kpi-view::after {
+  margin-left: 3px;
+  content: "→";
+}
+
+.dashboard-body a.stat-card:hover .kpi-view,
+.dashboard-body a.stat-card:focus-visible .kpi-view {
+  opacity: 1;
+  transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   Widget grid + shell
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .dashboard-layout {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--db-gap);
+  margin: 0;
+}
+
+.dashboard-body .dashboard-widget {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  grid-column: span 12;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--db-radius);
+  background: var(--color-surface);
+  box-shadow: var(--db-shadow);
+}
+
+.dashboard-body .dashboard-widget--wide {
+  grid-column: span 8;
+}
+.dashboard-body .dashboard-widget--half {
+  grid-column: span 6;
+}
+.dashboard-body .dashboard-widget--third {
+  grid-column: span 4;
+}
+
+/* Financial flow is full-width unless Quick Actions sits beside it */
+.dashboard-body .dashboard-financial-flow:has(+ .dashboard-quick-actions) {
+  grid-column: span 8;
+}
+
+.dashboard-body .widget-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dashboard-body .widget-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.dashboard-body .widget-heading p {
+  margin: 2px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.dashboard-body .dashboard-widget-action {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font-size: 18px;
+  line-height: 1;
+  text-decoration: none;
+  transition:
+    border-color 140ms ease-out,
+    color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+
+.dashboard-body .dashboard-widget-action:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent-strong);
+  background: var(--color-surface-muted);
+}
+
+.dashboard-body .dashboard-widget-action:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.dashboard-body .dashboard-top-customer-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-body .dashboard-top-customer-row {
+  display: grid;
+  min-width: 0;
+  min-height: 58px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: var(--color-text);
+  background: color-mix(
+    in srgb,
+    var(--customer-tint) 62%,
+    var(--color-surface)
+  );
+  text-decoration: none;
+  transition:
+    border-color 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.dashboard-body
+  .dashboard-top-customer-list
+  > li:nth-child(1)
+  > .dashboard-top-customer-row {
+  --customer-tint: #e9e2ff;
+  --customer-ink: #5938a8;
+}
+
+.dashboard-body
+  .dashboard-top-customer-list
+  > li:nth-child(2)
+  > .dashboard-top-customer-row {
+  --customer-tint: #dff3fa;
+  --customer-ink: #176f91;
+}
+
+.dashboard-body
+  .dashboard-top-customer-list
+  > li:nth-child(3)
+  > .dashboard-top-customer-row {
+  --customer-tint: #e0f3e8;
+  --customer-ink: #28774a;
+}
+
+.dashboard-body
+  .dashboard-top-customer-list
+  > li:nth-child(4)
+  > .dashboard-top-customer-row {
+  --customer-tint: #fff0d6;
+  --customer-ink: #996000;
+}
+
+.dashboard-body
+  .dashboard-top-customer-list
+  > li:nth-child(5)
+  > .dashboard-top-customer-row {
+  --customer-tint: #ffe4e5;
+  --customer-ink: #a63e48;
+}
+
+:root[data-theme="dark"] .dashboard-body .dashboard-top-customer-row {
+  background: color-mix(in srgb, var(--customer-ink) 20%, var(--color-surface));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .dashboard-body
+    .dashboard-top-customer-row {
+    background: color-mix(
+      in srgb,
+      var(--customer-ink) 20%,
+      var(--color-surface)
+    );
+  }
+}
+
+.dashboard-body a.dashboard-top-customer-row:hover {
+  border-color: color-mix(in srgb, var(--customer-ink) 38%, transparent);
+  transform: translateY(-1px);
+}
+
+.dashboard-body .dashboard-top-customer-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.dashboard-body .dashboard-top-customer-avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 2px solid color-mix(in srgb, var(--customer-ink) 20%, white);
+  border-radius: 50%;
+  color: var(--customer-ink);
+  background: color-mix(in srgb, var(--customer-tint) 60%, white);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.dashboard-body .dashboard-top-customer-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.dashboard-body .dashboard-top-customer-copy strong,
+.dashboard-body .dashboard-top-customer-copy > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-body .dashboard-top-customer-copy strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dashboard-body .dashboard-top-customer-copy > span {
+  color: var(--color-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-body .dashboard-top-customer-rank {
+  display: grid;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 5px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--customer-ink);
+  background: color-mix(in srgb, var(--color-surface) 85%, transparent);
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-body .dashboard-summary-note {
+  margin: 14px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------------------------------
+   Financial flow
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .financial-flow-periods {
+  display: inline-flex;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface-muted);
+}
+
+.dashboard-body .financial-flow-periods button {
+  min-width: 40px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--color-muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 650;
+  transition:
+    color 120ms ease-out,
+    background-color 120ms ease-out;
+}
+
+.dashboard-body .financial-flow-periods button:hover {
+  color: var(--color-text);
+}
+
+.dashboard-body .financial-flow-periods button[aria-pressed="true"] {
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow:
+    0 0 0 1px var(--color-border-strong),
+    0 1px 2px rgb(18 24 33 / 8%);
+}
+
+.dashboard-body .financial-flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dashboard-body .financial-flow-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dashboard-body .financial-flow-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+}
+
+.dashboard-body .financial-flow-swatch.billed {
+  background: var(--flow-billed);
+}
+.dashboard-body .financial-flow-swatch.collections {
+  background: var(--flow-collections);
+}
+
+.dashboard-body .financial-flow-chart-wrap {
+  position: relative;
+  display: grid;
+  overflow-x: auto;
+}
+
+.dashboard-body .financial-flow-chart {
+  display: block;
+  width: 100%;
+  min-width: 680px;
+  height: auto;
+  overflow: visible;
+}
+
+.dashboard-body .financial-flow-gridline {
+  stroke: var(--color-border);
+  stroke-dasharray: 3 5;
+  stroke-width: 1;
+}
+
+.dashboard-body .financial-flow-axis {
+  stroke: var(--color-border-strong);
+  stroke-width: 1;
+}
+
+.dashboard-body .financial-flow-axis-label {
+  fill: var(--color-muted);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.dashboard-body .financial-flow-line {
+  fill: none;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dashboard-body .financial-flow-line.billed,
+.dashboard-body .financial-flow-point.billed {
+  stroke: var(--flow-billed);
+}
+
+.dashboard-body .financial-flow-line.collections,
+.dashboard-body .financial-flow-point.collections {
+  stroke: var(--flow-collections);
+}
+
+.dashboard-body .financial-flow-point {
+  fill: var(--color-surface);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  transition: r 120ms ease-out;
+}
+
+.dashboard-body .financial-flow-hit-area {
+  fill: transparent;
+  stroke: transparent;
+  cursor: crosshair;
+}
+
+.dashboard-body .financial-flow-hit-area:focus-visible {
+  outline: none;
+  stroke: var(--color-accent-strong);
+  stroke-width: 2;
+}
+
+/* Readout sits above the plot so it never covers data */
+.dashboard-body .financial-flow-tooltip {
+  position: sticky;
+  left: 0;
+  order: -1;
+  display: flex;
+  width: fit-content;
+  max-width: min(100%, calc(100vw - 96px));
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 24px;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+  font-size: 12px;
+}
+
+.dashboard-body .financial-flow-tooltip > span:first-child {
+  color: var(--color-muted);
+  font-weight: 650;
+}
+
+.dashboard-body .financial-flow-tooltip-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashboard-body .financial-flow-tooltip-primary > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dashboard-body .financial-flow-tooltip-primary small {
+  color: var(--color-muted);
+}
+
+.dashboard-body .financial-flow-tooltip strong,
+.dashboard-body .financial-flow-tooltip b {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-body .financial-flow-tooltip-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-muted);
+}
+
+.dashboard-body .financial-flow-tooltip-row b {
+  color: var(--color-text);
+}
+
+.dashboard-body .financial-flow-details {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.dashboard-body .financial-flow-details summary {
+  width: fit-content;
+  color: var(--color-accent-strong);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.dashboard-body .financial-flow-details .data-table-wrap {
+  margin-top: 8px;
+}
+
+/* --------------------------------------------------------------------------
+   Quick actions
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .quick-actions-list {
+  display: grid;
+  gap: 8px;
+}
+
+.dashboard-body .quick-action {
+  --qa: var(--tone-neutral);
+  display: flex;
+  min-width: 0;
+  min-height: 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  text-decoration: none;
+  transition:
+    border-color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+
+.dashboard-body .quick-action:hover {
+  border-color: color-mix(in srgb, var(--qa) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--qa) 5%, var(--color-surface));
+}
+
+.dashboard-body .quick-action--purple {
+  --qa: var(--tone-sales);
+}
+.dashboard-body .quick-action--teal {
+  --qa: var(--tone-receivables);
+}
+.dashboard-body .quick-action--green {
+  --qa: var(--tone-collections);
+}
+.dashboard-body .quick-action--orange {
+  --qa: var(--tone-overdue);
+}
+.dashboard-body .quick-action--charcoal {
+  --qa: var(--tone-neutral);
+}
+
+.dashboard-body .quick-action-icon-wrap {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--qa) 22%, transparent);
+  border-radius: 10px;
+  color: var(--qa);
+  background: color-mix(in srgb, var(--qa) 11%, var(--color-surface));
+}
+
+.dashboard-body .quick-action-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.dashboard-body .quick-action-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.dashboard-body .quick-action-copy strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.dashboard-body .quick-action-copy > span {
+  overflow-wrap: anywhere;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.dashboard-body .quick-action-arrow {
+  margin-left: auto;
+  color: var(--color-muted);
+  font-size: 16px;
+  transition:
+    color 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.dashboard-body .quick-action:hover .quick-action-arrow {
+  color: var(--qa);
+  transform: translateX(2px);
+}
+
+/* --------------------------------------------------------------------------
+   Ageing
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .ageing-bar {
+  display: flex;
+  height: 10px;
+  gap: 2px;
+  margin: 0 0 12px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--color-surface-muted);
+}
+
+.dashboard-body .ageing-segment {
+  min-width: 4px;
+  border-radius: 2px;
+}
+
+.dashboard-body .ageing-0 {
+  background: var(--age-0);
+}
+.dashboard-body .ageing-1 {
+  background: var(--age-1);
+}
+.dashboard-body .ageing-2 {
+  background: var(--age-2);
+}
+.dashboard-body .ageing-3 {
+  background: var(--age-3);
+}
+.dashboard-body .ageing-4 {
+  background: var(--age-4);
+}
+
+.dashboard-body .chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-bottom: 12px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.dashboard-body .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dashboard-body .legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* --------------------------------------------------------------------------
+   Tables
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .dashboard-table th,
+.dashboard-body .dashboard-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dashboard-body .dashboard-table thead th {
+  padding-top: 6px;
+  padding-bottom: 8px;
+  border-bottom-color: var(--color-border-strong);
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.dashboard-body .dashboard-table tbody th,
+.dashboard-body .dashboard-table tfoot th {
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dashboard-body .dashboard-table td {
+  font-size: 13px;
+}
+
+.dashboard-body .dashboard-table tbody tr:hover {
+  background: var(--color-surface-muted);
+}
+
+.dashboard-body .dashboard-table tbody tr:last-child th,
+.dashboard-body .dashboard-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.dashboard-body .dashboard-table .is-total th,
+.dashboard-body .dashboard-table .is-total td {
+  border-top: 1px solid var(--color-border-strong);
+  font-weight: 700;
+}
+
+.dashboard-body .dashboard-table .is-total:hover {
+  background: transparent;
+}
+
+.dashboard-body .dashboard-metric-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.4;
+  text-transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   Empty, loading, error states
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .widget-empty {
+  display: grid;
+  min-height: 112px;
+  margin: 0;
+  padding: 20px;
+  place-items: center;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 10px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.dashboard-body .dashboard-widget--third .widget-empty {
+  flex: 1;
+}
+
+.dashboard-body .loading-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-muted) 25%,
+    var(--color-border) 50%,
+    var(--color-surface-muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: dashboard-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes dashboard-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.dashboard-body .skeleton-card {
+  justify-content: space-between;
+  box-shadow: none;
+}
+
+.dashboard-body .dashboard-state-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin: 0;
+  padding: 16px 20px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-info);
+  border-radius: var(--db-radius);
+  background: var(--color-surface);
+}
+
+.dashboard-body .dashboard-state-banner.is-error {
+  border-color: var(--color-danger-border);
+  border-left-color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
+.dashboard-body .dashboard-state-banner h2 {
+  margin: 0 0 2px;
+  font-size: 15px;
+}
+
+.dashboard-body .dashboard-state-banner p {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.dashboard-body .dashboard-state-banner.is-error p {
+  color: var(--color-danger);
+}
+
+/* --------------------------------------------------------------------------
+   Responsive
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 1180px) {
+  .dashboard-body .dashboard-widget--wide,
+  .dashboard-body .dashboard-financial-flow:has(+ .dashboard-quick-actions),
+  .dashboard-body .dashboard-widget--third.dashboard-quick-actions {
+    grid-column: span 12;
+  }
+
+  .dashboard-body .dashboard-quick-actions .quick-actions-list {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .dashboard-body .dashboard-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-body .stat-card--featured {
+    grid-column: span 1;
+  }
+}
+
+@media (max-width: 860px) {
+  .dashboard-body .dashboard-widget--half,
+  .dashboard-body .dashboard-widget--third {
+    grid-column: span 12;
+  }
+}
+
+@media (max-width: 560px) {
+  .dashboard-body {
+    --db-gap: 12px;
+  }
+
+  .dashboard-body .dashboard-kpi-grid {
+    gap: 10px;
+  }
+
+  .dashboard-body .stat-card,
+  .dashboard-body .stat-card--featured {
+    min-height: 112px;
+    padding: 14px;
+  }
+
+  .dashboard-body .stat-card--featured {
+    grid-column: span 2;
+  }
+
+  .dashboard-body .stat-card strong,
+  .dashboard-body .stat-card--featured strong {
+    font-size: 22px;
+  }
+
+  .dashboard-body .dashboard-widget {
+    padding: 16px;
+  }
+
+  .dashboard-body .widget-heading.financial-flow-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dashboard-body .financial-flow-periods {
+    width: 100%;
+  }
+
+  .dashboard-body .financial-flow-periods button {
+    flex: 1 1 auto;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Polish: sparklines, chart area + guide, entrance motion
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .stat-card-spark {
+  position: absolute;
+  right: 22px;
+  bottom: 20px;
+  width: min(34%, 150px);
+  height: 48px;
+  overflow: visible;
+  color: var(--tone);
+  pointer-events: none;
+}
+
+.dashboard-body .stat-card-spark-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.dashboard-body .stat-card-spark-area {
+  fill: color-mix(in srgb, var(--tone) 14%, transparent);
+  stroke: none;
+}
+
+.dashboard-body .stat-card-spark-dot {
+  fill: currentColor;
+}
+
+/* keep text clear of the sparkline */
+.dashboard-body .stat-card--featured .stat-card-meta {
+  max-width: 60%;
+}
+
+.dashboard-body .stat-card--featured .kpi-view {
+  top: 22px;
+  right: 62px;
+  bottom: auto;
+}
+
+.dashboard-body .financial-flow-guide {
+  stroke: var(--color-border-strong);
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.dashboard-body .financial-flow-area {
+  stroke: none;
+  pointer-events: none;
+}
+
+@keyframes dashboard-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dashboard-body .dashboard-kpi-grid > *,
+.dashboard-body .dashboard-layout > * {
+  animation: dashboard-rise 280ms ease-out both;
+}
+
+.dashboard-body .dashboard-kpi-grid > :nth-child(2) {
+  animation-delay: 30ms;
+}
+.dashboard-body .dashboard-kpi-grid > :nth-child(3) {
+  animation-delay: 60ms;
+}
+.dashboard-body .dashboard-kpi-grid > :nth-child(4) {
+  animation-delay: 90ms;
+}
+.dashboard-body .dashboard-kpi-grid > :nth-child(n + 5) {
+  animation-delay: 120ms;
+}
+.dashboard-body .dashboard-layout > * {
+  animation-delay: 140ms;
+}
+
+@media (max-width: 560px) {
+  .dashboard-body .stat-card-spark {
+    right: 14px;
+    bottom: 14px;
+    height: 36px;
+  }
+}

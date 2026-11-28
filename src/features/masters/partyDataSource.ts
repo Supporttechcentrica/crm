@@ -157,6 +157,62 @@ export async function getPartyDataSource(): Promise<PartyDataSource> {
 
 export type StateOption = { code: string; name: string };
 
+export type GstRegistrationDetails = {
+  legalName?: string;
+  tradeName?: string;
+  addressLine1?: string;
+  city?: string;
+  postalCode?: string;
+};
+
+function recordValue(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function textValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+export async function getGstDetails(
+  gstin: string,
+  signal?: AbortSignal,
+): Promise<GstRegistrationDetails> {
+  const normalizedGstin = gstin.trim().toUpperCase();
+  const response = await apiRequest<unknown>("/api/v1/gst/fetch-details", {
+    scope: "public",
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ gstin: normalizedGstin }),
+    signal,
+  });
+  const envelope = recordValue(response);
+  const provider = recordValue(envelope?.provider);
+  if (
+    !provider ||
+    typeof envelope?.gstin !== "string" ||
+    envelope.gstin.trim().toUpperCase() !== normalizedGstin
+  ) {
+    throw contractError(
+      "The server returned malformed GST registration details.",
+    );
+  }
+
+  const address = recordValue(provider.address);
+  return {
+    legalName: textValue(provider.legal_name),
+    tradeName: textValue(provider.trade_name),
+    addressLine1:
+      textValue(address?.address_line1) ??
+      textValue(provider.address_line1) ??
+      textValue(provider.address),
+    city: textValue(address?.city) ?? textValue(provider.city),
+    postalCode:
+      textValue(address?.postal_code) ?? textValue(provider.postal_code),
+  };
+}
+
 export async function getGstStates(
   signal?: AbortSignal,
 ): Promise<StateOption[]> {

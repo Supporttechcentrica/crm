@@ -78,6 +78,17 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     ],
   },
   {
+    label: "Accounting",
+    items: [
+      {
+        label: "Journal vouchers",
+        to: "/accounting/journals",
+        icon: "≡",
+        permission: "accounting.view",
+      },
+    ],
+  },
+  {
     label: "Reports",
     items: [
       {
@@ -237,6 +248,11 @@ const pageDetails: Record<
       "Record customer money and allocate it to outstanding invoices.",
     group: "Money",
   },
+  "/accounting/journals": {
+    title: "Journal vouchers",
+    description: "Create, review, and post company journal entries.",
+    group: "Accounting",
+  },
   "/prototypes/executive": {
     title: "Executive view",
     description:
@@ -333,27 +349,27 @@ export function AppShell({
               "Review or update a draft journal voucher for this company.",
             group: "Accounting",
           }
-      : location.pathname.startsWith("/invoices/")
-        ? {
-            title: location.pathname.endsWith("/edit")
-              ? "Edit invoice"
-              : "Invoice",
-            description:
-              "Review or update a customer invoice or sales document.",
-            group: "Sales",
-          }
-        : location.pathname.startsWith("/masters/items/")
+        : location.pathname.startsWith("/invoices/")
           ? {
-              title: "Item",
-              description: "View and manage an item and its variants.",
-              group: "Masters",
-            }
-          : {
-              title: "Page not found",
+              title: location.pathname.endsWith("/edit")
+                ? "Edit invoice"
+                : "Invoice",
               description:
-                "We could not find this page in the finance workspace.",
-              group: "Workspace",
-            });
+                "Review or update a customer invoice or sales document.",
+              group: "Sales",
+            }
+          : location.pathname.startsWith("/masters/items/")
+            ? {
+                title: "Item",
+                description: "View and manage an item and its variants.",
+                group: "Masters",
+              }
+            : {
+                title: "Page not found",
+                description:
+                  "We could not find this page in the finance workspace.",
+                group: "Workspace",
+              });
   const liveSummaryPage =
     location.pathname === "/dashboard" ||
     location.pathname === "/prototypes/executive";

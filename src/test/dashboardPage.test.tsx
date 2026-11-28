@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardPage } from "../features/shell/DashboardPage";
@@ -48,6 +48,13 @@ describe("dashboard page", () => {
     expect(
       container.querySelectorAll(".workspace-grid .stat-card"),
     ).toHaveLength(6);
+    expect(
+      container.querySelectorAll(".dashboard-kpi-grid .stat-card--featured"),
+    ).toHaveLength(2);
+    expect(container.querySelector(".stat-card--sales")).toBeInTheDocument();
+    expect(
+      container.querySelector(".stat-card--collections"),
+    ).toBeInTheDocument();
     expect(container.querySelector(".dashboard-layout")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Cash flow" })).toBeVisible();
     expect(
@@ -59,11 +66,162 @@ describe("dashboard page", () => {
     expect(
       screen.getByRole("heading", { name: "Receivables ageing" }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Top Customers" }),
+    ).toBeVisible();
+    expect(screen.getByText("Acme Retail")).toBeVisible();
+    expect(screen.getByText("Outstanding: ₹ 600.00")).toBeVisible();
+    expect(screen.getByText("#1")).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "View all customers" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("22 Invoice")).not.toBeInTheDocument();
     expect(screen.getAllByText("₹ 90.00")).toHaveLength(2);
     expect(
       screen.getAllByText("This data is not available from the backend yet.")
         .length,
     ).toBeGreaterThan(1);
     expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
+  });
+
+  it("shows quick actions only for actions the current role may perform", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage
+          companyId="company-1"
+          permissions={[
+            "accounting.report.view",
+            "sales.manage",
+            "party.manage",
+            "product.manage",
+            "data_exchange.view",
+          ]}
+          permissionsAvailable
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("navigation", { name: "Quick actions" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Create Invoice/ }),
+    ).toHaveAttribute("href", "/invoices/new?type=sales_invoice");
+    expect(
+      screen.getByRole("link", { name: /Create Proforma Invoice/ }),
+    ).toHaveAttribute("href", "/invoices/new?type=sales_proforma");
+    expect(screen.getByRole("link", { name: /Add Customer/ })).toHaveAttribute(
+      "href",
+      "/masters/parties/new",
+    );
+    expect(screen.getByRole("link", { name: /Add Product/ })).toHaveAttribute(
+      "href",
+      "/masters/items/new",
+    );
+    expect(screen.getByRole("link", { name: /Export Data/ })).toHaveAttribute(
+      "href",
+      "/masters/data-exchange",
+    );
+  });
+
+  it("links top-customer rows only when party viewing is permitted", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage
+          companyId="company-1"
+          permissions={["accounting.report.view", "party.view"]}
+          permissionsAvailable
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("link", { name: "View all customers" }),
+    ).toHaveAttribute("href", "/masters/parties");
+    expect(
+      screen.getByRole("link", { name: /Acme Retail.*Outstanding: ₹ 600\.00/ }),
+    ).toHaveAttribute("href", "/masters/parties/party-1");
+  });
+
+  it("hides quick actions when permission data is missing or unavailable", async () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <DashboardPage
+          companyId="company-1"
+          permissions={["accounting.report.view"]}
+          permissionsAvailable
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("heading", { name: "Receivables ageing" });
+    expect(
+      screen.queryByRole("navigation", { name: "Quick actions" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <DashboardPage
+          companyId="company-1"
+          permissions={["accounting.report.view", "sales.manage"]}
+          permissionsAvailable={false}
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.queryByRole("navigation", { name: "Quick actions" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows billed-sales and collections trends with bounded period filters", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage
+          companyId="company-1"
+          permissions={["accounting.report.view"]}
+          permissionsAvailable
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("group", {
+        name: "Billed sales and collections over time",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Financial Flow" }),
+    ).toBeVisible();
+    expect(screen.getAllByText("Billed sales").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("Collections").length).toBeGreaterThan(1);
+    expect(
+      screen.getByText(
+        "The current backend provides billed-sales and collections trends; it does not provide an expense trend.",
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "5D" }));
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      const [input] = calls[calls.length - 1];
+      expect(String(input)).toContain("from_date=2026-11-23");
+      expect(String(input)).toContain("to_date=2026-11-27");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "1Y" }));
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      const [input] = calls[calls.length - 1];
+      expect(String(input)).toContain("from_date=2025-12-01");
+      expect(String(input)).toContain("include_all_financial_years=true");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "FY" }));
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      const [input] = calls[calls.length - 1];
+      expect(String(input)).toContain("from_date=2026-04-01");
+      expect(String(input)).toContain("financial_year_id=fy-2026");
+    });
   });
 });

@@ -6,7 +6,11 @@ import {
   mockStates,
   resetPartyMockData,
 } from "../features/masters/partyMockDataSource";
-import { getGstStates, getStates } from "../features/masters/partyDataSource";
+import {
+  getGstDetails,
+  getGstStates,
+  getStates,
+} from "../features/masters/partyDataSource";
 
 const party = {
   id: "party-1",
@@ -266,6 +270,63 @@ describe("RealPartyDataSource", () => {
     expect(await getStates()).toEqual([{ code: "27", name: "Maharashtra" }]);
     await expect(getStates()).rejects.toMatchObject({
       kind: "contract",
+    });
+  });
+
+  it("fetches public GST details and maps supported provider fields", async () => {
+    const fetchMock = vi.fn<
+      (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+    >(async () =>
+      jsonResponse(200, {
+        gstin: "27AAAAA0000A1Z5",
+        cached: false,
+        provider: {
+          legal_name: "Example Legal Limited",
+          trade_name: "Example Retail",
+          address: {
+            address_line1: "10 Market Road",
+            city: "Mumbai",
+            postal_code: "400001",
+          },
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getGstDetails(" 27aaaaa0000a1z5 ")).resolves.toEqual({
+      legalName: "Example Legal Limited",
+      tradeName: "Example Retail",
+      addressLine1: "10 Market Road",
+      city: "Mumbai",
+      postalCode: "400001",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/gst/fetch-details");
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      gstin: "27AAAAA0000A1Z5",
+    });
+    expect((init?.headers as Headers).get("Authorization")).toBeNull();
+    expect((init?.headers as Headers).get("Content-Type")).toBe(
+      "application/json",
+    );
+  });
+
+  it("rejects GST details for a different GSTIN as a contract error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(200, {
+          gstin: "29AAAAA0000A1Z5",
+          provider: { legal_name: "Wrong Registration" },
+        }),
+      ),
+    );
+
+    await expect(getGstDetails("27AAAAA0000A1Z5")).rejects.toMatchObject({
+      kind: "contract",
+      status: 502,
     });
   });
 
