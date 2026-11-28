@@ -87,7 +87,7 @@ describe("ui foundations", () => {
     );
 
     expect(screen.getByRole("link", { name: "Dashboard" })).toBeVisible();
-    expect(container.querySelector(".user-menu summary")).toHaveAccessibleName(
+    expect(container.querySelector(".topbar-user")).toHaveAccessibleName(
       "Finance Admin",
     );
     expect(screen.getByRole("heading", { name: "Dashboard" })).toBeVisible();
@@ -130,7 +130,7 @@ describe("ui foundations", () => {
       </MemoryRouter>,
     );
     expect(screen.getByLabelText("Primary navigation")).toBeVisible();
-    expect(document.querySelector(".avatar")).toHaveTextContent("U");
+    expect(document.querySelector(".topbar-avatar")).toHaveTextContent("?");
   });
 
   it("formats the server-provided last login timestamp", () => {
@@ -143,7 +143,7 @@ describe("ui foundations", () => {
         />
       </MemoryRouter>,
     );
-    fireEvent.click(container.querySelector("summary")!);
+    fireEvent.click(container.querySelector(".topbar-user")!);
     expect(screen.getByText(/Last login:/)).toBeVisible();
     expect(screen.getByText("16 Nov 2026, 3:30 pm IST")).toBeVisible();
   });
@@ -170,7 +170,7 @@ describe("ui foundations", () => {
     const { container, rerender } = render(
       renderShell(new Date(Date.now() + 5 * 60_000).toISOString()),
     );
-    fireEvent.click(container.querySelector("summary")!);
+    fireEvent.click(container.querySelector(".topbar-user")!);
     expect(screen.getByText("Session expires in about 5 min")).toBeVisible();
 
     rerender(renderShell("invalid-date"));

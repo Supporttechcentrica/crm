@@ -8,7 +8,8 @@ import {
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
-import { ThemeControl } from "../../shared/ThemeControl";
+import { useTheme } from "../../shared/theme";
+import { AppTopbar, type TopbarCompany } from "./topbar";
 
 export { DashboardPage } from "./DashboardPage";
 
@@ -20,6 +21,9 @@ type AppShellProps = {
   onLogout: () => void;
   onChangePassword?: () => void;
   companySwitcher?: ReactNode;
+  companies?: TopbarCompany[];
+  activeCompanyId?: string;
+  onCompanyChange?: (companyId: string) => void;
   permissions?: Permission[];
   children?: ReactNode;
 };
@@ -252,16 +256,6 @@ const pageDetails: Record<
   },
 };
 
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return (
-    words
-      .slice(0, 2)
-      .map((word) => word[0].toLocaleUpperCase())
-      .join("") || "U"
-  );
-}
-
 function SessionTimeRemaining({ expiresAt }: { expiresAt?: string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -293,11 +287,15 @@ export function AppShell({
   expiresAt,
   onLogout,
   onChangePassword,
-  companySwitcher,
+  companies = [],
+  activeCompanyId = "",
+  onCompanyChange,
   permissions = [],
   children,
 }: AppShellProps) {
   const location = useLocation();
+  const { resolved: theme, setChoice } = useTheme();
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
     () => sessionStorage.getItem("finance-crm:sidebar-collapsed") === "true",
   );
@@ -487,57 +485,53 @@ export function AppShell({
       </aside>
 
       <main className="main-content" id="main-content">
-        <header className="topbar">
-          <nav className="breadcrumbs" aria-label="Breadcrumbs">
-            <span>{page.group}</span>
-            <span aria-hidden="true">/</span>
-            <strong aria-current="page">{page.title}</strong>
-          </nav>
-          <div className="topbar-actions">
-            {companySwitcher}
-            <ThemeControl />
-            <details className="user-menu">
-              <summary>
-                <span className="avatar" aria-hidden="true">
-                  {initials(userName)}
-                </span>
-                <span className="user-menu-name">{userName}</span>
-              </summary>
-              <div className="user-menu-popover">
-                <strong>{userName}</strong>
-                {userEmail ? <small>{userEmail}</small> : null}
-                {formattedLastLogin ? (
-                  <small className="last-login">
-                    Last login:{" "}
-                    <time dateTime={lastLoginAt ?? undefined}>
-                      {formattedLastLogin}
-                    </time>
-                  </small>
-                ) : null}
-                <SessionTimeRemaining expiresAt={expiresAt} />
-                <small className="about-label">
-                  Finance CRM · Internal workspace
-                </small>
-                {onChangePassword ? (
-                  <button
-                    type="button"
-                    className="ghost-button"
-                    onClick={onChangePassword}
-                  >
-                    Change password
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="ghost-button"
-                  onClick={onLogout}
-                >
-                  Sign out
-                </button>
-              </div>
-            </details>
+        <AppTopbar
+          trail={[
+            {
+              label: page.group,
+              to: page.group === "Overview" ? "/dashboard" : undefined,
+            },
+            { label: page.title },
+          ]}
+          companies={companies}
+          activeCompanyId={activeCompanyId}
+          onCompanyChange={onCompanyChange ?? (() => undefined)}
+          theme={theme}
+          onToggleTheme={() => setChoice(theme === "dark" ? "light" : "dark")}
+          userName={userName}
+          onUserMenu={() => setAccountMenuOpen((value) => !value)}
+          userMenuOpen={accountMenuOpen}
+        />
+        {accountMenuOpen ? (
+          <div className="topbar-account-popover" role="menu">
+            <strong>{userName}</strong>
+            {userEmail ? <small>{userEmail}</small> : null}
+            {formattedLastLogin ? (
+              <small className="last-login">
+                Last login:{" "}
+                <time dateTime={lastLoginAt ?? undefined}>
+                  {formattedLastLogin}
+                </time>
+              </small>
+            ) : null}
+            <SessionTimeRemaining expiresAt={expiresAt} />
+            <small className="about-label">
+              Finance CRM · Internal workspace
+            </small>
+            {onChangePassword ? (
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={onChangePassword}
+              >
+                Change password
+              </button>
+            ) : null}
+            <button type="button" className="ghost-button" onClick={onLogout}>
+              Sign out
+            </button>
           </div>
-        </header>
+        ) : null}
 
         {!import.meta.env.PROD &&
         import.meta.env.VITE_USE_MOCK_API === "true" ? (

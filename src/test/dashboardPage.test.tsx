@@ -67,13 +67,15 @@ describe("dashboard page", () => {
       screen.getByRole("heading", { name: "Other activity" }),
     ).toBeVisible();
     expect(container.querySelector(".dashboard-layout")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Cash flow" })).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "Needs attention" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("heading", { name: "Recent activity" }),
-    ).toBeVisible();
+      screen.queryByRole("heading", { name: "Cash flow" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Recent activity" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Receivables ageing" }),
     ).toBeVisible();
@@ -93,6 +95,35 @@ describe("dashboard page", () => {
         .length,
     ).toBeGreaterThan(1);
     expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
+  });
+
+  it("links attention items to the matching invoice views", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage
+          companyId="company-1"
+          permissions={["accounting.report.view", "sales.view"]}
+          permissionsAvailable
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("heading", { name: "Needs attention" });
+    expect(
+      screen.getByRole("link", { name: /Pending approvals/ }),
+    ).toHaveAttribute(
+      "href",
+      "/invoices?status=draft&attention=pending-approval",
+    );
+    expect(
+      screen.getByRole("link", { name: /Draft invoices/ }),
+    ).toHaveAttribute("href", "/invoices?status=draft");
+    expect(
+      screen.getByRole("link", { name: /Invoices without due date/ }),
+    ).toHaveAttribute(
+      "href",
+      "/invoices?status=issued&attention=no-due-date",
+    );
   });
 
   it("shows quick actions only for actions the current role may perform", async () => {

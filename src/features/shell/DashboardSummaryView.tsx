@@ -931,16 +931,132 @@ function DashboardTopLoading() {
   );
 }
 
+type EmptyIconName = "check" | "people" | "cash" | "activity";
+
+const emptyIcons: Record<EmptyIconName, ReactNode> = {
+  check: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8.5 12.2 2.3 2.3 4.7-4.9" />
+    </>
+  ),
+  people: (
+    <>
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19v-1.2a5.5 5.5 0 0 1 11 0V19zM16 5.3a3 3 0 0 1 0 5.7m1.3 2.4a4.5 4.5 0 0 1 3.2 4.3V19h-3" />
+    </>
+  ),
+  cash: statIcons.cash,
+  activity: <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />,
+};
+
+type WidgetIconName =
+  | StatIconName
+  | EmptyIconName
+  | "calendar"
+  | "credit"
+  | "alert"
+  | "list";
+
+const widgetIcons: Record<WidgetIconName, ReactNode> = {
+  ...statIcons,
+  ...emptyIcons,
+  calendar: (
+    <>
+      <path d="M7 2.5v3m10-3v3M3.5 9h17M5.5 4.5h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2z" />
+    </>
+  ),
+  credit: (
+    <>
+      <circle cx="12" cy="12" r="8.25" />
+      <path d="M12 8v8m-3-3 3 3 3-3" />
+    </>
+  ),
+  alert: (
+    <>
+      <path d="M12 4a5 5 0 0 0-5 5v3l-1.5 3h13L17 12V9a5 5 0 0 0-5-5z" />
+      <path d="M10 18a2 2 0 0 0 4 0" />
+    </>
+  ),
+  list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+};
+
+function WidgetGlyph({ name }: { name: WidgetIconName }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.7"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {widgetIcons[name]}
+    </svg>
+  );
+}
+
+/**
+ * Empty / unavailable state used inside dashboard widgets.
+ * Static on purpose: nothing here is loading, so nothing here spins.
+ */
+function WidgetEmpty({
+  icon,
+  title,
+  children,
+  compact = false,
+  positive = false,
+  tone,
+}: {
+  icon: EmptyIconName;
+  title: string;
+  children?: ReactNode;
+  compact?: boolean;
+  positive?: boolean;
+  tone?: StatTone;
+}) {
+  const modifiers = `${compact ? " is-compact" : ""}${positive ? " is-positive" : ""}${tone ? ` tone-${tone}` : ""}`;
+  return (
+    <div className={`widget-empty-state${modifiers}`} role="status">
+      <span className="widget-empty-icon" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.6"
+          focusable="false"
+        >
+          {emptyIcons[icon]}
+        </svg>
+      </span>
+      <div className="widget-empty-copy">
+        <strong>{title}</strong>
+        {children ? <p>{children}</p> : null}
+      </div>
+    </div>
+  );
+}
+
 function DashboardWidget({
   title,
+  subtitle,
   children,
   size = "full",
   className = "",
+  icon,
+  tone = "neutral",
 }: {
   title: string;
+  subtitle?: string;
   children: ReactNode;
   size?: WidgetSize;
   className?: string;
+  icon?: WidgetIconName;
+  tone?: StatTone;
 }) {
   const id = `dashboard-widget-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
@@ -949,7 +1065,20 @@ function DashboardWidget({
       aria-labelledby={id}
     >
       <div className="widget-heading">
-        <h2 id={id}>{title}</h2>
+        <div className="widget-heading-main">
+          {icon ? (
+            <span
+              className={`widget-heading-icon tone-${tone}`}
+              aria-hidden="true"
+            >
+              <WidgetGlyph name={icon} />
+            </span>
+          ) : null}
+          <div className="widget-heading-text">
+            <h2 id={id}>{title}</h2>
+            {subtitle ? <p>{subtitle}</p> : null}
+          </div>
+        </div>
       </div>
       {children}
     </section>
@@ -1089,6 +1218,7 @@ function QuickActions({
   return (
     <DashboardWidget
       title="Quick Actions"
+      subtitle="Shortcuts for your role"
       size="third"
       className="dashboard-quick-actions"
     >
@@ -1119,18 +1249,20 @@ function QuickActions({
 function DashboardTopCustomers({
   metric,
   canViewCustomers,
+  receivablesTotal,
 }: {
   metric: DashboardSummaryMetrics["top_customers"];
   canViewCustomers: boolean;
+  receivablesTotal?: number;
 }) {
   if (!metric.available) {
     return <UnavailableWidget metric={metric} />;
   }
   if (metric.value.length === 0) {
     return (
-      <p className="widget-empty" role="status">
-        No customers have an outstanding balance.
-      </p>
+      <WidgetEmpty icon="people" title="No customers have an outstanding balance.">
+        Customers with open invoices are ranked here.
+      </WidgetEmpty>
     );
   }
 
@@ -1140,11 +1272,16 @@ function DashboardTopCustomers({
         Number(right.outstanding_amount) - Number(left.outstanding_amount),
     )
     .slice(0, 5);
+  const maximum = Math.max(
+    ...customers.map((customer) => Number(customer.outstanding_amount)),
+  );
+  // A lone bar at 100% says nothing, so the comparison bar needs 2+ customers.
+  const showMeter = customers.length > 1 && maximum > 0;
 
   return (
     <div className="dashboard-top-customers">
       <ol>
-        {customers.map((customer) => {
+        {customers.map((customer, index) => {
           const initials = customer.name
             .trim()
             .split(/\s+/)
@@ -1152,25 +1289,43 @@ function DashboardTopCustomers({
             .slice(0, 2)
             .map((part) => part[0]?.toUpperCase())
             .join("");
+          const share = showMeter
+            ? (Number(customer.outstanding_amount) / maximum) * 100
+            : 0;
+          const invoiceCount = customer.invoice_count;
+          const receivableShare =
+            receivablesTotal && receivablesTotal > 0
+              ? formatShare(Number(customer.outstanding_amount), receivablesTotal)
+              : undefined;
+          const detail = [
+            invoiceCount !== undefined
+              ? `${invoiceCount} ${invoiceCount === 1 ? "invoice" : "invoices"}`
+              : undefined,
+            receivableShare ? `${receivableShare} of receivables` : undefined,
+          ]
+            .filter(Boolean)
+            .join(" · ");
           const row = (
             <>
-              <span className="dashboard-customer-avatar" aria-hidden="true">
+              <span
+                className={`dashboard-customer-avatar avatar-${index % 5}`}
+                aria-hidden="true"
+              >
                 {initials || "?"}
+                <i className="dashboard-customer-rank">{index + 1}</i>
               </span>
               <span className="dashboard-customer-copy">
-                <strong>{customer.name}</strong>
-                <span>
-                  {customer.invoice_count === undefined
-                    ? "Outstanding balance"
-                    : `No of invoices : ${customer.invoice_count}`}
-                </span>
+                <strong title={customer.name}>{customer.name}</strong>
+                {detail ? <span>{detail}</span> : null}
+                {showMeter ? (
+                  <span className="dashboard-customer-meter" aria-hidden="true">
+                    <span style={{ width: `${Math.max(share, 2)}%` }} />
+                  </span>
+                ) : null}
               </span>
-              <span className="dashboard-customer-outstanding">
-                <span>Outstanding</span>
-                <strong>
-                  {formatIndianRupees(customer.outstanding_amount)}
-                </strong>
-              </span>
+              <strong className="dashboard-customer-amount">
+                {formatIndianRupees(customer.outstanding_amount)}
+              </strong>
             </>
           );
 
@@ -1194,6 +1349,18 @@ function DashboardTopCustomers({
       {canViewCustomers ? (
         <Link className="dashboard-customer-all" to="/masters/parties">
           View all customers
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="m9 6 6 6-6 6" />
+          </svg>
         </Link>
       ) : null}
     </div>
@@ -1215,14 +1382,26 @@ function UnavailableWidget({ metric }: { metric: MetricState }) {
   );
 }
 
+function formatShare(amount: number, total: number): string {
+  if (amount <= 0 || total <= 0) return "0%";
+  const share = (amount / total) * 100;
+  return share < 1 ? "<1%" : `${Math.round(share)}%`;
+}
+
 function AgingTable({
   rows,
   metric,
   title,
+  emptyMessage = "No outstanding invoices in this aging view.",
+  emptyDetail,
+  unit = "invoice",
 }: {
   rows?: AgingRow[];
   metric: MetricState;
   title: string;
+  emptyMessage?: string;
+  emptyDetail?: string;
+  unit?: "invoice" | "bill";
 }) {
   if (!metric.available || !rows) return <UnavailableWidget metric={metric} />;
   const amountByBucket = new Map(rows.map((row) => [row.bucket, row.amount]));
@@ -1233,14 +1412,39 @@ function AgingTable({
   const totalValue = Number(total);
   if (rows.length === 0 || totalValue === 0) {
     return (
-      <p className="widget-empty" role="status">
-        No outstanding invoices in this aging view.
-      </p>
+      <WidgetEmpty icon="check" title={emptyMessage} positive>
+        {emptyDetail}
+      </WidgetEmpty>
     );
   }
 
+  const totalCount = rows.reduce((sum, row) => sum + row.invoice_count, 0);
+  const currentAmount = Number(amountByBucket.get("current") ?? 0);
+  const overdueAmount = Math.max(0, totalValue - currentAmount);
+
   return (
-    <>
+    <div className="ageing-panel">
+      <div className="ageing-summary">
+        <span className="ageing-summary-main">
+          <span className="ageing-summary-label">Total outstanding</span>
+          <strong className="ageing-summary-value">
+            {formatIndianRupees(total)}
+          </strong>
+        </span>
+        <span className="ageing-summary-chips">
+          <span className="ageing-chip">
+            {totalCount} open {unit}
+            {totalCount === 1 ? "" : "s"}
+          </span>
+          <span
+            className={`ageing-chip ${overdueAmount > 0 ? "is-warn" : "is-good"}`}
+          >
+            {overdueAmount > 0
+              ? `${formatShare(overdueAmount, totalValue)} past due`
+              : "Nothing past due"}
+          </span>
+        </span>
+      </div>
       <div
         className="ageing-bar"
         role="img"
@@ -1265,54 +1469,70 @@ function AgingTable({
           );
         })}
       </div>
-      <div className="chart-legend" aria-label={`${title} legend`}>
-        {agingBuckets.map(({ key, label }, index) => (
-          <span className="legend-item" key={key}>
-            <span className={`legend-dot ageing-${index}`} aria-hidden="true" />
-            {label}
-          </span>
-        ))}
-      </div>
       <div
         className="data-table-wrap"
         role="region"
         aria-label={`${title} table`}
         tabIndex={0}
       >
-        <table className="dashboard-table">
+        <table className="dashboard-table ageing-table">
           <caption className="sr-only">{title} by due period</caption>
           <thead>
             <tr>
               <th scope="col">Age</th>
               <th scope="col" className="amount">
-                Invoices
+                {unit === "bill" ? "Bills" : "Invoices"}
               </th>
               <th scope="col" className="amount">
                 Amount
               </th>
+              <th scope="col" className="ageing-share">
+                <span className="sr-only">Share of total</span>
+              </th>
             </tr>
           </thead>
           <tbody>
-            {agingBuckets.map(({ key, label }) => (
-              <tr key={key}>
-                <th scope="row">{label}</th>
-                <td className="amount">{countByBucket.get(key) ?? 0}</td>
-                <td className="amount">
-                  {formatIndianRupees(amountByBucket.get(key) ?? "0")}
-                </td>
-              </tr>
-            ))}
+            {agingBuckets.map(({ key, label }, index) => {
+              const amount = amountByBucket.get(key) ?? "0";
+              const amountValue = Number(amount);
+              const width =
+                amountValue > 0 ? Math.max(2, (amountValue / totalValue) * 100) : 0;
+              return (
+                <tr key={key} className={amountValue === 0 ? "is-zero" : undefined}>
+                  <th scope="row">
+                    <i className={`ageing-dot ageing-${index}`} aria-hidden="true" />
+                    {label}
+                  </th>
+                  <td className="amount">{countByBucket.get(key) ?? 0}</td>
+                  <td className="amount">{formatIndianRupees(amount)}</td>
+                  <td className="ageing-share">
+                    <span className="ageing-share-inner">
+                      <span className="ageing-meter" aria-hidden="true">
+                        <span
+                          className={`ageing-${index}`}
+                          style={{ width: `${width}%` }}
+                        />
+                      </span>
+                      <span className="ageing-percent">
+                        {formatShare(amountValue, totalValue)}
+                      </span>
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
             <tr className="is-total">
               <th scope="row">Total</th>
               <td className="amount">
-                {rows.reduce((sum, row) => sum + row.invoice_count, 0)}
+                {totalCount}
               </td>
               <td className="amount">{formatIndianRupees(total)}</td>
+              <td className="ageing-share" />
             </tr>
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -1336,9 +1556,14 @@ function PayablesAgingView({
     }>
   >([]);
   const [drilldownLoading, setDrilldownLoading] = useState(false);
+  const hasBalance = Boolean(
+    rows &&
+      rows.length > 0 &&
+      Number(addMoney(...rows.map((row) => row.amount))) !== 0,
+  );
 
   useEffect(() => {
-    if (!metric.available) return;
+    if (!metric.available || !hasBalance) return;
     const controller = new AbortController();
     setDrilldownLoading(true);
     void getPaymentDataSource()
@@ -1367,112 +1592,128 @@ function PayablesAgingView({
         if (!controller.signal.aborted) setDrilldownLoading(false);
       });
     return () => controller.abort();
-  }, [asOfDate, companyId, metric.available]);
-
-  if (!metric.available || !rows) {
-    return <UnavailableWidget metric={metric} />;
-  }
-
-  const amountByBucket = new Map(rows.map((row) => [row.bucket, row.amount]));
-  const total = addMoney(...rows.map((row) => row.amount));
-  const totalValue = Number(total);
-  if (rows.length === 0 || totalValue === 0) {
-    return (
-      <p className="widget-empty" role="status">
-        No outstanding payables in this aging view.
-      </p>
-    );
-  }
+  }, [asOfDate, companyId, hasBalance, metric.available]);
 
   return (
-    <div className="payables-aging-visual">
-      <div className="payables-aging-total">
-        <span>Outstanding payables</span>
-        <strong>{formatIndianRupees(total)}</strong>
-      </div>
-      <div className="payables-aging-bars">
-        {agingBuckets.map(({ key, label }, index) => {
-          const amount = amountByBucket.get(key) ?? "0";
-          const width =
-            totalValue > 0
-              ? Math.max(0, (Number(amount) / totalValue) * 100)
-              : 0;
-          return (
-            <div className="payables-aging-bucket" key={key}>
-              <div>
-                <span>
-                  <i className={`ageing-${index}`} aria-hidden="true" />
-                  {label}
-                </span>
-                <strong>{formatIndianRupees(amount)}</strong>
-              </div>
-              <div className="payables-aging-track" aria-hidden="true">
-                <span
-                  className={`ageing-${index}`}
-                  style={{ width: `${width}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {drilldownLoading ? (
-        <p className="payables-aging-status">Loading payable invoices…</p>
-      ) : drilldown.length > 0 ? (
-        <div className="payables-aging-invoices">
-          <span>Invoice drilldown</span>
-          {drilldown.map((row) => (
-            <div
-              className="payables-aging-invoice"
-              key={`${row.id}-${row.number}`}
-            >
-              <span>{row.number}</span>
-              <strong>{formatIndianRupees(row.balance)}</strong>
-            </div>
-          ))}
-        </div>
+    <>
+      <AgingTable
+        title="Payables ageing"
+        unit="bill"
+        rows={rows}
+        metric={metric}
+        emptyMessage="No outstanding payables in this aging view."
+        emptyDetail={`You have no open bills as of ${asOfDate}.`}
+      />
+      {hasBalance && drilldownLoading ? (
+        <p className="payables-open-status">Loading payable invoices…</p>
+      ) : hasBalance && drilldown.length > 0 ? (
+        <section className="payables-open" aria-label="Open payable invoices">
+          <h3>Open invoices</h3>
+          <ul>
+            {drilldown.map((row) => (
+              <li key={`${row.id}-${row.number}`}>
+                <span>{row.number}</span>
+                <strong>{formatIndianRupees(row.balance)}</strong>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
-    </div>
+    </>
   );
 }
 
-function NeedsAttentionView({ metrics }: { metrics: DashboardSummaryMetrics }) {
-  const items = [
+function NeedsAttentionView({
+  metrics,
+  canViewInvoices,
+}: {
+  metrics: DashboardSummaryMetrics;
+  canViewInvoices: boolean;
+}) {
+  const items: Array<{
+    label: string;
+    hint: string;
+    value: string;
+    tone: "amber" | "purple" | "blue";
+    icon: WidgetIconName;
+    to: string;
+  }> = [
     {
       label: "Pending approvals",
+      hint: "Waiting for a decision",
       value: metrics.pending_approvals.available
         ? String(metricCount(metrics.pending_approvals))
         : "—",
       tone: "amber",
+      icon: "pending",
+      to: "/invoices?status=draft&attention=pending-approval",
     },
     {
       label: "Draft invoices",
+      hint: "Saved, not yet sent to customers",
       value: metrics.draft_invoices.available
         ? String(metricCount(metrics.draft_invoices, "invoice_count"))
         : "—",
       tone: "purple",
+      icon: "draft",
+      to: "/invoices?status=draft",
     },
     {
       label: "Invoices without due date",
+      hint: "Aged from the document date",
       value: metrics.receivables_no_due_date.available
         ? String(metrics.receivables_no_due_date.value.invoice_count)
         : "—",
       tone: "blue",
+      icon: "calendar",
+      to: "/invoices?status=issued&attention=no-due-date",
     },
   ];
+  const allClear = items.every((item) => item.value === "0");
 
   return (
-    <div className="dashboard-insight-list">
-      {items.map((item) => (
-        <div
-          className={`dashboard-insight-row is-${item.tone}`}
-          key={item.label}
-        >
-          <span>{item.label}</span>
-          <strong>{item.value}</strong>
-        </div>
-      ))}
-    </div>
+    <>
+      <ul className="attention-list">
+        {items.map((item) => (
+          <li
+            className={`attention-row is-${item.tone}${
+              Number(item.value) > 0 ? " is-active" : ""
+            }${canViewInvoices ? " is-clickable" : ""}`}
+            key={item.label}
+          >
+            {canViewInvoices ? (
+              <Link className="attention-row-link" to={item.to}>
+                <span className="attention-icon" aria-hidden="true">
+                  <WidgetGlyph name={item.icon} />
+                </span>
+                <span className="attention-copy">
+                  <span className="attention-label">{item.label}</span>
+                  <span className="attention-hint">{item.hint}</span>
+                </span>
+                <strong className="attention-count">{item.value}</strong>
+              </Link>
+            ) : (
+              <>
+                <span className="attention-icon" aria-hidden="true">
+                  <WidgetGlyph name={item.icon} />
+                </span>
+                <span className="attention-copy">
+                  <span className="attention-label">{item.label}</span>
+                  <span className="attention-hint">{item.hint}</span>
+                </span>
+                <strong className="attention-count">{item.value}</strong>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {allClear ? (
+        <p className="attention-clear" role="status">
+          <WidgetGlyph name="check" />
+          Everything is up to date.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -1494,21 +1735,29 @@ function FinanceMetricsTable({
       metric: tax,
       amount: taxAmount,
       note: taxDetail,
+      icon: "tax" as const,
+      tone: "overdue" as const,
     },
     {
       label: "Total invoiced",
       metric: metrics.total_invoiced,
       amount: metricAmount(metrics.total_invoiced),
+      icon: "receipt" as const,
+      tone: "receivables" as const,
     },
     {
       label: "Customer advances",
       metric: metrics.customer_advances,
       amount: metricAmount(metrics.customer_advances),
+      icon: "advances" as const,
+      tone: "collections" as const,
     },
     {
       label: "Customer credits",
       metric: metrics.customer_credits,
       amount: metricAmount(metrics.customer_credits),
+      icon: "credit" as const,
+      tone: "payables" as const,
     },
     {
       label: "Receivables without due date",
@@ -1517,6 +1766,8 @@ function FinanceMetricsTable({
       note: metrics.receivables_no_due_date.available
         ? `${metrics.receivables_no_due_date.value.invoice_count} invoices · document date used for aging`
         : undefined,
+      icon: "calendar" as const,
+      tone: "cash" as const,
     },
     {
       label: "Draft invoices",
@@ -1526,12 +1777,16 @@ function FinanceMetricsTable({
       note: metrics.draft_invoices.available
         ? `${formatIndianRupees(metrics.draft_invoices.value.amount)} in draft value`
         : undefined,
+      icon: "draft" as const,
+      tone: "sales" as const,
     },
     {
       label: "Pending approvals",
       metric: metrics.pending_approvals,
       amount: metricCount(metrics.pending_approvals),
       count: true,
+      icon: "pending" as const,
+      tone: "overdue" as const,
     },
     {
       label: "Estimated GST liability",
@@ -1540,47 +1795,46 @@ function FinanceMetricsTable({
       note: metrics.estimated_gst_liability.available
         ? "Estimate only; not a filing amount."
         : undefined,
+      icon: "gst" as const,
+      tone: "payables" as const,
     },
   ];
 
   return (
-    <div className="data-table-wrap">
-      <table className="dashboard-table">
-        <caption className="sr-only">Additional finance metrics</caption>
-        <thead>
-          <tr>
-            <th scope="col">Metric</th>
-            <th scope="col" className="amount">
-              Value
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr key={item.label}>
-              <th scope="row">
-                {item.label}
-                {item.note ? (
-                  <small className="dashboard-metric-note">{item.note}</small>
-                ) : null}
-                {!item.metric.available ? (
-                  <small className="dashboard-metric-note">
-                    {unavailableReason(item.metric.reason)}
-                  </small>
-                ) : null}
-              </th>
-              <td className="amount">
-                {item.amount === undefined
-                  ? "Unavailable"
-                  : item.count
-                    ? item.amount
-                    : formatIndianRupees(item.amount)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <dl className="metric-grid">
+      {items.map((item) => {
+        const unavailable = item.amount === undefined;
+        const zero = !unavailable && Number(item.amount) === 0;
+        return (
+          <div
+            className={`metric-card tone-${item.tone}${zero ? " is-zero" : ""}${unavailable ? " is-unavailable" : ""}`}
+            key={item.label}
+          >
+            <dt>
+              <span className="metric-card-icon" aria-hidden="true">
+                <WidgetGlyph name={item.icon} />
+              </span>
+              {item.label}
+            </dt>
+            <dd className="metric-card-value">
+              {item.amount === undefined
+                ? "Unavailable"
+                : item.count
+                  ? item.amount
+                  : formatIndianRupees(item.amount)}
+            </dd>
+            {item.note ? (
+              <dd className="metric-card-note">{item.note}</dd>
+            ) : null}
+            {!item.metric.available ? (
+              <dd className="metric-card-note">
+                {unavailableReason(item.metric.reason)}
+              </dd>
+            ) : null}
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -2140,19 +2394,10 @@ function DashboardPageContent({
           permissionsAvailable={permissionsAvailable}
         />
         <DashboardWidget
-          title="Top Customers"
-          size="third"
-          className="dashboard-top-customer-widget"
-        >
-          <DashboardTopCustomers
-            metric={metrics.top_customers}
-            canViewCustomers={
-              permissionsAvailable && can("party.view", permissions)
-            }
-          />
-        </DashboardWidget>
-        <DashboardWidget
           title="Receivables ageing"
+          subtitle="Open invoices by days past due"
+          icon="receivables"
+          tone="receivables"
           size="half"
           className="dashboard-ageing-widget"
         >
@@ -2160,19 +2405,26 @@ function DashboardPageContent({
             title="Receivables ageing"
             rows={getAgingRows(metrics.receivables_aging)}
             metric={metrics.receivables_aging}
+            emptyDetail={`Nothing is owed to you as of ${data.meta.as_of_date}.`}
           />
-          {noDueDate.available ? (
+          {noDueDate.available && noDueDate.value.invoice_count > 0 ? (
             <p className="dashboard-summary-note">
               {formatIndianRupees(noDueDate.value.amount)} across{" "}
-              {noDueDate.value.invoice_count} invoices have no due date;
-              document date is used for aging.
+              {noDueDate.value.invoice_count}{" "}
+              {noDueDate.value.invoice_count === 1
+                ? "invoice has"
+                : "invoices have"}{" "}
+              no due date; document date is used for aging.
             </p>
           ) : null}
         </DashboardWidget>
         <DashboardWidget
           title="Payables ageing"
+          subtitle="Open bills by days past due"
+          icon="payables"
+          tone="payables"
           size="half"
-          className="dashboard-payables-widget"
+          className="dashboard-ageing-widget dashboard-payables-widget"
         >
           <PayablesAgingView
             companyId={data.meta.company_id}
@@ -2182,37 +2434,70 @@ function DashboardPageContent({
           />
         </DashboardWidget>
         <DashboardWidget
-          title="Cash flow"
-          size="third"
-          className="dashboard-status-widget is-cash"
+          title="Top Customers"
+          subtitle="Ranked by outstanding balance"
+          icon="people"
+          tone="collections"
+          size="half"
+          className="dashboard-top-customer-widget"
         >
-          <div className="dashboard-status-visual">
-            <span className="dashboard-status-orbit" aria-hidden="true" />
-            <strong>Not available</strong>
-            <p>Cash flow is not supported in the verified dashboard feed.</p>
-          </div>
+          <DashboardTopCustomers
+            metric={metrics.top_customers}
+            canViewCustomers={
+              permissionsAvailable && can("party.view", permissions)
+            }
+            receivablesTotal={
+              metrics.receivables.available
+                ? Number(metrics.receivables.value.amount)
+                : undefined
+            }
+          />
         </DashboardWidget>
         <DashboardWidget
           title="Needs attention"
-          size="third"
-          className="dashboard-status-widget is-attention"
+          subtitle="Items waiting on you"
+          icon="alert"
+          tone="overdue"
+          size="half"
+          className="dashboard-attention-widget"
         >
-          <NeedsAttentionView metrics={metrics} />
+          <NeedsAttentionView
+            metrics={metrics}
+            canViewInvoices={
+              permissionsAvailable && can("sales.view", permissions)
+            }
+          />
+        </DashboardWidget>
+        <DashboardWidget
+          title="Cash flow"
+          subtitle="Money in and out"
+          icon="cash"
+          tone="cash"
+          size="half"
+          className="dashboard-compact-widget"
+        >
+          <WidgetEmpty icon="cash" title="Not available" compact tone="cash">
+            Cash flow is not supported in the verified dashboard feed.
+          </WidgetEmpty>
         </DashboardWidget>
         <DashboardWidget
           title="Recent activity"
-          size="third"
-          className="dashboard-status-widget is-activity"
+          subtitle="Audit and approval events"
+          icon="activity"
+          tone="sales"
+          size="half"
+          className="dashboard-compact-widget"
         >
-          <div className="dashboard-status-visual">
-            <span className="dashboard-status-orbit" aria-hidden="true" />
-            <strong>Awaiting feed</strong>
-            <p>
-              Audit and approval APIs are not yet a normalized dashboard feed.
-            </p>
-          </div>
+          <WidgetEmpty icon="activity" title="Awaiting feed" compact tone="sales">
+            Audit and approval APIs are not yet a normalized dashboard feed.
+          </WidgetEmpty>
         </DashboardWidget>
-        <DashboardWidget title="Additional finance metrics">
+        <DashboardWidget
+          title="Additional finance metrics"
+          subtitle="Tax, advances, credits and pending work"
+          icon="list"
+          tone="neutral"
+        >
           <FinanceMetricsTable metrics={metrics} />
         </DashboardWidget>
       </div>
@@ -2763,9 +3048,8 @@ export function DashboardSummaryView({
               ["Quick Actions", "third"],
               ["Receivables ageing", "half"],
               ["Payables ageing", "half"],
-              ["Cash flow", "third"],
-              ["Needs attention", "third"],
-              ["Recent activity", "third"],
+              ["Top Customers", "half"],
+              ["Needs attention", "half"],
               ["Additional finance metrics", "full"],
             ] as const
           ).map(([title, size]) => (

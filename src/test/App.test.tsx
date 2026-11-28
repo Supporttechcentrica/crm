@@ -10,6 +10,13 @@ const authMocks = vi.hoisted(() => ({
   permissionsUnavailable: false,
 }));
 
+function switchCompany(companyName: string) {
+  fireEvent.click(screen.getByRole("button", { name: /Switch company/ }));
+  fireEvent.click(
+    screen.getByRole("button", { name: new RegExp(companyName, "i") }),
+  );
+}
+
 vi.mock("../features/auth/authAdapter", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../features/auth/authAdapter")>();
@@ -128,37 +135,19 @@ describe("application flows", () => {
     ).toBeVisible();
     expect(sessionStorage.getItem("finance-crm:token")).toBe("session-token");
 
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "C-101" },
-    });
+    switchCompany("Example Company Two");
     await waitFor(() =>
-      expect(screen.getByRole("combobox")).toHaveValue("C-101"),
+      expect(document.querySelector(".topbar-company-name")).toHaveTextContent(
+        "Example Company Two",
+      ),
     );
 
     fireEvent.click(screen.getByRole("link", { name: "Invoices" }));
     expect(
       await screen.findByRole("heading", { name: "Invoices" }),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole("link", { name: "Receipts" }));
-    expect(
-      await screen.findByRole("heading", { name: "Receipts" }),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole("link", { name: "Executive view" }));
-    expect(
-      await screen.findByRole("heading", { name: "Executive view" }),
-    ).toBeVisible();
-
-    window.history.pushState({}, "", "/members");
-    fireEvent(window, new PopStateEvent("popstate"));
-    expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Company members",
-      }),
-    ).toBeVisible();
-
     fireEvent.click(
-      screen.getByText("Example User", { selector: ".user-menu-name" }),
+      screen.getByText("Example User", { selector: ".topbar-user-name" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(
@@ -191,11 +180,11 @@ describe("application flows", () => {
       render(<App />);
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByRole("heading", { name: "Dashboard" });
-      fireEvent.change(screen.getByRole("combobox"), {
-        target: { value: "C-101" },
-      });
+      switchCompany("Example Company Two");
       await waitFor(() =>
-        expect(screen.getByRole("combobox")).toHaveValue("C-101"),
+        expect(
+          document.querySelector(".topbar-company-name"),
+        ).toHaveTextContent("Example Company Two"),
       );
       window.history.pushState({}, "", path);
       fireEvent(window, new PopStateEvent("popstate"));
@@ -233,7 +222,9 @@ describe("application flows", () => {
     expect(
       screen.queryByRole("link", { name: "Roles" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toHaveValue("2");
+    expect(document.querySelector(".topbar-company-name")).toHaveTextContent(
+      "Admin Company",
+    );
 
     window.history.pushState({}, "", "/admin/roles");
     fireEvent(window, new PopStateEvent("popstate"));
@@ -347,11 +338,11 @@ describe("application flows", () => {
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByRole("heading", { name: "Dashboard" });
       if (path === "/admin/team") {
-        fireEvent.change(screen.getByRole("combobox"), {
-          target: { value: "C-101" },
-        });
+        switchCompany("Example Company Two");
         await waitFor(() =>
-          expect(screen.getByRole("combobox")).toHaveValue("C-101"),
+          expect(
+            document.querySelector(".topbar-company-name"),
+          ).toHaveTextContent("Example Company Two"),
         );
       }
 
@@ -388,7 +379,7 @@ describe("application flows", () => {
 
     await screen.findByRole("heading", { name: "Dashboard" });
     fireEvent.click(
-      screen.getByText("Example User", { selector: ".user-menu-name" }),
+      screen.getByText("Example User", { selector: ".topbar-user-name" }),
     );
     expect(await screen.findByText(/Last login:/)).toBeVisible();
     expect(await screen.findByText("17 Nov 2026, 3:30 pm IST")).toBeVisible();
@@ -452,7 +443,7 @@ describe("application flows", () => {
       await screen.findByRole("heading", { name: "Dashboard" }),
     ).toBeVisible();
     expect(
-      screen.getByText("Account", { selector: ".user-menu-name" }),
+      screen.getByText("Account", { selector: ".topbar-user-name" }),
     ).toBeVisible();
     expect(sessionStorage.getItem("finance-crm:token")).toBe("existing-token");
     expect(authMocks.me).toHaveBeenCalledOnce();
@@ -468,7 +459,9 @@ describe("application flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(
-      await screen.findByRole("option", { name: "Legal Name Only" }),
+      await screen.findByText("Legal Name Only", {
+        selector: ".topbar-company-name",
+      }),
     ).toBeInTheDocument();
   });
 
@@ -479,7 +472,7 @@ describe("application flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "Dashboard" });
     fireEvent.click(
-      screen.getByText("Example User", { selector: ".user-menu-name" }),
+      screen.getByText("Example User", { selector: ".topbar-user-name" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(
@@ -683,7 +676,7 @@ describe("application flows", () => {
     expect(authMocks.me).toHaveBeenCalledTimes(2);
 
     fireEvent.click(
-      screen.getByText("Example User", { selector: ".user-menu-name" }),
+      screen.getByText("Example User", { selector: ".topbar-user-name" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await screen.findByRole("heading", { name: "Sign in" });

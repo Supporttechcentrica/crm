@@ -375,6 +375,12 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     ? requestedType
     : "sales_invoice";
   const statusParam = searchParams.get("status") ?? "all";
+  const requestedAttention = searchParams.get("attention");
+  const attentionFilter =
+    requestedAttention === "pending-approval" ||
+    requestedAttention === "no-due-date"
+      ? requestedAttention
+      : "";
   const partyParam = searchParams.get("party_id") ?? "";
   const fromDate = searchParams.get("from_date") ?? "";
   const toDate = searchParams.get("to_date") ?? "";
@@ -420,6 +426,13 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     pageSize,
   ]);
   const loading = settledRequestKey !== requestKey;
+  const visibleRows = rows.filter((row) => {
+    if (attentionFilter === "pending-approval")
+      return row.status === "draft" && row.approval_status === "pending";
+    if (attentionFilter === "no-due-date")
+      return row.status === "issued" && !row.due_date;
+    return true;
+  });
   const error =
     (requestError?.key === requestKey ? requestError.message : "") ||
     (partyRequestError?.companyId === companyId
@@ -505,6 +518,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     if (value === "" || (value === "all" && key !== "document_type"))
       next.delete(key);
     else next.set(key, value);
+    if (key === "status" || key === "document_type")
+      next.delete("attention");
     setSearchParams(next);
     setCursor("");
     setPreviousCursors([]);
@@ -515,12 +530,18 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     statusParam !== "all" ||
     partyParam !== "" ||
     fromDate !== "" ||
-    toDate !== "";
+    toDate !== "" ||
+    attentionFilter !== "";
   const clearFilters = () => {
     const next = new URLSearchParams(searchParams);
-    ["document_type", "status", "party_id", "from_date", "to_date"].forEach(
-      (key) => next.delete(key),
-    );
+    [
+      "document_type",
+      "status",
+      "party_id",
+      "from_date",
+      "to_date",
+      "attention",
+    ].forEach((key) => next.delete(key));
     setSearchParams(next);
     setCursor("");
     setPreviousCursors([]);
@@ -669,7 +690,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
 
       <div className="invoice-list-meta">
         <p aria-live="polite">
-          {rows.length}{" "}
+          {visibleRows.length}{" "}
           {typeParam === "sales_invoice" ? "invoices" : "documents"} on this
           page
         </p>
@@ -729,14 +750,20 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             Retry
           </button>
         </div>
-      ) : rows.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="invoice-state-panel">
           <span className="invoice-empty-mark" aria-hidden="true">
             □
           </span>
-          <h2>No matching documents</h2>
+          <h2>
+            {attentionFilter
+              ? "No matching invoices on this page"
+              : "No matching documents"}
+          </h2>
           <p>
-            {hasFilters
+            {attentionFilter && nextCursor
+              ? "Use Next to check the next page of invoices."
+              : hasFilters
               ? "Try changing the filters or clear them to see more documents."
               : "Create your first invoice to see it here."}
           </p>
@@ -781,7 +808,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {visibleRows.map((row) => {
                 const customerName =
                   row.party?.display_name ?? `Customer ${row.party_id}`;
                 const amount =

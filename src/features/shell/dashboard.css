@@ -252,13 +252,14 @@
 }
 
 .dashboard-body .dashboard-widget {
+  --widget-pad: 20px;
   display: flex;
   min-width: 0;
   flex-direction: column;
   grid-column: span 12;
-  padding: 20px;
+  padding: var(--widget-pad);
   border: 1px solid var(--color-border);
-  border-radius: var(--db-radius);
+  border-radius: 14px;
   background: var(--color-surface);
   box-shadow: var(--db-shadow);
 }
@@ -623,203 +624,272 @@
   transform: translateX(2px);
 }
 
-/* Top customers */
-.dashboard-body .dashboard-top-customers {
+/* --------------------------------------------------------------------------
+   Widget header — one hairline-divided header shared by every card
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .dashboard-widget > .widget-heading {
+  min-height: 40px;
+  margin: calc(var(--widget-pad) * -1) calc(var(--widget-pad) * -1) 18px;
+  padding: 14px var(--widget-pad);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dashboard-body .widget-heading h2 {
+  font-size: 15px;
+}
+
+.dashboard-body .widget-heading-text {
   display: grid;
-  gap: 10px;
+  min-width: 0;
+  gap: 2px;
+}
+
+.dashboard-body .widget-heading-text p {
+  margin: 0;
+}
+
+/* Empty states stretch to fill the card so paired widgets stay level */
+.dashboard-body .dashboard-widget > .widget-empty-state,
+.dashboard-body .dashboard-widget--half > .widget-empty {
+  flex: 1;
+}
+
+.dashboard-body .widget-empty-state {
+  display: flex;
+  min-height: 132px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 12px;
+  background: var(--color-surface-muted);
+  text-align: center;
+}
+
+.dashboard-body .widget-empty-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  color: var(--color-muted);
+  background: var(--color-surface);
+}
+
+.dashboard-body .widget-empty-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.dashboard-body .widget-empty-state.is-positive .widget-empty-icon {
+  border-color: color-mix(in srgb, var(--age-0) 35%, transparent);
+  color: var(--age-0);
+  background: color-mix(in srgb, var(--age-0) 12%, var(--color-surface));
+}
+
+.dashboard-body .widget-empty-copy {
+  min-width: 0;
+}
+
+.dashboard-body .widget-empty-copy strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.dashboard-body .widget-empty-copy p {
+  max-width: 38ch;
+  margin: 4px auto 0;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* compact: icon beside text, for "not available yet" placeholders */
+.dashboard-body .widget-empty-state.is-compact {
+  min-height: 0;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 16px;
+  text-align: left;
+}
+
+.dashboard-body .widget-empty-state.is-compact .widget-empty-copy p {
+  margin: 2px 0 0;
+}
+
+/* --------------------------------------------------------------------------
+   Top customers
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .dashboard-top-customers {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .dashboard-body .dashboard-top-customers ol {
   display: grid;
-  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.dashboard-body .dashboard-top-customers li + li {
+  border-top: 1px solid var(--color-border);
+}
+
 .dashboard-body .dashboard-customer-row {
   display: grid;
   min-width: 0;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  min-height: 64px;
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--color-border);
+  gap: 14px;
+  margin: 0 -8px;
+  padding: 12px 8px;
+  border-radius: 10px;
   color: var(--color-text);
   text-decoration: none;
-}
-
-.dashboard-body .dashboard-top-customers li:last-child .dashboard-customer-row {
-  border-bottom: 0;
+  transition: background-color 120ms ease-out;
 }
 
 .dashboard-body a.dashboard-customer-row:hover {
-  border-radius: 8px;
   background: var(--color-surface-muted);
 }
 
 .dashboard-body .dashboard-customer-avatar {
   display: grid;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   place-items: center;
-  border: 1px solid var(--color-border);
   border-radius: 50%;
   color: var(--tone-receivables);
   background: color-mix(
     in srgb,
-    var(--tone-receivables) 10%,
+    var(--tone-receivables) 12%,
     var(--color-surface)
   );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--tone-receivables) 22%, transparent);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
-.dashboard-body .dashboard-customer-copy,
-.dashboard-body .dashboard-customer-outstanding {
+.dashboard-body .dashboard-customer-copy {
   display: grid;
   min-width: 0;
-  gap: 2px;
+  gap: 3px;
 }
 
 .dashboard-body .dashboard-customer-copy strong {
+  display: -webkit-box;
   overflow: hidden;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.dashboard-body .dashboard-customer-copy > span,
-.dashboard-body .dashboard-customer-outstanding > span {
+.dashboard-body .dashboard-customer-copy > span {
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
-.dashboard-body .dashboard-customer-outstanding {
-  justify-items: end;
-  text-align: right;
+.dashboard-body .dashboard-customer-meter {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--color-border);
 }
 
-.dashboard-body .dashboard-customer-outstanding strong {
-  font-size: 13px;
+.dashboard-body .dashboard-customer-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--tone-receivables);
+}
+
+.dashboard-body .dashboard-customer-amount {
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .dashboard-body .dashboard-customer-all {
-  display: grid;
-  width: 100%;
-  min-height: 38px;
-  place-items: center;
-  margin-top: 4px;
-  border: 1px solid rgb(122 60 255 / 28%);
-  border-radius: 8px;
-  color: #fff;
-  background: linear-gradient(135deg, #6f3fd3, #8a4fe5);
-  box-shadow: 0 8px 18px -12px rgb(122 60 255 / 70%);
-  font-size: 12px;
-  font-weight: 750;
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  color: var(--color-accent-strong);
+  background: var(--color-surface);
+  font-size: 13px;
+  font-weight: 650;
   text-decoration: none;
-  transition:
-    filter 140ms ease-out,
-    transform 140ms ease-out;
+  transition: background-color 120ms ease-out;
+}
+
+.dashboard-body .dashboard-customer-all svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 120ms ease-out;
 }
 
 .dashboard-body .dashboard-customer-all:hover {
-  filter: brightness(1.08);
-  transform: translateY(-1px);
+  background: var(--color-accent-tint);
 }
 
-.dashboard-body .dashboard-top-customer-widget,
-.dashboard-body .dashboard-ageing-widget {
-  overflow: hidden;
-  border-color: color-mix(
-    in srgb,
-    var(--tone-receivables) 18%,
-    var(--color-border)
-  );
+.dashboard-body .dashboard-customer-all:hover svg {
+  transform: translateX(2px);
 }
 
-.dashboard-body .dashboard-top-customer-widget .widget-heading,
-.dashboard-body .dashboard-ageing-widget .widget-heading {
-  margin: -20px -20px 16px;
-  padding: 15px 20px;
-  border-bottom: 1px solid rgb(255 255 255 / 10%);
-  color: #fff;
-  background: linear-gradient(135deg, #34304c, #242a42);
-}
-
-.dashboard-body .dashboard-top-customer-widget .widget-heading h2,
-.dashboard-body .dashboard-ageing-widget .widget-heading h2 {
-  color: #fff;
-  font-size: 15px;
-  font-weight: 750;
-}
-
-.dashboard-body .dashboard-top-customer-widget .widget-heading h2::before {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: #b69cff;
-  box-shadow: 0 0 0 4px rgb(182 156 255 / 12%);
-  content: "";
-  vertical-align: 2px;
-}
-
-.dashboard-body .dashboard-customer-row {
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  margin-bottom: 6px;
-  padding: 8px 10px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--tone-receivables) 5%, var(--color-surface)),
-    var(--color-surface)
-  );
-}
-
-.dashboard-body .dashboard-customer-avatar {
-  width: 46px;
-  height: 46px;
-  border: 0;
-  color: #fff;
-  background: linear-gradient(135deg, #6652b8, #3f68c5);
-  box-shadow: 0 8px 18px -12px rgb(63 104 197 / 80%);
-}
-
-.dashboard-body .dashboard-customer-outstanding {
-  min-width: 106px;
-  padding: 7px 8px;
-  border-radius: 8px;
-  background: var(--color-surface-muted);
-}
-
-.dashboard-body .dashboard-customer-outstanding strong {
-  color: var(--tone-receivables);
-  font-size: 14px;
+.dashboard-body .dashboard-customer-row:focus-visible,
+.dashboard-body .dashboard-customer-all:focus-visible {
+  outline: 2px solid var(--color-accent-strong);
+  outline-offset: 2px;
 }
 
 /* --------------------------------------------------------------------------
-   Ageing
+   Ageing (receivables + payables share one layout)
    -------------------------------------------------------------------------- */
+
+.dashboard-body .dashboard-ageing-widget {
+  container: ageing / inline-size;
+}
+
+.dashboard-body .ageing-panel {
+  display: grid;
+  gap: 16px;
+}
 
 .dashboard-body .ageing-bar {
   display: flex;
-  height: 12px;
+  height: 10px;
   gap: 2px;
-  margin: 2px 0 14px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 99px;
   background: var(--color-surface-muted);
   box-shadow: inset 0 0 0 1px var(--color-border);
 }
 
 .dashboard-body .ageing-segment {
   min-width: 4px;
-  border-radius: 6px;
+  border-radius: 99px;
 }
 
 .dashboard-body .ageing-0 {
@@ -838,256 +908,235 @@
   background: var(--age-4);
 }
 
-.dashboard-body .chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 14px;
-  color: var(--color-muted);
+.dashboard-body .dashboard-table.ageing-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dashboard-body .dashboard-table.ageing-table th,
+.dashboard-body .dashboard-table.ageing-table td {
+  padding: 11px 8px;
+}
+
+.dashboard-body .dashboard-table.ageing-table th:first-child,
+.dashboard-body .dashboard-table.ageing-table td:first-child {
+  padding-left: 0;
+}
+
+.dashboard-body .dashboard-table.ageing-table th:last-child,
+.dashboard-body .dashboard-table.ageing-table td:last-child {
+  padding-right: 0;
+}
+
+.dashboard-body .dashboard-table.ageing-table thead th {
+  padding-top: 0;
+  padding-bottom: 10px;
   font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
-.dashboard-body .legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 7px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-surface-muted);
+.dashboard-body .dashboard-table.ageing-table tbody th {
+  white-space: nowrap;
 }
 
-.dashboard-body .legend-dot {
+.dashboard-body .dashboard-table.ageing-table .amount {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dashboard-body .ageing-dot {
+  display: inline-block;
   width: 8px;
   height: 8px;
+  margin-right: 10px;
   border-radius: 50%;
+  vertical-align: 1px;
 }
 
-.dashboard-body .dashboard-payables-widget {
-  overflow: hidden;
-  border-color: rgb(91 67 201 / 22%);
-}
-
-.dashboard-body .dashboard-payables-widget .widget-heading {
-  margin: -20px -20px 18px;
-  padding: 15px 20px;
-  color: #fff;
-  background: linear-gradient(135deg, #3d315f, #242d55);
-}
-
-.dashboard-body .dashboard-payables-widget .widget-heading h2 {
-  color: #fff;
-  font-size: 15px;
-}
-
-.payables-aging-visual {
-  display: grid;
-  gap: 16px;
-}
-
-.payables-aging-total {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid rgb(91 67 201 / 18%);
-  border-radius: 10px;
-  background: linear-gradient(
-    135deg,
-    rgb(91 67 201 / 10%),
-    var(--color-surface-muted)
-  );
-}
-
-.payables-aging-total span {
+/* empty buckets recede so the ones that hold money stand out */
+.dashboard-body .dashboard-table.ageing-table tr.is-zero th,
+.dashboard-body .dashboard-table.ageing-table tr.is-zero td {
   color: var(--color-muted);
-  font-size: 12px;
 }
 
-.payables-aging-total strong {
-  color: #5b43c9;
-  font-size: 21px;
-  font-variant-numeric: tabular-nums;
+.dashboard-body .dashboard-table.ageing-table tr.is-zero .ageing-dot {
+  opacity: 0.4;
 }
 
-.payables-aging-bars {
-  display: grid;
+.dashboard-body .dashboard-table.ageing-table .is-total th,
+.dashboard-body .dashboard-table.ageing-table .is-total td {
+  border-top: 1px solid var(--color-border-strong);
+  border-bottom: 0;
+  background: transparent;
+  font-weight: 700;
+}
+
+.dashboard-body .dashboard-table.ageing-table td.ageing-share,
+.dashboard-body .dashboard-table.ageing-table th.ageing-share {
+  width: 34%;
+  min-width: 120px;
+  padding-left: 18px;
+}
+
+.dashboard-body .ageing-share-inner {
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
 
-.payables-aging-bucket {
-  display: grid;
-  gap: 5px;
-}
-
-.payables-aging-bucket > div:first-child {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.payables-aging-bucket > div:first-child span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-muted);
-}
-
-.payables-aging-bucket i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.payables-aging-track {
-  height: 7px;
+.dashboard-body .ageing-meter {
+  display: block;
+  height: 6px;
+  flex: 1;
   overflow: hidden;
   border-radius: 99px;
-  background: var(--color-surface-muted);
+  background: var(--color-border);
 }
 
-.payables-aging-track span {
+.dashboard-body .ageing-meter > span {
   display: block;
   height: 100%;
   border-radius: 99px;
 }
 
-.payables-aging-invoices {
-  display: grid;
-  gap: 6px;
-  padding-top: 12px;
+.dashboard-body .ageing-percent {
+  min-width: 32px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* narrow cards drop the share column rather than squeezing the numbers */
+@container ageing (max-width: 440px) {
+  .dashboard-body .dashboard-table.ageing-table .ageing-share {
+    display: none;
+  }
+}
+
+.dashboard-body .dashboard-ageing-widget .dashboard-summary-note {
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+/* open payable invoices under the payables table */
+.dashboard-body .payables-open {
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid var(--color-border);
 }
 
-.payables-aging-invoices > span {
+.dashboard-body .payables-open h3 {
+  margin: 0 0 4px;
   color: var(--color-muted);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.payables-aging-invoice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
   font-size: 12px;
+  font-weight: 600;
 }
 
-.payables-aging-status {
+.dashboard-body .payables-open ul {
   margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-body .payables-open li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 13px;
+}
+
+.dashboard-body .payables-open li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.dashboard-body .payables-open strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-body .payables-open-status {
+  margin: 14px 0 0;
   color: var(--color-muted);
   font-size: 12px;
 }
 
-.dashboard-body .dashboard-status-widget {
-  position: relative;
-  overflow: hidden;
-  color: #fff;
-  background: linear-gradient(135deg, #25283a, #171a27);
-  border-color: transparent;
-}
+/* --------------------------------------------------------------------------
+   Needs attention — colour appears only when a count is above zero
+   -------------------------------------------------------------------------- */
 
-.dashboard-body .dashboard-status-widget .widget-heading {
-  margin: -20px -20px 16px;
-  padding: 15px 20px;
-  border-bottom: 1px solid rgb(255 255 255 / 10%);
-}
-
-.dashboard-body .dashboard-status-widget .widget-heading h2 {
-  color: #fff;
-  font-size: 15px;
-}
-
-.dashboard-status-visual {
-  position: relative;
-  display: grid;
-  min-height: 148px;
-  align-content: center;
-  padding: 18px 18px 18px 82px;
-  border: 1px solid rgb(255 255 255 / 8%);
-  border-radius: 12px;
-  background: rgb(255 255 255 / 4%);
-}
-
-.dashboard-status-orbit {
-  position: absolute;
-  left: 18px;
-  width: 48px;
-  height: 48px;
-  border: 8px solid rgb(255 255 255 / 8%);
-  border-top-color: #aab7ff;
-  border-radius: 50%;
-  transform: rotate(-20deg);
-}
-
-.dashboard-status-visual strong {
-  font-size: 15px;
-}
-
-.dashboard-status-visual p {
-  max-width: 220px;
-  margin: 5px 0 0;
-  color: rgb(255 255 255 / 68%);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.dashboard-insight-list {
-  display: grid;
-  gap: 8px;
-}
-
-.dashboard-insight-row {
+.dashboard-body .attention-list {
   display: flex;
-  min-height: 44px;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-body .attention-row {
+  --tone: var(--tone-neutral);
+  display: flex;
+  min-height: 60px;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 6%);
-  color: rgb(255 255 255 / 88%);
+  gap: 16px;
+}
+
+.dashboard-body .attention-row + .attention-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.dashboard-body .attention-row.is-amber {
+  --tone: var(--tone-overdue);
+}
+.dashboard-body .attention-row.is-purple {
+  --tone: var(--tone-sales);
+}
+.dashboard-body .attention-row.is-blue {
+  --tone: var(--tone-receivables);
+}
+
+.dashboard-body .attention-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.dashboard-body .attention-label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.dashboard-body .attention-hint {
+  color: var(--color-muted);
   font-size: 12px;
 }
 
-.dashboard-insight-row strong {
+.dashboard-body .attention-count {
   display: grid;
-  width: 32px;
-  height: 32px;
+  min-width: 40px;
+  height: 34px;
+  flex: none;
   place-items: center;
-  border-radius: 8px;
-  color: #fff;
-  background: rgb(255 255 255 / 12%);
-  font-size: 14px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
-.dashboard-insight-row.is-amber strong {
-  background: #c98a0a;
-}
-
-.dashboard-insight-row.is-purple strong {
-  background: #7c4dcb;
-}
-
-.dashboard-insight-row.is-blue strong {
-  background: #3f68c5;
-}
-
-.dashboard-body .dashboard-status-widget.is-attention {
-  background: linear-gradient(135deg, #423015, #242231);
-}
-
-.dashboard-body .dashboard-status-widget.is-activity {
-  background: linear-gradient(135deg, #18374a, #202536);
+.dashboard-body .attention-row.is-active .attention-count {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 13%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent);
 }
 
 /* --------------------------------------------------------------------------
@@ -1152,40 +1201,6 @@
   letter-spacing: normal;
   line-height: 1.4;
   text-transform: none;
-}
-
-.dashboard-body .dashboard-ageing-widget .data-table-wrap {
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--color-surface);
-}
-
-.dashboard-body .dashboard-ageing-widget .dashboard-table {
-  border-collapse: collapse;
-}
-
-.dashboard-body .dashboard-ageing-widget .dashboard-table thead {
-  background: var(--color-surface-muted);
-}
-
-.dashboard-body
-  .dashboard-ageing-widget
-  .dashboard-table
-  tbody
-  tr:nth-child(even) {
-  background: color-mix(
-    in srgb,
-    var(--tone-receivables) 3%,
-    var(--color-surface)
-  );
-}
-
-.dashboard-body .dashboard-ageing-widget .dashboard-table .is-total th,
-.dashboard-body .dashboard-ageing-widget .dashboard-table .is-total td {
-  border-top: 1px solid rgb(21 105 168 / 20%);
-  color: #fff;
-  background: linear-gradient(135deg, #34304c, #242a42);
 }
 
 /* --------------------------------------------------------------------------
@@ -1327,7 +1342,7 @@
   }
 
   .dashboard-body .dashboard-widget {
-    padding: 16px;
+    --widget-pad: 16px;
   }
 
   .dashboard-body .widget-heading.financial-flow-heading {
@@ -1763,4 +1778,542 @@
   .dashboard-body .dashboard-stat-value {
     font-size: 18px;
   }
+}
+
+
+/* ==========================================================================
+   Section polish
+   Ageing, Top customers, Needs attention, placeholders, Finance metrics.
+   Appended last so it layers over the rules above.
+   ========================================================================== */
+
+/* ---- tone helper (sets --tone for chips; falls back to neutral) ---- */
+.dashboard-body .tone-sales { --tone: var(--tone-sales); }
+.dashboard-body .tone-collections { --tone: var(--tone-collections); }
+.dashboard-body .tone-receivables { --tone: var(--tone-receivables); }
+.dashboard-body .tone-payables { --tone: var(--tone-payables); }
+.dashboard-body .tone-overdue { --tone: var(--tone-overdue); }
+.dashboard-body .tone-cash { --tone: var(--tone-cash); }
+.dashboard-body .tone-neutral { --tone: var(--tone-neutral); }
+
+/* ---- shared card + header ---- */
+.dashboard-body .dashboard-widget {
+  transition:
+    box-shadow 160ms ease-out,
+    border-color 160ms ease-out;
+}
+
+.dashboard-body .dashboard-widget:hover {
+  box-shadow: var(--db-shadow-hover);
+}
+
+.dashboard-body .dashboard-widget > .widget-heading {
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(
+    180deg,
+    var(--color-surface-muted),
+    var(--color-surface)
+  );
+}
+
+.dashboard-body .widget-heading-main {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.dashboard-body .widget-heading-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--tone, var(--tone-neutral));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tone, var(--tone-neutral)) 18%, var(--color-surface)),
+    color-mix(in srgb, var(--tone, var(--tone-neutral)) 7%, var(--color-surface))
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--tone, var(--tone-neutral)) 24%, transparent);
+}
+
+.dashboard-body .widget-heading-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* ---- ageing: headline total + chips, chunkier bar ---- */
+.dashboard-body .ageing-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.dashboard-body .ageing-summary-main {
+  display: grid;
+  gap: 3px;
+}
+
+.dashboard-body .ageing-summary-label {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dashboard-body .ageing-summary-value {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.dashboard-body .ageing-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dashboard-body .ageing-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dashboard-body .ageing-chip.is-good,
+.dashboard-body .ageing-chip.is-warn {
+  --chip: var(--age-0);
+  color: var(--chip);
+  background: color-mix(in srgb, var(--chip) 11%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip) 28%, transparent);
+}
+
+.dashboard-body .ageing-chip.is-warn {
+  --chip: var(--age-3);
+}
+
+.dashboard-body .ageing-chip.is-good::before,
+.dashboard-body .ageing-chip.is-warn::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--chip);
+  content: "";
+}
+
+.dashboard-body .ageing-bar {
+  height: 12px;
+}
+
+.dashboard-body .ageing-meter {
+  height: 8px;
+  background: var(--color-surface-muted);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.dashboard-body .ageing-dot {
+  width: 9px;
+  height: 9px;
+}
+
+.dashboard-body .ageing-dot.ageing-0 { box-shadow: 0 0 0 3px color-mix(in srgb, var(--age-0) 18%, transparent); }
+.dashboard-body .ageing-dot.ageing-1 { box-shadow: 0 0 0 3px color-mix(in srgb, var(--age-1) 18%, transparent); }
+.dashboard-body .ageing-dot.ageing-2 { box-shadow: 0 0 0 3px color-mix(in srgb, var(--age-2) 18%, transparent); }
+.dashboard-body .ageing-dot.ageing-3 { box-shadow: 0 0 0 3px color-mix(in srgb, var(--age-3) 18%, transparent); }
+.dashboard-body .ageing-dot.ageing-4 { box-shadow: 0 0 0 3px color-mix(in srgb, var(--age-4) 18%, transparent); }
+
+.dashboard-body .dashboard-table.ageing-table thead th {
+  color: var(--color-muted);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.dashboard-body .dashboard-table.ageing-table tbody tr:not(.is-zero) .amount,
+.dashboard-body .dashboard-table.ageing-table tbody tr:not(.is-zero) th {
+  font-weight: 650;
+}
+
+.dashboard-body .dashboard-table.ageing-table .is-total th,
+.dashboard-body .dashboard-table.ageing-table .is-total td {
+  border-top: 0;
+  background: var(--color-surface-muted);
+}
+
+.dashboard-body .dashboard-table.ageing-table .is-total th {
+  padding-left: 12px;
+  border-radius: 10px 0 0 10px;
+}
+
+.dashboard-body .dashboard-table.ageing-table .is-total td:last-child {
+  padding-right: 12px;
+  border-radius: 0 10px 10px 0;
+}
+
+/* ---- positive empty state (no payables) ---- */
+.dashboard-body .widget-empty-state {
+  border-radius: 14px;
+}
+
+.dashboard-body .widget-empty-state.is-positive {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--age-0) 24%, var(--color-border));
+  background: radial-gradient(
+    120% 90% at 50% 0%,
+    color-mix(in srgb, var(--age-0) 13%, var(--color-surface)),
+    var(--color-surface-muted) 72%
+  );
+}
+
+.dashboard-body .widget-empty-state.is-positive .widget-empty-icon {
+  width: 52px;
+  height: 52px;
+  box-shadow:
+    0 0 0 6px color-mix(in srgb, var(--age-0) 11%, transparent),
+    0 0 0 13px color-mix(in srgb, var(--age-0) 5%, transparent);
+}
+
+.dashboard-body .widget-empty-state.is-positive .widget-empty-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* ---- top customers: soft cards with a ranked, coloured avatar ---- */
+.dashboard-body .dashboard-top-customers ol {
+  gap: 8px;
+}
+
+.dashboard-body .dashboard-top-customers li + li {
+  border-top: 0;
+}
+
+.dashboard-body .dashboard-customer-row {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface-muted);
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.dashboard-body a.dashboard-customer-row:hover {
+  border-color: color-mix(in srgb, var(--avatar-tone, var(--tone-receivables)) 35%, var(--color-border));
+  background: color-mix(in srgb, var(--tone-receivables) 6%, var(--color-surface));
+}
+
+.dashboard-body .dashboard-customer-avatar {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  color: var(--avatar-tone, var(--tone-receivables));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--avatar-tone, var(--tone-receivables)) 20%, var(--color-surface)),
+    color-mix(in srgb, var(--avatar-tone, var(--tone-receivables)) 8%, var(--color-surface))
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--avatar-tone, var(--tone-receivables)) 26%, transparent);
+  font-size: 13px;
+}
+
+.dashboard-body .dashboard-customer-avatar.avatar-0 { --avatar-tone: var(--tone-receivables); }
+.dashboard-body .dashboard-customer-avatar.avatar-1 { --avatar-tone: var(--tone-collections); }
+.dashboard-body .dashboard-customer-avatar.avatar-2 { --avatar-tone: var(--tone-sales); }
+.dashboard-body .dashboard-customer-avatar.avatar-3 { --avatar-tone: var(--tone-overdue); }
+.dashboard-body .dashboard-customer-avatar.avatar-4 { --avatar-tone: var(--tone-payables); }
+
+.dashboard-body .dashboard-customer-rank {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 99px;
+  color: var(--color-surface);
+  background: var(--avatar-tone, var(--tone-receivables));
+  box-shadow: 0 0 0 2px var(--color-surface-muted);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dashboard-body .dashboard-customer-amount {
+  font-size: 15px;
+}
+
+.dashboard-body .dashboard-customer-all {
+  border-color: transparent;
+  background: var(--color-accent-tint);
+}
+
+.dashboard-body .dashboard-customer-all:hover {
+  background: color-mix(in srgb, var(--color-accent-strong) 14%, var(--color-surface));
+}
+
+/* ---- needs attention: icon chips, row cards, colour only when active ---- */
+.dashboard-body .attention-list {
+  gap: 8px;
+}
+
+.dashboard-body .attention-row {
+  min-height: 64px;
+  padding: 10px 14px;
+  gap: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.dashboard-body .attention-row + .attention-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.dashboard-body .attention-row.is-active {
+  border-color: color-mix(in srgb, var(--tone) 30%, var(--color-border));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tone) 9%, var(--color-surface)),
+    var(--color-surface) 75%
+  );
+}
+
+.dashboard-body .attention-row.is-clickable {
+  cursor: pointer;
+}
+
+.dashboard-body .attention-row-link {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dashboard-body .attention-row-link:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--tone);
+  outline-offset: 3px;
+}
+
+.dashboard-body .attention-row.is-clickable:hover {
+  border-color: color-mix(in srgb, var(--tone) 48%, var(--color-border));
+}
+
+.dashboard-body .attention-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+}
+
+.dashboard-body .attention-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.dashboard-body .attention-row.is-active .attention-icon {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 14%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 26%, transparent);
+}
+
+.dashboard-body .attention-copy {
+  flex: 1;
+}
+
+.dashboard-body .attention-clear {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  color: var(--age-0);
+  background: color-mix(in srgb, var(--age-0) 10%, var(--color-surface));
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dashboard-body .attention-clear svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- "not available yet" placeholders (cash flow / recent activity) ---- */
+.dashboard-body .widget-empty-state.is-compact {
+  position: relative;
+  overflow: hidden;
+  border-style: solid;
+  border-color: var(--color-border);
+  background: linear-gradient(
+    120deg,
+    var(--color-surface-muted) 45%,
+    color-mix(in srgb, var(--tone, var(--tone-neutral)) 8%, var(--color-surface))
+  );
+}
+
+.dashboard-body .widget-empty-state.is-compact .widget-empty-icon {
+  width: 44px;
+  height: 44px;
+  border-color: color-mix(in srgb, var(--tone, var(--tone-neutral)) 26%, transparent);
+  border-radius: 13px;
+  color: var(--tone, var(--tone-neutral));
+  background: color-mix(in srgb, var(--tone, var(--tone-neutral)) 12%, var(--color-surface));
+}
+
+.dashboard-body .widget-empty-state.is-compact .widget-empty-copy {
+  position: relative;
+  z-index: 1;
+}
+
+/* faint ghost chart so the card still reads as "a chart goes here" */
+.dashboard-body .widget-empty-state.is-compact::after {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  width: 34%;
+  height: 56%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 48' fill='none' stroke='%238b95a7' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 38 22 28l18 5 22-19 20 8 20-16 14 6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  content: "";
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  .dashboard-body .widget-empty-state.is-compact::after {
+    display: none;
+  }
+}
+
+/* ---- additional finance metrics: card grid ---- */
+.dashboard-body .metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.dashboard-body .metric-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 16px 16px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  transition:
+    box-shadow 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.dashboard-body .metric-card::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--tone, var(--tone-neutral));
+  content: "";
+  opacity: 0.85;
+}
+
+.dashboard-body .metric-card:hover {
+  box-shadow: var(--db-shadow-hover);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-body .metric-card:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.dashboard-body .metric-card dt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.dashboard-body .metric-card-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--tone, var(--tone-neutral));
+  background: color-mix(in srgb, var(--tone, var(--tone-neutral)) 12%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--tone, var(--tone-neutral)) 22%, transparent);
+}
+
+.dashboard-body .metric-card-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.dashboard-body .metric-card dd {
+  margin: 0;
+}
+
+.dashboard-body .metric-card-value {
+  margin-top: 4px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-body .metric-card-note {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dashboard-body .metric-card.is-zero .metric-card-value,
+.dashboard-body .metric-card.is-unavailable .metric-card-value {
+  color: var(--color-muted);
+  font-weight: 650;
+}
+
+.dashboard-body .metric-card.is-zero::before,
+.dashboard-body .metric-card.is-unavailable::before {
+  opacity: 0.25;
 }

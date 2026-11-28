@@ -536,6 +536,52 @@ describe("sales screens", () => {
     );
   });
 
+  it("limits the pending approvals view to drafts awaiting approval", async () => {
+    const pendingDocument: SalesDocument = {
+      ...draftDocument,
+      id: "pending-approval",
+      approval_status: "pending",
+      document_number: null,
+    };
+    mocks.list.mockResolvedValueOnce({
+      data: [pendingDocument, draftDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+
+    renderBuilder("/invoices?status=draft&attention=pending-approval");
+
+    expect(
+      await screen.findByRole("link", {
+        name: "Open pending approval details",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Open draft details" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  });
+
+  it("limits the missing due date view to issued invoices without a due date", async () => {
+    const noDueDateDocument: SalesDocument = {
+      ...issuedDocument,
+      id: "no-due-date",
+      document_number: "SI-NO-DUE-DATE",
+      due_date: undefined,
+    };
+    mocks.list.mockResolvedValueOnce({
+      data: [issuedDocument, noDueDateDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+
+    renderBuilder("/invoices?status=issued&attention=no-due-date");
+
+    expect(await screen.findByText("SI-NO-DUE-DATE")).toBeVisible();
+    expect(screen.queryByText("SI-2026-27-000001")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  });
+
   it("issues draft invoices from the list and reports pending approval", async () => {
     const pendingDocument = {
       ...draftDocument,

@@ -453,6 +453,13 @@ function ProtectedShell({
       onLogout={onLogout}
       onChangePassword={onChangePassword}
       permissions={permissions}
+      activeCompanyId={companyId}
+      companies={companyOptions.map((company) => ({
+        id: company.id,
+        name: company.label,
+        gstin: company.gstin ?? undefined,
+      }))}
+      onCompanyChange={onCompanyChange}
       companySwitcher={
         <CompanySwitcher
           options={companyOptions}
