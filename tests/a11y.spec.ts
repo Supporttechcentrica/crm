@@ -167,7 +167,6 @@ const routes = [
   "/admin/roles",
   "/money/receipts",
   "/prototypes/executive",
-  "/prototypes/system-states",
   "/_design",
   "/audit",
   "/members",
@@ -180,22 +179,6 @@ for (const route of routes) {
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
       await checkAccessibility(page, route, theme);
-
-      if (route === "/prototypes/system-states") {
-        const screens = [
-          "session-ended",
-          "forbidden",
-          "not-found",
-          "permissions-unavailable",
-          "rate-limited",
-          "api-unreachable",
-          "idle-warning",
-        ];
-        for (const screen of screens) {
-          await page.getByLabel("System screen preview").selectOption(screen);
-          await checkAccessibility(page, `${route} ${screen}`, theme);
-        }
-      }
     });
   }
 }

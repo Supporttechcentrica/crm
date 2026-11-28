@@ -131,24 +131,6 @@ test("capture invoice states at the required viewports and themes", async ({
         await capture(`executive-${state.toLocaleLowerCase()}`);
       }
 
-      await page.goto("/prototypes/system-states");
-      await expect(
-        page.getByRole("heading", { name: "System states" }),
-      ).toBeVisible();
-      const systemScreens = [
-        ["session-ended", "system-401"],
-        ["forbidden", "system-403"],
-        ["not-found", "system-404"],
-        ["permissions-unavailable", "system-permissions-unavailable"],
-        ["rate-limited", "system-429"],
-        ["api-unreachable", "system-api-unreachable"],
-        ["idle-warning", "system-idle-dialog"],
-      ] as const;
-      for (const [value, name] of systemScreens) {
-        await page.getByLabel("System screen preview").selectOption(value);
-        await capture(name);
-      }
-
       await page.goto("/_design");
       await expect(
         page.getByRole("heading", { name: "Design system" }),

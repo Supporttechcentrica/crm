@@ -122,7 +122,7 @@ test("completes the executive period and KPI flow with the keyboard", async ({
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
 });
 
-test("covers the executive and system-state review flows", async ({ page }) => {
+test("covers the executive review flow", async ({ page }) => {
   await page.goto("/");
   await signIn(page);
   await page.getByRole("link", { name: "Executive view" }).click();
@@ -139,18 +139,6 @@ test("covers the executive and system-state review flows", async ({ page }) => {
   );
   await billedSales.click();
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
-  await page.getByRole("link", { name: "System states" }).click();
-  await expect(
-    page.getByRole("heading", { name: "System states" }),
-  ).toBeVisible();
-  await page.getByLabel("System screen preview").selectOption("idle-warning");
-  await expect(
-    page.getByRole("dialog", { name: "Your session will end soon" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Stay signed in" }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 });
 
 test("keeps timestamps formatted and trading status chips within the allowed vocabulary", async ({
@@ -165,7 +153,6 @@ test("keeps timestamps formatted and trading status chips within the allowed voc
     ["/invoices/new", "New invoice"],
     ["/money/receipts", "Receipts"],
     ["/prototypes/executive", "Executive view"],
-    ["/prototypes/system-states", "System states"],
     ["/_design", "Design system"],
     ["/members", "Company members"],
     ["/audit", "Audit trail"],
@@ -209,7 +196,6 @@ test("keeps signed-in routes free of horizontal page overflow at 360px", async (
     "/invoices/new",
     "/money/receipts",
     "/prototypes/executive",
-    "/prototypes/system-states",
     "/_design",
     "/audit",
     "/members",

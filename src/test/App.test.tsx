@@ -244,6 +244,31 @@ describe("application flows", () => {
     ).toBeVisible();
   });
 
+  it("removes the System states prototype route", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
+
+    expect(
+      screen.queryByRole("link", { name: "System states" }),
+    ).not.toBeInTheDocument();
+    window.history.pushState({}, "", "/prototypes/system-states");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Page not found",
+        level: 2,
+      }),
+    ).toBeVisible();
+    expect(
+      await screen.findByText(
+        "This route is not available in the production application.",
+      ),
+    ).toBeVisible();
+  });
+
   it.each([
     ["Items", "Items"],
     ["Reference data", "Reference data"],
@@ -546,7 +571,6 @@ describe("application flows", () => {
     "/invoices/new",
     "/money/receipts",
     "/prototypes/executive",
-    "/prototypes/system-states",
     "/_design",
     "/members",
     "/audit",

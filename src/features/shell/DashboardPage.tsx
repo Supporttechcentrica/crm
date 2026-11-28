@@ -1,6 +1,7 @@
 import { type Permission } from "../../shared/permissions";
 import { DashboardSummaryView } from "./DashboardSummaryView";
-import type { DashboardState } from "./DashboardPreviewContext";
+
+type DashboardState = "loading" | "empty" | "error" | "ready";
 
 export function DashboardStateControl({
   state,

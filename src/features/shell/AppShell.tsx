@@ -7,11 +7,6 @@ import {
 } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
-import { DashboardStateControl } from "./DashboardPage";
-import {
-  DashboardPreviewContext,
-  type DashboardState,
-} from "./DashboardPreviewContext";
 import { can, type Permission } from "../../shared/permissions";
 import { ThemeControl } from "../../shared/ThemeControl";
 
@@ -25,7 +20,6 @@ type AppShellProps = {
   onLogout: () => void;
   onChangePassword?: () => void;
   companySwitcher?: ReactNode;
-  prototypeStateControl?: ReactNode;
   permissions?: Permission[];
   children?: ReactNode;
 };
@@ -95,12 +89,6 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         label: "Executive view",
         to: "/prototypes/executive",
         icon: "▥",
-        prototype: true,
-      },
-      {
-        label: "System states",
-        to: "/prototypes/system-states",
-        icon: "◇",
         prototype: true,
       },
     ],
@@ -248,12 +236,6 @@ const pageDetails: Record<
       "Company-level sales, collections, balances, and compliance status.",
     group: "Reports",
   },
-  "/prototypes/system-states": {
-    title: "System states",
-    description:
-      "Review sample sign-in, access, service, and session messages.",
-    group: "Reports",
-  },
   "/members": {
     title: "Company members",
     description: "Membership details for the selected company.",
@@ -313,13 +295,11 @@ export function AppShell({
   onLogout,
   onChangePassword,
   companySwitcher,
-  prototypeStateControl,
   permissions = [],
   children,
 }: AppShellProps) {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
-  const [dashboardState, setDashboardState] = useState<DashboardState>("ready");
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
   const page =
     pageDetails[location.pathname] ??
@@ -369,9 +349,7 @@ export function AppShell({
   const liveSummaryPage =
     location.pathname === "/dashboard" ||
     location.pathname === "/prototypes/executive";
-  const prototypePage = location.pathname === "/prototypes/system-states";
   const invoiceListPage = location.pathname === "/invoices";
-  const statePreviewPage = location.pathname === "/prototypes/system-states";
 
   useEffect(() => {
     document.title = `${page.title} | Finance CRM`;
@@ -559,26 +537,6 @@ export function AppShell({
           </div>
         ) : null}
 
-        {prototypePage ? (
-          <div className="prototype-banner" role="note">
-            <div className="prototype-banner-copy">
-              <span aria-hidden="true">ⓘ</span>
-              <span>
-                Prototype: sample data only. Nothing here is saved, posted or
-                sent.
-              </span>
-            </div>
-            {statePreviewPage
-              ? (prototypeStateControl ?? (
-                  <DashboardStateControl
-                    state={dashboardState}
-                    onChange={setDashboardState}
-                    label="Preview system-state screen"
-                  />
-                ))
-              : null}
-          </div>
-        ) : null}
         {liveSummaryPage ? (
           <div className="prototype-banner" role="status">
             <div className="prototype-banner-copy">
@@ -611,11 +569,7 @@ export function AppShell({
           ) : null}
         </header>
 
-        <DashboardPreviewContext.Provider
-          value={{ state: dashboardState, setState: setDashboardState }}
-        >
-          {children ?? <Outlet />}
-        </DashboardPreviewContext.Provider>
+        {children ?? <Outlet />}
       </main>
     </div>
   );

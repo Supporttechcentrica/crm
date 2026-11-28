@@ -14,18 +14,10 @@ const exchangeMocks = vi.hoisted(() => ({
   getDataExchangeDataSource: vi.fn(),
   exportFile: vi.fn(),
   importFile: vi.fn(),
-  getReferenceDataSource: vi.fn(),
-  listUnits: vi.fn(),
-  listHsnSacCodes: vi.fn(),
-  listTaxRates: vi.fn(),
 }));
 
 vi.mock("../features/masters/dataExchangeDataSource", () => ({
   getDataExchangeDataSource: exchangeMocks.getDataExchangeDataSource,
-}));
-
-vi.mock("../features/masters/referenceDataSource", () => ({
-  getReferenceDataSource: exchangeMocks.getReferenceDataSource,
 }));
 
 import DataExchangePage from "../features/masters/DataExchangePage";
@@ -33,7 +25,6 @@ import DataExchangePage from "../features/masters/DataExchangePage";
 const fullPermissions: Permission[] = [
   "data_exchange.view",
   "data_exchange.manage",
-  "master.view",
 ];
 const partiesHeader =
   "type,display_name,legal_name,gstin,email,phone,state_code";
@@ -138,32 +129,6 @@ describe("Data Exchange page", () => {
       exportFile: exchangeMocks.exportFile,
       importFile: exchangeMocks.importFile,
     });
-    exchangeMocks.listUnits.mockResolvedValue({
-      data: [{ id: "unit-1", name: "Metre" }],
-      current_page: 1,
-      last_page: 1,
-      per_page: 100,
-      total: 1,
-    });
-    exchangeMocks.listHsnSacCodes.mockResolvedValue({
-      data: [{ id: "hsn-1", code: "2468" }],
-      current_page: 1,
-      last_page: 1,
-      per_page: 100,
-      total: 1,
-    });
-    exchangeMocks.listTaxRates.mockResolvedValue({
-      data: [{ id: "tax-1", name: "GST", rate: 18 }],
-      current_page: 1,
-      last_page: 1,
-      per_page: 100,
-      total: 1,
-    });
-    exchangeMocks.getReferenceDataSource.mockResolvedValue({
-      listUnits: exchangeMocks.listUnits,
-      listHsnSacCodes: exchangeMocks.listHsnSacCodes,
-      listTaxRates: exchangeMocks.listTaxRates,
-    });
   });
 
   afterEach(() => {
@@ -176,7 +141,7 @@ describe("Data Exchange page", () => {
     ["view only", ["data_exchange.view"], true, false],
     ["manage only", ["data_exchange.manage"], false, true],
     [
-      "both data permissions without reference access",
+      "both data permissions",
       ["data_exchange.view", "data_exchange.manage"],
       true,
       true,
@@ -264,71 +229,16 @@ describe("Data Exchange page", () => {
     );
   });
 
-  it("loads reference IDs only with master.view", async () => {
-    const firstRender = renderPage(["data_exchange.manage", "master.view"]);
-    expect(await screen.findByText("Metre — ID unit-1")).toBeVisible();
-    expect(screen.getByText("2468 — ID hsn-1")).toBeVisible();
-    expect(screen.getByText("GST (18%) — ID tax-1")).toBeVisible();
-    expect(exchangeMocks.listUnits).toHaveBeenCalledWith(
-      "C-101",
-      { page: 1, per_page: 100 },
-      expect.any(AbortSignal),
-    );
-
-    firstRender.unmount();
-    vi.clearAllMocks();
+  it("omits the reference ID panel and does not require master access", async () => {
     renderPage(["data_exchange.manage"]);
     expect(
-      screen.getByText(
-        "Reference IDs are available to users with master.view permission.",
-      ),
-    ).toBeVisible();
-    expect(exchangeMocks.getReferenceDataSource).not.toHaveBeenCalled();
-  });
-
-  it("loads all reference pages and handles lists with no records", async () => {
-    exchangeMocks.listUnits.mockImplementation(
-      async (_companyId: string, params: { page: number }) => ({
-        data:
-          params.page === 1
-            ? [{ id: "unit-1", name: "Metre" }]
-            : [{ id: "unit-2", name: "Litre" }],
-        current_page: params.page,
-        last_page: 2,
-        per_page: 100,
-        total: 2,
+      screen.queryByRole("heading", { name: "Reference IDs" }),
+    ).not.toBeInTheDocument();
+    expect(
+      await within(getSection("parties", "import")).findByRole("button", {
+        name: "Download template",
       }),
-    );
-    exchangeMocks.listHsnSacCodes.mockResolvedValue({
-      data: [],
-      current_page: 1,
-      last_page: 1,
-      per_page: 100,
-      total: 0,
-    });
-    exchangeMocks.listTaxRates.mockResolvedValue({
-      data: [],
-      current_page: 1,
-      last_page: 1,
-      per_page: 100,
-      total: 0,
-    });
-    renderPage(["master.view"]);
-    expect(await screen.findByText("Litre — ID unit-2")).toBeVisible();
-    expect(exchangeMocks.listUnits).toHaveBeenCalledTimes(2);
-    expect(screen.getAllByText("No reference records available.")).toHaveLength(
-      2,
-    );
-  });
-
-  it("shows a clear error when reference data cannot be loaded", async () => {
-    exchangeMocks.getReferenceDataSource.mockRejectedValue(
-      new Error("Reference data unavailable"),
-    );
-    renderPage(["master.view"]);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Reference data unavailable",
-    );
+    ).toBeVisible();
   });
 
   it("previews CSV rows with masked email and phone values", async () => {
@@ -635,39 +545,21 @@ describe("Data Exchange page", () => {
   });
 
   it.each([
-    ["late success", "resolve", "resolve"],
-    ["late failures", "reject", "reject"],
+    ["late success", "resolve"],
+    ["late failures", "reject"],
   ] as const)(
     "ignores %s from the previous company",
-    async (_label, sourceOutcome, referenceOutcome) => {
+    async (_label, sourceOutcome) => {
       const oldSource = deferred<{
         exportFile: typeof exchangeMocks.exportFile;
         importFile: typeof exchangeMocks.importFile;
       }>();
-      const oldUnits = deferred<{
-        data: { id: string; name: string }[];
-        current_page: number;
-        last_page: number;
-        per_page: number;
-        total: number;
-      }>();
-      const oldCodes = deferred<{
-        data: { id: string; code: string }[];
-        current_page: number;
-        last_page: number;
-        per_page: number;
-        total: number;
-      }>();
       exchangeMocks.getDataExchangeDataSource.mockImplementationOnce(
         () => oldSource.promise,
       );
-      exchangeMocks.listUnits.mockImplementationOnce(() => oldUnits.promise);
-      exchangeMocks.listHsnSacCodes.mockImplementationOnce(
-        () => oldCodes.promise,
-      );
       const view = renderPage();
       await waitFor(() =>
-        expect(exchangeMocks.listUnits).toHaveBeenCalledOnce(),
+        expect(exchangeMocks.getDataExchangeDataSource).toHaveBeenCalledOnce(),
       );
 
       view.rerender(
@@ -679,26 +571,10 @@ describe("Data Exchange page", () => {
           />
         </MemoryRouter>,
       );
-      expect(await screen.findByText("Metre — ID unit-1")).toBeVisible();
-
-      if (referenceOutcome === "resolve") {
-        oldUnits.resolve({
-          data: [{ id: "stale-unit", name: "Stale unit" }],
-          current_page: 1,
-          last_page: 1,
-          per_page: 100,
-          total: 1,
-        });
-        oldCodes.resolve({
-          data: [{ id: "stale-code", code: "STALE" }],
-          current_page: 1,
-          last_page: 1,
-          per_page: 100,
-          total: 1,
-        });
-      } else {
-        oldUnits.reject(new Error("Previous company request failed"));
-      }
+      const currentExportButton = await within(
+        getSection("parties", "export"),
+      ).findByRole("button", { name: "Export CSV" });
+      await waitFor(() => expect(currentExportButton).toBeEnabled());
 
       if (sourceOutcome === "resolve") {
         oldSource.resolve({
@@ -708,14 +584,7 @@ describe("Data Exchange page", () => {
       } else {
         oldSource.reject(new Error("Previous company source failed"));
       }
-      await waitFor(() => {
-        expect(
-          within(getSection("parties", "export")).getByRole("button", {
-            name: "Export CSV",
-          }),
-        ).toBeEnabled();
-      });
-      expect(screen.queryByText("Stale unit — ID stale-unit")).toBeNull();
+      await waitFor(() => expect(currentExportButton).toBeEnabled());
       expect(screen.queryByRole("alert")).toBeNull();
     },
   );

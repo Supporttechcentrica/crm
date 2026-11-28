@@ -394,7 +394,7 @@ describe("application system flows", () => {
     });
   });
 
-  it("loads the invoice builder, system-state prototype, and development gallery routes", async () => {
+  it("loads the invoice builder and development gallery routes", async () => {
     render(<App />);
     await signIn();
 
@@ -403,14 +403,6 @@ describe("application system flows", () => {
     fireEvent.click(screen.getByRole("link", { name: "New invoice" }));
     expect(
       await screen.findByRole("heading", { name: "New sales invoice" }),
-    ).toBeVisible();
-
-    fireEvent.click(screen.getByRole("link", { name: "System states" }));
-    expect(
-      await screen.findByRole("heading", { name: "System states" }),
-    ).toBeVisible();
-    expect(
-      await screen.findByText("Your session has ended. Sign in again."),
     ).toBeVisible();
 
     window.history.pushState({}, "", "/_design");

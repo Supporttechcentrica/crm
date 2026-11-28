@@ -186,11 +186,6 @@ const ExecutiveDashboardPage = lazy(() =>
     default: module.ExecutiveDashboardPage,
   })),
 );
-const SystemStatesPage = lazy(() =>
-  import("./features/prototypes/SystemStatesPage").then((module) => ({
-    default: module.SystemStatesPage,
-  })),
-);
 const DesignPage = import.meta.env.DEV
   ? lazy(() =>
       import("./features/design/DesignPage").then((module) => ({
@@ -1191,14 +1186,6 @@ function AppContent() {
                   permissions={effectivePermissions}
                   permissionsAvailable={permissionState === "ready"}
                 />
-              </Suspense>
-            }
-          />
-          <Route
-            path="prototypes/system-states"
-            element={
-              <Suspense fallback={<RouteLoading />}>
-                <SystemStatesPage />
               </Suspense>
             }
           />
