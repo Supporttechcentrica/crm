@@ -1,6 +1,5 @@
 import QRCode from "qrcode";
 import { amountInIndianWords } from "../prototypes/invoiceModel";
-import { env } from "../../config/env";
 import {
   addMoney,
   compareMoney,
@@ -198,38 +197,9 @@ function stateText(code: unknown, name?: unknown): string {
   return [normalizedCode, normalizedName].filter(Boolean).join("-");
 }
 
-function assetUrl(value: unknown): string | undefined {
-  const path = text(value)?.replaceAll("\\", "/");
-  if (!path) return undefined;
-  if (/^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(path)) return path;
-
-  try {
-    const url = new URL(path);
-    if (url.protocol === "https:" || url.protocol === "http:")
-      return url.toString();
-    return undefined;
-  } catch {
-    // Relative storage paths are resolved below.
-  }
-
-  const normalizedPath = path.replace(/^\/+/, "");
-  const storagePath = normalizedPath.startsWith("storage/")
-    ? `/${normalizedPath}`
-    : path.startsWith("/")
-      ? `/${normalizedPath}`
-      : `/storage/${normalizedPath}`;
-  const apiBase = env.VITE_API_BASE_URL;
-  try {
-    const apiOrigin = new URL(apiBase).origin;
-    return new URL(storagePath, apiOrigin).toString();
-  } catch {
-    return storagePath;
-  }
-}
-
 function imageDataUri(value: unknown): string | undefined {
   const source = text(value);
-  return /^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(source ?? "")
+  return /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(source ?? "")
     ? source
     : undefined;
 }
@@ -598,11 +568,11 @@ const INVOICE_CSS = `
       .inv-line.web { margin-top: 1.2px; }
       .inv-ids .gap, .inv-line .gap { display: inline-block; width: 14px; }
       .inv-logo { display: block; width: 216px; height: auto; margin-top: 2px; flex: none; }
-      .inv-meta { display: grid; grid-template-columns: 240.8px 241px 1fr; margin-top: 9.7px; line-height: 20px; }
+      .inv-meta { display: grid; grid-template-columns: 240.8px 241px 1fr; margin-top: 15.7px; line-height: 20px; }
       .inv-meta .k { font-weight: 600; color: var(--label); }
       .inv-meta .v { font-size: 15.5px; font-weight: 700; }
       .inv-meta .v.reg { font-weight: 400; }
-      .inv-parties { display: grid; grid-template-columns: 240.8px 241px 1fr; margin-top: 7px; line-height: 16.7px; }
+      .inv-parties { display: grid; grid-template-columns: 240.8px 241px 1fr; margin-top: 12px; line-height: 16.7px; }
       .inv-label { font-weight: 600; font-size: 11.9px; color: var(--label); line-height: 17px; margin-bottom: 3px; }
       .inv-b { font-weight: 700; }
       .inv-pos { margin-top: 4.7px; }
@@ -1037,7 +1007,7 @@ export async function buildFrontendDocumentPdfHtml(
         ? website
         : `https://${website}`
       : undefined);
-  const poweredByLogo = assetUrl(seller.powered_by_logo_path);
+  const poweredByLogo = imageDataUri(seller.powered_by_logo_data_uri);
   const poweredByUrl = text(footer.powered_by_url);
 
   const parties = (label: string, lines: string[]) =>

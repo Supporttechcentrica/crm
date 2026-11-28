@@ -8,6 +8,7 @@ import {
   getCompanySettingsDataSource,
   type CompanyProfile,
   type CompanyProfileInput,
+  type CompanySellerImageType,
   type CompanySellerSettings,
   type CompanySellerSettingsUpdate,
 } from "./companySettingsDataSource";
@@ -48,6 +49,7 @@ type CompanyCreateForm = {
 type CompanySettingsLoad = {
   key: string;
   profile?: CompanyProfile;
+  sellerSettings?: CompanySellerSettings;
   states?: StateOption[];
   stateError?: string;
   error?: string;
@@ -195,42 +197,57 @@ function errorText(error: unknown): string {
     : "The request could not be completed.";
 }
 
-function logoImageSource(settings: CompanySellerSettings): string {
-  return settings.logo_data_uri ?? "";
-}
-
-function qrCodeImageSource(settings: CompanySellerSettings): string {
-  return settings.upi_qr_code_data_uri ?? "";
-}
-
 function imageDataUriPreview(value: string): string | undefined {
-  return /^data:image\/(?:png|jpeg|webp);base64,/i.test(value)
+  return /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(value)
     ? value
     : undefined;
 }
 
-function readBrandingImageFile(file: File, label: string): Promise<string> {
-  const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
-  if (!allowedTypes.includes(file.type))
-    return Promise.reject(
-      new Error(`Choose a PNG, JPEG, or WebP ${label} image.`),
-    );
-  if (file.size > 1024 * 1024)
-    return Promise.reject(
-      new Error(`The ${label} image must be no larger than 1 MB.`),
-    );
-
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") resolve(reader.result);
-      else reject(new Error("The image could not be read."));
-    };
-    reader.onerror = () =>
-      reject(reader.error ?? new Error("The image could not be read."));
-    reader.readAsDataURL(file);
-  });
+function imagePathFieldValue(value: string | null | undefined): string {
+  return (
+    value
+      ?.trim()
+      .replace(/^\/?storage\//i, "")
+      .replace(/^\/+/, "") ?? ""
+  );
 }
+
+function validateCompanyImagePath(
+  value: string,
+  companyId: string,
+): { path: string | null; error?: string } {
+  const enteredPath = imagePathFieldValue(value);
+  if (!enteredPath) return { path: null };
+  const path = enteredPath.includes("/")
+    ? enteredPath
+    : `companies/${companyId}/${enteredPath}`;
+
+  const segments = path.split("/");
+  const valid =
+    segments.length >= 3 &&
+    segments[0] === "companies" &&
+    segments[1] === companyId &&
+    segments.every(
+      (segment) => segment && segment !== "." && segment !== "..",
+    ) &&
+    !/[\\?#%:]/.test(value) &&
+    /\.(?:png|jpe?g|gif|webp)$/i.test(path);
+  if (!valid) {
+    return {
+      path: null,
+      error: `Use an existing PNG, JPEG, GIF, or WebP path under companies/${companyId}/.`,
+    };
+  }
+  return { path };
+}
+
+const allowedBrandingImageTypes = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+const maxBrandingImageSize = 5 * 1024 * 1024;
 
 export function CompanySettingsPage({
   permissions,
@@ -267,9 +284,15 @@ export function CompanySettingsPage({
   >({});
   const [newCompanyNotice, setNewCompanyNotice] = useState("");
   const [createdCompanyId, setCreatedCompanyId] = useState<string | null>(null);
-  const [logoDataUri, setLogoDataUri] = useState("");
-  const [qrCodeDataUri, setQrCodeDataUri] = useState("");
-  const [signatureDataUri, setSignatureDataUri] = useState("");
+  const [logoPath, setLogoPath] = useState("");
+  const [qrCodePath, setQrCodePath] = useState("");
+  const [signaturePath, setSignaturePath] = useState("");
+  const [poweredByLogoPath, setPoweredByLogoPath] = useState("");
+  const [logoPathChanged, setLogoPathChanged] = useState(false);
+  const [qrCodePathChanged, setQrCodePathChanged] = useState(false);
+  const [signaturePathChanged, setSignaturePathChanged] = useState(false);
+  const [poweredByLogoPathChanged, setPoweredByLogoPathChanged] =
+    useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [brandingBusy, setBrandingBusy] = useState(false);
   const [paymentDetailsBusy, setPaymentDetailsBusy] = useState(false);
@@ -282,6 +305,7 @@ export function CompanySettingsPage({
   const [logoError, setLogoError] = useState("");
   const [qrCodeError, setQrCodeError] = useState("");
   const [signatureError, setSignatureError] = useState("");
+  const [poweredByLogoError, setPoweredByLogoError] = useState("");
   const [profileNotice, setProfileNotice] = useState("");
   const [brandingNotice, setBrandingNotice] = useState("");
   const [paymentDetailsNotice, setPaymentDetailsNotice] = useState("");
@@ -304,12 +328,22 @@ export function CompanySettingsPage({
         setLoadResult({
           key: requestKey,
           profile: company,
+          sellerSettings,
           ...stateResult,
         });
         setForm(toProfileForm(company));
-        setLogoDataUri(logoImageSource(sellerSettings));
-        setQrCodeDataUri(qrCodeImageSource(sellerSettings));
-        setSignatureDataUri(sellerSettings.signature_data_uri ?? "");
+        setLogoPath(imagePathFieldValue(sellerSettings.logo_path));
+        setQrCodePath(imagePathFieldValue(sellerSettings.upi_qr_code_path));
+        setSignaturePath(
+          imagePathFieldValue(sellerSettings.signature_stamp_path),
+        );
+        setPoweredByLogoPath(
+          imagePathFieldValue(sellerSettings.powered_by_logo_path),
+        );
+        setLogoPathChanged(false);
+        setQrCodePathChanged(false);
+        setSignaturePathChanged(false);
+        setPoweredByLogoPathChanged(false);
         setPaymentDetails(toPaymentDetailsForm(sellerSettings));
       })
       .catch((error: unknown) => {
@@ -475,18 +509,112 @@ export function CompanySettingsPage({
     }
   }
 
+  function applySellerSettings(settings: CompanySellerSettings) {
+    setLoadResult((current) =>
+      current?.key === requestKey
+        ? { ...current, sellerSettings: settings }
+        : current,
+    );
+    setLogoPath(imagePathFieldValue(settings.logo_path));
+    setQrCodePath(imagePathFieldValue(settings.upi_qr_code_path));
+    setSignaturePath(imagePathFieldValue(settings.signature_stamp_path));
+    setPoweredByLogoPath(imagePathFieldValue(settings.powered_by_logo_path));
+    setLogoPathChanged(false);
+    setQrCodePathChanged(false);
+    setSignaturePathChanged(false);
+    setPoweredByLogoPathChanged(false);
+  }
+
+  async function uploadBrandingImage(
+    event: ChangeEvent<HTMLInputElement>,
+    imageType: CompanySellerImageType,
+    label: string,
+    setFieldError: (value: string) => void,
+  ) {
+    const input = event.currentTarget;
+    const image = input.files?.[0];
+    if (!image) return;
+    setFieldError("");
+    setBrandingError("");
+    setBrandingNotice("");
+    if (!allowedBrandingImageTypes.has(image.type)) {
+      setFieldError("Choose a PNG, JPEG, GIF, or WebP image.");
+      input.value = "";
+      return;
+    }
+    if (image.size > maxBrandingImageSize) {
+      setFieldError("The image must be no larger than 5 MB.");
+      input.value = "";
+      return;
+    }
+
+    setBrandingBusy(true);
+    try {
+      const settings = await getCompanySettingsDataSource().uploadSellerImage(
+        companyId,
+        imageType,
+        image,
+      );
+      applySellerSettings(settings);
+      setBrandingNotice(`${label} uploaded.`);
+    } catch (error) {
+      setBrandingError(`${label} could not be uploaded: ${errorText(error)}`);
+    } finally {
+      input.value = "";
+      setBrandingBusy(false);
+    }
+  }
+
   async function saveBranding(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBrandingError("");
     setBrandingNotice("");
+    setLogoError("");
+    setQrCodeError("");
+    setSignatureError("");
+    setPoweredByLogoError("");
+
+    const input: CompanySellerSettingsUpdate = {};
+    const logoPathResult = logoPathChanged
+      ? validateCompanyImagePath(logoPath, companyId)
+      : undefined;
+    const qrCodePathResult = qrCodePathChanged
+      ? validateCompanyImagePath(qrCodePath, companyId)
+      : undefined;
+    const signaturePathResult = signaturePathChanged
+      ? validateCompanyImagePath(signaturePath, companyId)
+      : undefined;
+    const poweredByLogoPathResult = poweredByLogoPathChanged
+      ? validateCompanyImagePath(poweredByLogoPath, companyId)
+      : undefined;
+    setLogoError(logoPathResult?.error ?? "");
+    setQrCodeError(qrCodePathResult?.error ?? "");
+    setSignatureError(signaturePathResult?.error ?? "");
+    setPoweredByLogoError(poweredByLogoPathResult?.error ?? "");
+    if (
+      logoPathResult?.error ||
+      qrCodePathResult?.error ||
+      signaturePathResult?.error ||
+      poweredByLogoPathResult?.error
+    ) {
+      return;
+    }
+    if (logoPathResult) input.logo_path = logoPathResult.path;
+    if (qrCodePathResult) input.upi_qr_code_path = qrCodePathResult.path;
+    if (signaturePathResult)
+      input.signature_stamp_path = signaturePathResult.path;
+    if (poweredByLogoPathResult)
+      input.powered_by_logo_path = poweredByLogoPathResult.path;
+    if (Object.keys(input).length === 0) {
+      setBrandingNotice("No image paths have changed.");
+      return;
+    }
+
     setBrandingBusy(true);
     try {
       const source = getCompanySettingsDataSource();
-      await source.updateSellerSettings(companyId, {
-        logo_data_uri: logoDataUri || null,
-        upi_qr_code_data_uri: qrCodeDataUri || null,
-        signature_data_uri: signatureDataUri || null,
-      });
+      const savedSettings = await source.updateSellerSettings(companyId, input);
+      applySellerSettings(savedSettings);
       setBrandingNotice("Invoice branding saved.");
     } catch (error) {
       setBrandingError(errorText(error));
@@ -513,28 +641,23 @@ export function CompanySettingsPage({
     }
   }
 
-  async function chooseBrandingImage(
-    event: ChangeEvent<HTMLInputElement>,
-    setDataUri: (value: string) => void,
-    setError: (value: string) => void,
-    label: string,
-  ) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-    setError("");
-    try {
-      setDataUri(await readBrandingImageFile(file, label));
-    } catch (error) {
-      setError(errorText(error));
-    } finally {
-      input.value = "";
-    }
-  }
-
-  const logoPreview = imageDataUriPreview(logoDataUri);
-  const qrPreview = imageDataUriPreview(qrCodeDataUri);
-  const signaturePreview = imageDataUriPreview(signatureDataUri);
+  const sellerSettings = currentLoad?.sellerSettings;
+  const logoPreview =
+    currentLoad &&
+    !logoPathChanged &&
+    imageDataUriPreview(sellerSettings?.logo_data_uri ?? "");
+  const qrPreview =
+    currentLoad &&
+    !qrCodePathChanged &&
+    imageDataUriPreview(sellerSettings?.upi_qr_code_data_uri ?? "");
+  const signaturePreview =
+    currentLoad &&
+    !signaturePathChanged &&
+    imageDataUriPreview(sellerSettings?.signature_data_uri ?? "");
+  const poweredByLogoPreview =
+    currentLoad &&
+    !poweredByLogoPathChanged &&
+    imageDataUriPreview(sellerSettings?.powered_by_logo_data_uri ?? "");
 
   if (!canView && !canManage) {
     return (
@@ -970,7 +1093,10 @@ export function CompanySettingsPage({
             <div className="company-settings-section-heading">
               <div>
                 <h2>Invoice branding</h2>
-                <p>Configure the images shown on company sales documents.</p>
+                <p>
+                  Upload PNG, JPEG, GIF, or WebP images up to 5 MB, or set paths
+                  for images already stored on the backend.
+                </p>
               </div>
             </div>
             <div className="company-logo-editor">
@@ -986,33 +1112,55 @@ export function CompanySettingsPage({
                     </span>
                   )}
                 </div>
-                {logoDataUri && !logoPreview ? (
+                {sellerSettings?.logo_data_uri &&
+                !logoPreview &&
+                !logoPathChanged ? (
                   <small className="field-error" role="alert">
                     The company logo data URI is not a supported image.
                   </small>
                 ) : null}
-                <label htmlFor="company-logo-file">Company logo image</label>
+                <label htmlFor="company-logo-path">Company logo path</label>
+                <input
+                  id="company-logo-path"
+                  type="text"
+                  value={logoPath}
+                  onChange={(event) => {
+                    setLogoPath(event.target.value);
+                    setLogoPathChanged(true);
+                  }}
+                  placeholder={`companies/${companyId}/logo.png`}
+                  maxLength={500}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(logoError)}
+                  disabled={!canManage || brandingBusy}
+                />
+                <small>
+                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
+                  <code>companies/{companyId}/</code>.
+                </small>
+                <label htmlFor="company-logo-file">Upload company logo</label>
                 <input
                   id="company-logo-file"
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/gif,image/webp,.jpg,.jpeg"
                   onChange={(event) =>
-                    void chooseBrandingImage(
+                    void uploadBrandingImage(
                       event,
-                      setLogoDataUri,
+                      "logo",
+                      "Company logo",
                       setLogoError,
-                      "company logo",
                     )
                   }
                   disabled={!canManage || brandingBusy}
                 />
-                <small>PNG, JPEG, or WebP; maximum 1 MB.</small>
-                {logoDataUri && canManage ? (
+                {(logoPath || logoPreview) && canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
                     onClick={() => {
-                      setLogoDataUri("");
+                      setLogoPath("");
+                      setLogoPathChanged(true);
                       setLogoError("");
                     }}
                     disabled={brandingBusy}
@@ -1034,33 +1182,55 @@ export function CompanySettingsPage({
                     <span aria-hidden="true">QR</span>
                   )}
                 </div>
-                {qrCodeDataUri && !qrPreview ? (
+                {sellerSettings?.upi_qr_code_data_uri &&
+                !qrPreview &&
+                !qrCodePathChanged ? (
                   <small className="field-error" role="alert">
                     The UPI QR code data URI is not a supported image.
                   </small>
                 ) : null}
-                <label htmlFor="company-qr-file">UPI QR code image</label>
+                <label htmlFor="company-qr-path">UPI QR code path</label>
+                <input
+                  id="company-qr-path"
+                  type="text"
+                  value={qrCodePath}
+                  onChange={(event) => {
+                    setQrCodePath(event.target.value);
+                    setQrCodePathChanged(true);
+                  }}
+                  placeholder={`companies/${companyId}/upi-qr.png`}
+                  maxLength={500}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(qrCodeError)}
+                  disabled={!canManage || brandingBusy}
+                />
+                <small>
+                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
+                  <code>companies/{companyId}/</code>.
+                </small>
+                <label htmlFor="company-qr-file">Upload UPI QR code</label>
                 <input
                   id="company-qr-file"
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/gif,image/webp,.jpg,.jpeg"
                   onChange={(event) =>
-                    void chooseBrandingImage(
+                    void uploadBrandingImage(
                       event,
-                      setQrCodeDataUri,
-                      setQrCodeError,
+                      "upi_qr_code",
                       "UPI QR code",
+                      setQrCodeError,
                     )
                   }
                   disabled={!canManage || brandingBusy}
                 />
-                <small>PNG, JPEG, or WebP; maximum 1 MB.</small>
-                {qrCodeDataUri && canManage ? (
+                {(qrCodePath || qrPreview) && canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
                     onClick={() => {
-                      setQrCodeDataUri("");
+                      setQrCodePath("");
+                      setQrCodePathChanged(true);
                       setQrCodeError("");
                     }}
                     disabled={brandingBusy}
@@ -1085,29 +1255,60 @@ export function CompanySettingsPage({
                     <span>No signature</span>
                   )}
                 </div>
+                {sellerSettings?.signature_data_uri &&
+                !signaturePreview &&
+                !signaturePathChanged ? (
+                  <small className="field-error" role="alert">
+                    The authorized signature data URI is not a supported image.
+                  </small>
+                ) : null}
+                <label htmlFor="company-signature-path">
+                  Authorized signature path
+                </label>
+                <input
+                  id="company-signature-path"
+                  type="text"
+                  value={signaturePath}
+                  onChange={(event) => {
+                    setSignaturePath(event.target.value);
+                    setSignaturePathChanged(true);
+                  }}
+                  placeholder={`companies/${companyId}/signature.png`}
+                  maxLength={500}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(signatureError)}
+                  disabled={!canManage || brandingBusy}
+                />
+                <small>
+                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
+                  <code>companies/{companyId}/</code>.
+                </small>
                 <label htmlFor="company-signature-file">
-                  Authorized signature image
+                  Upload authorized signature
                 </label>
                 <input
                   id="company-signature-file"
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/gif,image/webp,.jpg,.jpeg"
                   onChange={(event) =>
-                    void chooseBrandingImage(
+                    void uploadBrandingImage(
                       event,
-                      setSignatureDataUri,
-                      setSignatureError,
                       "signature",
+                      "Authorized signature",
+                      setSignatureError,
                     )
                   }
                   disabled={!canManage || brandingBusy}
                 />
-                <small>PNG, JPEG, or WebP; maximum 1 MB.</small>
-                {signatureDataUri && canManage ? (
+                {(signaturePath || signaturePreview) && canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
-                    onClick={() => setSignatureDataUri("")}
+                    onClick={() => {
+                      setSignaturePath("");
+                      setSignaturePathChanged(true);
+                    }}
                     disabled={brandingBusy}
                   >
                     Remove signature
@@ -1116,6 +1317,83 @@ export function CompanySettingsPage({
                 {signatureError ? (
                   <small className="field-error" role="alert">
                     {signatureError}
+                  </small>
+                ) : null}
+              </div>
+              <div className="company-branding-field">
+                <div className="company-logo-preview">
+                  {poweredByLogoPreview ? (
+                    <img
+                      src={poweredByLogoPreview}
+                      alt="Powered by logo preview"
+                    />
+                  ) : (
+                    <span aria-hidden="true">P</span>
+                  )}
+                </div>
+                {sellerSettings?.powered_by_logo_data_uri &&
+                !poweredByLogoPreview &&
+                !poweredByLogoPathChanged ? (
+                  <small className="field-error" role="alert">
+                    The powered-by logo data URI is not a supported image.
+                  </small>
+                ) : null}
+                <label htmlFor="company-powered-by-logo-path">
+                  Powered-by logo path
+                </label>
+                <input
+                  id="company-powered-by-logo-path"
+                  type="text"
+                  value={poweredByLogoPath}
+                  onChange={(event) => {
+                    setPoweredByLogoPath(event.target.value);
+                    setPoweredByLogoPathChanged(true);
+                  }}
+                  placeholder={`companies/${companyId}/powered-by.png`}
+                  maxLength={500}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(poweredByLogoError)}
+                  disabled={!canManage || brandingBusy}
+                />
+                <small>
+                  Use an existing PNG, JPEG, GIF, or WebP file under{" "}
+                  <code>companies/{companyId}/</code>.
+                </small>
+                <label htmlFor="company-powered-by-logo-file">
+                  Upload powered-by logo
+                </label>
+                <input
+                  id="company-powered-by-logo-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp,.jpg,.jpeg"
+                  onChange={(event) =>
+                    void uploadBrandingImage(
+                      event,
+                      "powered_by_logo",
+                      "Powered-by logo",
+                      setPoweredByLogoError,
+                    )
+                  }
+                  disabled={!canManage || brandingBusy}
+                />
+                {(poweredByLogoPath || poweredByLogoPreview) && canManage ? (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      setPoweredByLogoPath("");
+                      setPoweredByLogoPathChanged(true);
+                      setPoweredByLogoError("");
+                    }}
+                    disabled={brandingBusy}
+                  >
+                    Remove powered-by logo
+                  </button>
+                ) : null}
+                {poweredByLogoError ? (
+                  <small className="field-error" role="alert">
+                    {poweredByLogoError}
                   </small>
                 ) : null}
               </div>

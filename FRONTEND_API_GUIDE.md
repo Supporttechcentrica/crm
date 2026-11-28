@@ -289,11 +289,14 @@ The seller-settings payload includes:
   "mobile": "9876543210",
   "email": "finance@example.com",
   "website": "https://example.com",
-  "logo_path": "/storage/company/logo.png",
+  "logo_path": "companies/7/logo.png",
   "logo_data_uri": "data:image/png;base64,<base64-logo-data>",
-  "upi_qr_code_path": "/storage/company/upi-qr.png",
-  "upi_qr_code_data_uri": "data:image/png;base64,<base64-scanner-data>",
+  "signature_stamp_path": "companies/7/signature.png",
   "signature_data_uri": "data:image/png;base64,<base64-signature-data>",
+  "upi_qr_code_path": "companies/7/upi-qr.png",
+  "upi_qr_code_data_uri": "data:image/png;base64,<base64-scanner-data>",
+  "powered_by_logo_path": "companies/7/powered-by.png",
+  "powered_by_logo_data_uri": "data:image/png;base64,<base64-powered-by-data>",
   "upi_id": "business@upi",
   "bank_name": "Example Bank",
   "account_holder": "TECHCENTRICA INDIA PRIVATE LIMITED",
@@ -303,13 +306,13 @@ The seller-settings payload includes:
   "default_notes": "Thank you for your business.",
   "default_terms": "Payment is due by the due date.",
   "watermark_text": "TECHCENTRICA",
-  "powered_by_logo_path": "/storage/company/powered-by.png"
+  "powered_by_url": "https://example.com"
 }
 ```
 
-For images on the backend's public storage disk, `logo_data_uri`, `signature_data_uri`, and `upi_qr_code_data_uri` contain base64 data URLs; use them as the image source in the frontend PDF to avoid separate image requests and their CORS restrictions. They are `null` when the configured file is missing or is not an image. The API still needs its normal CORS configuration. Laravel does not expose a dedicated seller-image upload endpoint in this API; use the existing file/upload process or configure paths to files already on public storage.
+Use `logo_data_uri`, `signature_data_uri`, `upi_qr_code_data_uri`, and `powered_by_logo_data_uri` as image sources in settings previews and client-generated PDFs. Do not use the corresponding paths as `<img src>` values; those paths are for saving settings and may cause cross-origin image errors. Data URIs are `null` when the configured file is missing or invalid. The API request still needs normal CORS configuration.
 
-`PATCH /company/seller-settings` accepts `logo_path`, `signature_stamp_path`, `upi_id`, `bank_name`, `account_holder`, `account_number`, `ifsc`, `branch`, `upi_qr_code_path`, `default_notes`, `default_terms`, `watermark_text`, `powered_by_logo_path`, and `powered_by_url`. These are optional nullable strings except `powered_by_url`, which must be a URL; path fields are validated as strings, not uploaded files.
+`PATCH /company/seller-settings` accepts `logo_path`, `signature_stamp_path`, `upi_id`, `bank_name`, `account_holder`, `account_number`, `ifsc`, `branch`, `upi_qr_code_path`, `default_notes`, `default_terms`, `watermark_text`, `powered_by_logo_path`, and `powered_by_url`. Send existing public-storage paths such as `companies/7/logo.png`, never the data URI. These are optional nullable strings except `powered_by_url`, which must be a URL; paths are not file uploads. The image files must already exist on the backend's public storage. Set an image path to `null` to remove it.
 
 Company create/update accepts `company_code`, `pan`, and `website` as well as the profile and banking fields listed in the foundation table. Set `company_code`, for example `1TC`, to produce the GST numbering format `INV-1TC/2026-27/065`. If no company code is configured, the legacy numbered format remains in use.
 
@@ -1208,6 +1211,19 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 12. **Deployment boundary — partly documented, partly unresolved.** The API adds security headers and a request ID to API responses; this does not establish headers for the SPA HTML. SPA/API same-origin hosting through Nginx is a deployment choice, not guaranteed by this API; if origins differ, configure an explicit CORS allow-list. Deployment must confirm TLS/internal-CA arrangements, `APP_DEBUG=false`, and suitable CSP/HSTS/frame/content-type/referrer/permissions headers on the SPA itself. Sales and purchase PDF routes are authenticated, company-scoped routes requiring bearer and company headers; the frontend can download them as blobs. Export routes are similarly authenticated and company-scoped.
 
 ### P2: before go-live or later phases
+
+#### Seller-image upload
+
+The company-scoped upload endpoint requires `company.manage`:
+
+```http
+POST /api/v1/company/seller-settings/images
+Authorization: Bearer <access_token>
+X-Company-ID: <selected_company_id>
+Content-Type: multipart/form-data
+```
+
+Send `image_type` (`logo`, `signature`, `upi_qr_code`, or `powered_by_logo`) and `image` file fields. PNG, JPEG/JPG, GIF, and WebP images up to 5 MB are accepted; SVG and invalid files are rejected. The backend stores the file under the selected company's public storage folder, updates the matching seller setting, and returns the full updated seller-settings payload. The corresponding `*_data_uri` uses the stored image's correct MIME type; the frontend uses that data URI directly for previews. Set the image path to `null` through `PATCH /company/seller-settings` to remove it.
 
 13. **Session visibility — bearer-token session controls implemented.** `GET /auth/sessions` lists active sessions; `DELETE /auth/sessions/{tokenId}` revokes one of the signed-in user's tokens, and `DELETE /auth/sessions` revokes all other sessions. Login is also subject to a configurable concurrent-session limit. Sanctum bearer-token behavior is the supported client contract; cookie-based stateful SPA authentication is not documented. Any switch to HttpOnly cookies requires a backend contract update.
 

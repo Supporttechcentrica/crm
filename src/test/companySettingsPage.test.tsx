@@ -11,6 +11,7 @@ const companySettingsMocks = vi.hoisted(() => ({
   updateProfile: vi.fn(),
   getSellerSettings: vi.fn(),
   updateSellerSettings: vi.fn(),
+  uploadSellerImage: vi.fn(),
   createCompany: vi.fn(),
   getGstStates: vi.fn(),
   listPaymentAccounts: vi.fn(),
@@ -114,6 +115,12 @@ afterEach(() => {
 
 beforeEach(() => {
   companySettingsMocks.createCompany.mockReset();
+  companySettingsMocks.updateSellerSettings
+    .mockReset()
+    .mockResolvedValue(initialSellerSettings);
+  companySettingsMocks.uploadSellerImage
+    .mockReset()
+    .mockResolvedValue(initialSellerSettings);
   companySettingsMocks.getGstStates.mockResolvedValue(gstStates);
   companySettingsMocks.listPaymentAccounts.mockReset().mockResolvedValue([]);
   companySettingsMocks.listPaymentMethods.mockReset().mockResolvedValue([]);
@@ -146,6 +153,152 @@ describe("CompanySettingsPage", () => {
     expect(screen.getByAltText("Company logo preview")).toHaveAttribute(
       "src",
       initialSellerSettings.logo_data_uri,
+    );
+  });
+
+  it("saves stored paths without using them as image preview URLs", async () => {
+    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
+    companySettingsMocks.getSellerSettings.mockResolvedValue({
+      logo_path: "logo.webp",
+      upi_qr_code_path: "companies/company-1/upi-qr.png",
+      signature_stamp_path: "companies/company-1/signature.png",
+    });
+    companySettingsMocks.updateSellerSettings.mockResolvedValue({
+      logo_path: "companies/company-1/new-logo.png",
+      upi_qr_code_path: "companies/company-1/upi-qr.png",
+      signature_stamp_path: "companies/company-1/signature.png",
+      logo_data_uri: "data:image/png;base64,bG9nbw==",
+    });
+    renderSettings(["company.view", "company.manage"]);
+
+    expect(await screen.findByLabelText("Company logo path")).toHaveValue(
+      "logo.webp",
+    );
+    expect(
+      screen.queryByAltText("Company logo preview"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByAltText("UPI QR code preview"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByAltText("Authorized signature preview"),
+    ).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Company logo path"), {
+      target: { value: "/storage/companies/company-1/new-logo.png" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save invoice branding" }),
+    );
+
+    await waitFor(() => {
+      expect(companySettingsMocks.updateSellerSettings).toHaveBeenCalledWith(
+        "company-1",
+        { logo_path: "companies/company-1/new-logo.png" },
+      );
+    });
+    expect(await screen.findByAltText("Company logo preview")).toHaveAttribute(
+      "src",
+      "data:image/png;base64,bG9nbw==",
+    );
+  });
+
+  it("uploads a supported image and previews the returned data URI", async () => {
+    const updatedSettings = {
+      ...initialSellerSettings,
+      logo_path: "companies/company-1/new-logo.webp",
+      logo_data_uri: "data:image/webp;base64,bmV3LWxvZ28=",
+    };
+    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
+    companySettingsMocks.getSellerSettings.mockResolvedValue(
+      initialSellerSettings,
+    );
+    companySettingsMocks.uploadSellerImage.mockResolvedValue(updatedSettings);
+    renderSettings(["company.view", "company.manage"]);
+    const file = new File(["logo"], "new-logo.webp", { type: "image/webp" });
+
+    fireEvent.change(await screen.findByLabelText("Upload company logo"), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => {
+      expect(companySettingsMocks.uploadSellerImage).toHaveBeenCalledWith(
+        "company-1",
+        "logo",
+        file,
+      );
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Company logo uploaded.",
+    );
+    expect(await screen.findByAltText("Company logo preview")).toHaveAttribute(
+      "src",
+      updatedSettings.logo_data_uri,
+    );
+    expect(screen.getByLabelText("Company logo path")).toHaveValue(
+      updatedSettings.logo_path,
+    );
+  });
+
+  it("rejects SVG uploads before sending a request", async () => {
+    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
+    companySettingsMocks.getSellerSettings.mockResolvedValue(
+      initialSellerSettings,
+    );
+    renderSettings(["company.view", "company.manage"]);
+    const file = new File(["<svg />"], "logo.svg", {
+      type: "image/svg+xml",
+    });
+
+    fireEvent.change(await screen.findByLabelText("Upload company logo"), {
+      target: { files: [file] },
+    });
+
+    expect(
+      await screen.findByText("Choose a PNG, JPEG, GIF, or WebP image."),
+    ).toBeVisible();
+    expect(companySettingsMocks.uploadSellerImage).not.toHaveBeenCalled();
+  });
+
+  it("rejects images larger than 5 MB before sending a request", async () => {
+    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
+    companySettingsMocks.getSellerSettings.mockResolvedValue(
+      initialSellerSettings,
+    );
+    renderSettings(["company.view", "company.manage"]);
+    const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "logo.png", {
+      type: "image/png",
+    });
+
+    fireEvent.change(await screen.findByLabelText("Upload company logo"), {
+      target: { files: [file] },
+    });
+
+    expect(
+      await screen.findByText("The image must be no larger than 5 MB."),
+    ).toBeVisible();
+    expect(companySettingsMocks.uploadSellerImage).not.toHaveBeenCalled();
+  });
+
+  it("renders all branding data URIs returned by seller settings", async () => {
+    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
+    companySettingsMocks.getSellerSettings.mockResolvedValue({
+      logo_data_uri: "data:image/gif;base64,bG9nbw==",
+      upi_qr_code_data_uri: "data:image/png;base64,cXI=",
+      signature_data_uri: "data:image/gif;base64,c2ln",
+    });
+    renderSettings(["company.view"]);
+
+    expect(await screen.findByAltText("Company logo preview")).toHaveAttribute(
+      "src",
+      "data:image/gif;base64,bG9nbw==",
+    );
+    expect(screen.getByAltText("UPI QR code preview")).toHaveAttribute(
+      "src",
+      "data:image/png;base64,cXI=",
+    );
+    expect(screen.getByAltText("Authorized signature preview")).toHaveAttribute(
+      "src",
+      "data:image/gif;base64,c2ln",
     );
   });
 
@@ -185,54 +338,6 @@ describe("CompanySettingsPage", () => {
     );
   });
 
-  it("uploads logo and QR images as data URIs to seller branding", async () => {
-    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
-    companySettingsMocks.getSellerSettings.mockResolvedValue(
-      initialSellerSettings,
-    );
-    companySettingsMocks.getGstStates.mockResolvedValue(gstStates);
-    companySettingsMocks.updateSellerSettings.mockResolvedValue(undefined);
-    renderSettings(["company.view", "company.manage"]);
-
-    const logoFile = new File(["new-logo"], "logo.webp", {
-      type: "image/webp",
-    });
-    const qrFile = new File(["new-qr"], "qr.png", { type: "image/png" });
-    fireEvent.change(await screen.findByLabelText("Company logo image"), {
-      target: { files: [logoFile] },
-    });
-    fireEvent.change(screen.getByLabelText("UPI QR code image"), {
-      target: { files: [qrFile] },
-    });
-    await waitFor(() => {
-      expect(screen.getByAltText("Company logo preview")).toHaveAttribute(
-        "src",
-        "data:image/webp;base64,bmV3LWxvZ28=",
-      );
-      expect(screen.getByAltText("UPI QR code preview")).toHaveAttribute(
-        "src",
-        "data:image/png;base64,bmV3LXFy",
-      );
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save invoice branding" }),
-    );
-
-    await waitFor(() => {
-      expect(companySettingsMocks.updateSellerSettings).toHaveBeenCalledWith(
-        "company-1",
-        {
-          logo_data_uri: "data:image/webp;base64,bmV3LWxvZ28=",
-          upi_qr_code_data_uri: "data:image/png;base64,bmV3LXFy",
-          signature_data_uri: null,
-        },
-      );
-    });
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Invoice branding saved.",
-    );
-  });
-
   it("creates a company and asks the app to refresh and select it", async () => {
     companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
     companySettingsMocks.getSellerSettings.mockResolvedValue(
@@ -267,59 +372,41 @@ describe("CompanySettingsPage", () => {
     );
   });
 
-  it("rejects unsupported and oversized branding image uploads", async () => {
+  it("rejects paths outside the selected company or unsupported image types", async () => {
     companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
     companySettingsMocks.getSellerSettings.mockResolvedValue(
       initialSellerSettings,
     );
     renderSettings(["company.view", "company.manage"]);
 
-    fireEvent.change(await screen.findByLabelText("Company logo image"), {
-      target: {
-        files: [new File(["logo"], "logo.gif", { type: "image/gif" })],
-      },
+    fireEvent.change(await screen.findByLabelText("Company logo path"), {
+      target: { value: "companies/other/logo.png" },
     });
-    expect(
-      await screen.findByText(
-        "Choose a PNG, JPEG, or WebP company logo image.",
-      ),
-    ).toBeVisible();
-
-    fireEvent.change(screen.getByLabelText("UPI QR code image"), {
-      target: {
-        files: [
-          new File(["x".repeat(1024 * 1024 + 1)], "qr.png", {
-            type: "image/png",
-          }),
-        ],
-      },
+    fireEvent.change(screen.getByLabelText("UPI QR code path"), {
+      target: { value: "companies/company-1/qr.svg" },
     });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save invoice branding" }),
+    );
     expect(
-      await screen.findByText(
-        "The UPI QR code image must be no larger than 1 MB.",
+      await screen.findAllByText(
+        "Use an existing PNG, JPEG, GIF, or WebP path under companies/company-1/.",
       ),
-    ).toBeVisible();
+    ).toHaveLength(2);
+    expect(companySettingsMocks.updateSellerSettings).not.toHaveBeenCalled();
   });
 
-  it("uploads a signature image as the documented data URI", async () => {
+  it("removes a stored signature path without sending an image data URI", async () => {
     companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
-    companySettingsMocks.getSellerSettings.mockResolvedValue(
-      initialSellerSettings,
-    );
-    companySettingsMocks.getGstStates.mockResolvedValue(gstStates);
-    companySettingsMocks.updateSellerSettings.mockResolvedValue(undefined);
+    companySettingsMocks.getSellerSettings.mockResolvedValue({
+      ...initialSellerSettings,
+      signature_stamp_path: "companies/company-1/signature.png",
+    });
     renderSettings(["company.view", "company.manage"]);
 
-    await screen.findByLabelText("Legal name");
-    const signatureFile = new File(["signature"], "signature.png", {
-      type: "image/png",
-    });
-    fireEvent.change(screen.getByLabelText("Authorized signature image"), {
-      target: { files: [signatureFile] },
-    });
-    expect(
-      await screen.findByAltText("Authorized signature preview"),
-    ).toHaveAttribute("src", "data:image/png;base64,c2lnbmF0dXJl");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove signature" }),
+    );
     fireEvent.click(
       screen.getByRole("button", { name: "Save invoice branding" }),
     );
@@ -327,13 +414,12 @@ describe("CompanySettingsPage", () => {
     await waitFor(() => {
       expect(companySettingsMocks.updateSellerSettings).toHaveBeenCalledWith(
         "company-1",
-        {
-          logo_data_uri: initialSellerSettings.logo_data_uri,
-          upi_qr_code_data_uri: initialSellerSettings.upi_qr_code_data_uri,
-          signature_data_uri: "data:image/png;base64,c2lnbmF0dXJl",
-        },
+        { signature_stamp_path: null },
       );
     });
+    expect(
+      screen.queryByAltText("Authorized signature preview"),
+    ).not.toBeInTheDocument();
   });
 
   it("creates an eligible ledger and assigns it as a payment method default", async () => {
@@ -410,7 +496,6 @@ describe("CompanySettingsPage", () => {
       initialSellerSettings,
     );
     companySettingsMocks.getGstStates.mockResolvedValue(gstStates);
-    companySettingsMocks.updateSellerSettings.mockResolvedValue(undefined);
     renderSettings(["company.view", "company.manage"]);
 
     expect(await screen.findByLabelText("Bank name")).toHaveValue(
@@ -503,7 +588,7 @@ describe("CompanySettingsPage", () => {
     renderSettings(["company.view"]);
 
     expect(await screen.findByLabelText("Legal name")).toBeDisabled();
-    expect(screen.getByLabelText("Company logo image")).toBeDisabled();
+    expect(screen.getByLabelText("Company logo path")).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Save company details" }),
     ).not.toBeInTheDocument();

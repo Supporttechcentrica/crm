@@ -33,6 +33,11 @@ describe("RealCompanySettingsDataSource", () => {
         data: {
           logo_data_uri: "data:image/png;base64,bG9nbw==",
           upi_qr_code_data_uri: "data:image/png;base64,cXI=",
+          signature_data_uri: "data:image/png;base64,c2ln",
+          powered_by_logo_data_uri: "data:image/png;base64,cG93ZXJlZA==",
+          logo_path: "companies/12/logo.png",
+          upi_qr_code_path: "companies/12/upi-qr.png",
+          signature_stamp_path: "companies/12/signature.png",
           upi_id: "business@upi",
           bank_name: "Example Bank",
           account_holder: "Example Private Limited",
@@ -51,6 +56,11 @@ describe("RealCompanySettingsDataSource", () => {
     await expect(source.getSellerSettings("company-12")).resolves.toEqual({
       logo_data_uri: "data:image/png;base64,bG9nbw==",
       upi_qr_code_data_uri: "data:image/png;base64,cXI=",
+      signature_data_uri: "data:image/png;base64,c2ln",
+      powered_by_logo_data_uri: "data:image/png;base64,cG93ZXJlZA==",
+      logo_path: "companies/12/logo.png",
+      upi_qr_code_path: "companies/12/upi-qr.png",
+      signature_stamp_path: "companies/12/signature.png",
       upi_id: "business@upi",
       bank_name: "Example Bank",
       account_holder: "Example Private Limited",
@@ -68,7 +78,17 @@ describe("RealCompanySettingsDataSource", () => {
   });
 
   it("patches business details and seller branding through their real endpoints", async () => {
-    const fetchMock = stubFetch(response(204), response(204));
+    const fetchMock = stubFetch(
+      response(204),
+      response(200, {
+        data: {
+          logo_path: "companies/12/logo.png",
+          upi_qr_code_path: "companies/12/upi-qr.png",
+          signature_stamp_path: "companies/12/signature.png",
+          logo_data_uri: "data:image/png;base64,bG9nbw==",
+        },
+      }),
+    );
     const source = new RealCompanySettingsDataSource();
 
     await source.updateProfile("company-12", {
@@ -76,10 +96,15 @@ describe("RealCompanySettingsDataSource", () => {
       trade_name: "Updated",
       address: "12 Example Road",
     });
-    await source.updateSellerSettings("company-12", {
+    await expect(
+      source.updateSellerSettings("company-12", {
+        logo_path: "companies/12/logo.png",
+        upi_qr_code_path: "companies/12/upi-qr.png",
+        signature_stamp_path: "companies/12/signature.png",
+      }),
+    ).resolves.toMatchObject({
       logo_data_uri: "data:image/png;base64,bG9nbw==",
-      upi_qr_code_data_uri: "data:image/png;base64,cXI=",
-      signature_data_uri: "data:image/png;base64,c2ln",
+      logo_path: "companies/12/logo.png",
     });
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/company");
@@ -96,9 +121,9 @@ describe("RealCompanySettingsDataSource", () => {
     );
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
-        logo_data_uri: "data:image/png;base64,bG9nbw==",
-        upi_qr_code_data_uri: "data:image/png;base64,cXI=",
-        signature_data_uri: "data:image/png;base64,c2ln",
+        logo_path: "companies/12/logo.png",
+        upi_qr_code_path: "companies/12/upi-qr.png",
+        signature_stamp_path: "companies/12/signature.png",
       }),
     );
   });
@@ -113,7 +138,9 @@ describe("RealCompanySettingsDataSource", () => {
   });
 
   it("patches bank and UPI details through seller settings", async () => {
-    const fetchMock = stubFetch(response(204));
+    const fetchMock = stubFetch(
+      response(200, { data: { upi_id: "business@upi" } }),
+    );
     const source = new RealCompanySettingsDataSource();
 
     await source.updateSellerSettings("company-12", {
@@ -139,5 +166,39 @@ describe("RealCompanySettingsDataSource", () => {
         branch: "Raipur",
       }),
     );
+  });
+
+  it("uploads a seller image with authenticated company-scoped multipart data", async () => {
+    const fetchMock = stubFetch(
+      response(200, {
+        data: {
+          logo_path: "companies/12/logo.webp",
+          logo_data_uri: "data:image/webp;base64,bG9nbw==",
+        },
+      }),
+    );
+    const image = new File(["logo"], "logo.webp", { type: "image/webp" });
+
+    await expect(
+      new RealCompanySettingsDataSource().uploadSellerImage(
+        "company-12",
+        "logo",
+        image,
+      ),
+    ).resolves.toMatchObject({
+      logo_path: "companies/12/logo.webp",
+      logo_data_uri: "data:image/webp;base64,bG9nbw==",
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/api/v1/company/seller-settings/images");
+    expect(init?.method).toBe("POST");
+    const headers = init?.headers as Headers;
+    expect(headers.get("Authorization")).toBe("Bearer session-token");
+    expect(headers.get("X-Company-ID")).toBe("company-12");
+    expect(headers.has("Content-Type")).toBe(false);
+    const body = init?.body as FormData;
+    expect(body.get("image_type")).toBe("logo");
+    expect(body.get("image")).toBe(image);
   });
 });

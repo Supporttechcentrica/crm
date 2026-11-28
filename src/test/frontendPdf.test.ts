@@ -195,6 +195,7 @@ describe("frontend GST document PDFs", () => {
     vi.stubGlobal("fetch", vi.fn());
     const logo = "data:image/webp;base64,bG9nbw==";
     const qr = "data:image/jpeg;base64,cXI=";
+    const poweredByLogo = "data:image/png;base64,cG93ZXJlZA==";
     const html = await buildFrontendDocumentPdfHtml(
       invoice,
       {
@@ -204,6 +205,8 @@ describe("frontend GST document PDFs", () => {
             logo_path: "/storage/legacy-logo.webp",
             upi_qr_code_data_uri: qr,
             upi_qr_code_path: "/storage/legacy-qr.png",
+            powered_by_logo_data_uri: poweredByLogo,
+            powered_by_logo_path: "/storage/legacy-powered-by.png",
           },
         },
       },
@@ -212,8 +215,10 @@ describe("frontend GST document PDFs", () => {
 
     expect(html).toContain(`src="${logo}"`);
     expect(html).toContain(`src="${qr}"`);
+    expect(html).toContain(`src="${poweredByLogo}"`);
     expect(html).not.toContain("legacy-logo.webp");
     expect(html).not.toContain("legacy-qr.png");
+    expect(html).not.toContain("legacy-powered-by.png");
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -21,6 +21,8 @@ const sellerSettingsSchema = z
   .object({
     logo_data_uri: z.string().nullable().optional(),
     upi_qr_code_data_uri: z.string().nullable().optional(),
+    signature_data_uri: z.string().nullable().optional(),
+    powered_by_logo_data_uri: z.string().nullable().optional(),
     upi_id: z.string().nullable().optional(),
     bank_name: z.string().nullable().optional(),
     account_holder: z.string().nullable().optional(),
@@ -28,24 +30,24 @@ const sellerSettingsSchema = z
     ifsc: z.string().nullable().optional(),
     branch: z.string().nullable().optional(),
     logo_path: z.string().nullable().optional(),
-    logo_url: z.string().nullable().optional(),
-    company_logo_path: z.string().nullable().optional(),
-    company_logo_url: z.string().nullable().optional(),
     upi_qr_code_path: z.string().nullable().optional(),
-    upi_qr_code_url: z.string().nullable().optional(),
-    signature_data_uri: z.string().nullable().optional(),
+    signature_stamp_path: z.string().nullable().optional(),
+    powered_by_logo_path: z.string().nullable().optional(),
   })
   .passthrough();
 
 export type CompanyProfile = z.infer<typeof companyProfileSchema>;
 export type CompanyProfileInput = Omit<CompanyProfile, "id">;
 export type CompanySellerSettings = z.infer<typeof sellerSettingsSchema>;
+export type CompanySellerImageType =
+  "logo" | "signature" | "upi_qr_code" | "powered_by_logo";
 export type CompanySellerSettingsUpdate = Partial<
   Pick<
     CompanySellerSettings,
-    | "logo_data_uri"
-    | "upi_qr_code_data_uri"
-    | "signature_data_uri"
+    | "logo_path"
+    | "upi_qr_code_path"
+    | "signature_stamp_path"
+    | "powered_by_logo_path"
     | "upi_id"
     | "bank_name"
     | "account_holder"
@@ -65,7 +67,12 @@ export interface CompanySettingsDataSource {
   updateSellerSettings(
     companyId: string,
     input: CompanySellerSettingsUpdate,
-  ): Promise<void>;
+  ): Promise<CompanySellerSettings>;
+  uploadSellerImage(
+    companyId: string,
+    imageType: CompanySellerImageType,
+    image: File,
+  ): Promise<CompanySellerSettings>;
 }
 
 function contractError(): ApiError {
@@ -148,13 +155,33 @@ export class RealCompanySettingsDataSource implements CompanySettingsDataSource 
     companyId: string,
     input: CompanySellerSettingsUpdate,
   ) {
-    await apiRequest<unknown>("/api/v1/company/seller-settings", {
-      scope: "company",
-      companyId,
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    });
+    return parseSellerSettings(
+      await apiRequest<unknown>("/api/v1/company/seller-settings", {
+        scope: "company",
+        companyId,
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      }),
+    );
+  }
+
+  async uploadSellerImage(
+    companyId: string,
+    imageType: CompanySellerImageType,
+    image: File,
+  ) {
+    const body = new FormData();
+    body.set("image_type", imageType);
+    body.set("image", image);
+    return parseSellerSettings(
+      await apiRequest<unknown>("/api/v1/company/seller-settings/images", {
+        scope: "company",
+        companyId,
+        method: "POST",
+        body,
+      }),
+    );
   }
 }
 
