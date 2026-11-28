@@ -150,12 +150,6 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         anyOf: ["financial_year.view", "financial_year.manage"],
       },
       {
-        label: "Roles",
-        to: "/admin/roles",
-        icon: "⌘",
-        permission: "members.view",
-      },
-      {
         label: "Company settings",
         to: "/admin/company-settings",
         anyOf: ["company.view", "company.manage"],
@@ -220,11 +214,6 @@ const pageDetails: Record<
   "/admin/financial-years": {
     title: "Financial years",
     description: "Create and review the company's financial years.",
-    group: "Admin",
-  },
-  "/admin/roles": {
-    title: "Roles",
-    description: "Review role permissions for this company.",
     group: "Admin",
   },
   "/admin/company-settings": {
@@ -358,18 +347,25 @@ export function AppShell({
                 "Review or update a customer invoice or sales document.",
               group: "Sales",
             }
-          : location.pathname.startsWith("/masters/items/")
+          : location.pathname.startsWith("/masters/parties/") &&
+              location.pathname.endsWith("/edit")
             ? {
-                title: "Item",
-                description: "View and manage an item and its variants.",
+                title: "Edit party",
+                description: "Update customer or vendor details.",
                 group: "Masters",
               }
-            : {
-                title: "Page not found",
-                description:
-                  "We could not find this page in the finance workspace.",
-                group: "Workspace",
-              });
+            : location.pathname.startsWith("/masters/items/")
+              ? {
+                  title: "Item",
+                  description: "View and manage an item and its variants.",
+                  group: "Masters",
+                }
+              : {
+                  title: "Page not found",
+                  description:
+                    "We could not find this page in the finance workspace.",
+                  group: "Workspace",
+                });
   const liveSummaryPage =
     location.pathname === "/dashboard" ||
     location.pathname === "/prototypes/executive";

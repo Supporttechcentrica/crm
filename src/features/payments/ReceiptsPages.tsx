@@ -118,18 +118,13 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
   return (
     <section className="receipt-page">
       <MockModeBanner />
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Money</p>
-          <h1>Receipts</h1>
-          <p className="receipt-subtitle">Posted customer receipts</p>
-        </div>
-        {manage ? (
+      {manage ? (
+        <header className="page-header receipt-list-actions">
           <Link className="primary-button" to="/money/receipts/new">
             New receipt
           </Link>
-        ) : null}
-      </header>
+        </header>
+      ) : null}
       {loading ? (
         <div role="status">Loading receipts…</div>
       ) : error ? (

@@ -1,53 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
-import {
-  groupRolePermissions,
-  retrySeconds,
-  searchRoles,
-  teamErrorText,
-} from "../features/admin/teamRolesLogic";
-import type { TeamRole } from "../features/admin/teamRolesDataSource";
+import { retrySeconds, teamErrorText } from "../features/admin/teamRolesLogic";
 
-const roles: TeamRole[] = [
-  {
-    id: "admin",
-    name: "Admin",
-    guard_name: "web",
-    permissions: [
-      { id: "party-view", name: "party.view" },
-      { id: "sales-manage", name: "sales.manage" },
-      { id: "sales-view", name: "sales.view" },
-    ],
-  },
-  {
-    id: "viewer",
-    name: "Viewer",
-    guard_name: "web",
-    permissions: [{ id: "other", name: "audit" }],
-  },
-];
-
-describe("team and role logic", () => {
-  it("groups permissions by their prefix and keeps plain group labels", () => {
-    expect(groupRolePermissions(roles[0]!.permissions)).toEqual([
-      { name: "party", permissions: ["party.view"] },
-      { name: "sales", permissions: ["sales.manage", "sales.view"] },
-    ]);
-    expect(groupRolePermissions(roles[1]!.permissions)).toEqual([
-      { name: "other", permissions: ["audit"] },
-    ]);
-  });
-
-  it.each([
-    ["role name", "admin", ["admin"]],
-    ["permission", "sales.manage", ["admin"]],
-    ["guard name", "web", ["admin", "viewer"]],
-    ["no match", "missing", []],
-    ["blank query", " ", ["admin", "viewer"]],
-  ])("searches by %s without changing role grants", (_label, query, ids) => {
-    expect(searchRoles(roles, query).map((role) => role.id)).toEqual(ids);
-  });
-
+describe("team error logic", () => {
   it("shows a request id and retry delay only when the API supplies them", () => {
     const throttled = new ApiError({
       status: 429,

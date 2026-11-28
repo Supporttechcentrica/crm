@@ -283,11 +283,7 @@ export function ProductListPage({ permissions, companyId }: Props) {
 
   return (
     <section className="masters-page">
-      <header className="page-header masters-header">
-        <div>
-          <p className="eyebrow">Masters</p>
-          <h1 tabIndex={-1}>Items</h1>
-        </div>
+      <div className="masters-page-toolbar">
         {manage ? (
           <button
             type="button"
@@ -299,7 +295,7 @@ export function ProductListPage({ permissions, companyId }: Props) {
         ) : (
           <span className="master-type-chip">Read-only</span>
         )}
-      </header>
+      </div>
       <MockModeBanner />
       <div className="filter-bar" aria-label="Item filters">
         <label className="search-field">

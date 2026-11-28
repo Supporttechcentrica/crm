@@ -125,12 +125,8 @@ export function PartyListPage({ permissions, companyId }: Props) {
 
   return (
     <section className="masters-page">
-      <header className="page-header masters-header">
-        <div>
-          <p className="eyebrow">Masters</p>
-          <h1 tabIndex={-1}>Customers and vendors</h1>
-        </div>
-        {manage ? (
+      {manage ? (
+        <div className="masters-page-toolbar">
           <button
             type="button"
             className="primary-button"
@@ -138,8 +134,8 @@ export function PartyListPage({ permissions, companyId }: Props) {
           >
             New party
           </button>
-        ) : null}
-      </header>
+        </div>
+      ) : null}
       <MockModeBanner />
       <div className="filter-bar" aria-label="Party filters">
         <label className="search-field">
@@ -432,7 +428,10 @@ export function PartyFormPage({ permissions, companyId }: Props) {
       if (controller.signal.aborted) return;
 
       setGstin(normalizedGstin);
-      setStateCode(normalizedGstin.slice(0, 2));
+      const gstStateCode = normalizedGstin.slice(0, 2);
+      setStateCode(
+        states.some((state) => state.code === gstStateCode) ? gstStateCode : "",
+      );
       setLegalName((value) =>
         value.trim() ? value : (details.legalName ?? ""),
       );
@@ -517,11 +516,7 @@ export function PartyFormPage({ permissions, companyId }: Props) {
   };
 
   return (
-    <section className="masters-page">
-      <header className="page-header">
-        <p className="eyebrow">Masters</p>
-        <h1 tabIndex={-1}>{id ? "Edit party" : "New party"}</h1>
-      </header>
+    <section className="masters-page party-form-page">
       <MockModeBanner />
       {error ? (
         <div className="error-box" role="alert">
@@ -542,130 +537,72 @@ export function PartyFormPage({ permissions, companyId }: Props) {
           </ul>
         </div>
       ) : null}
-      <form className="panel master-form" onSubmit={submit}>
-        <div className="form-grid">
-          <label>
-            <span>Type</span>
-            <select
-              value={type}
-              onChange={(event) => setType(event.target.value as PartyType)}
-            >
-              <option value="customer">Customer</option>
-              <option value="vendor">Vendor</option>
-              <option value="both">Customer and vendor</option>
-            </select>
-          </label>
-          <label>
-            <span>
-              Display name <strong aria-hidden="true">*</strong>
-            </span>
-            <input
-              required
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Legal name</span>
-            <input
-              value={legalName}
-              onChange={(event) => setLegalName(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Email</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Phone</span>
-            <input
-              inputMode="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
-          </label>
-          <div className="gstin-field">
-            <label htmlFor="party-gstin">
-              <span>GSTIN</span>
-            </label>
-            <input
-              id="party-gstin"
-              className="mono"
-              value={gstin}
-              onChange={(event) => {
-                const value = event.target.value.toUpperCase();
-                gstLookupController.current?.abort();
-                gstLookupController.current = null;
-                fetchedGstin.current = "";
-                setFetchingGstDetails(false);
-                setGstFetchError("");
-                setGstFetchStatus("");
-                setGstin(value);
-                if (/^\d{2}/.test(value)) setStateCode(value.slice(0, 2));
-              }}
-              onBlur={() => {
-                if (!id) void fetchGstRegistration();
-              }}
-            />
-            {!id ? (
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={
-                  busy ||
-                  fetchingGstDetails ||
-                  !GSTIN_FORMAT.test(gstin.trim().toUpperCase())
-                }
-                onClick={() => void fetchGstRegistration(true)}
-              >
-                {fetchingGstDetails
-                  ? "Fetching GST details…"
-                  : "Fetch GST details"}
-              </button>
-            ) : null}
-          </div>
-          <label>
-            <span>State</span>
-            <select
-              value={stateCode}
-              onChange={(event) => setStateCode(event.target.value)}
-            >
-              <option value="">Select state</option>
-              {states.map((state) => (
-                <option key={state.code} value={state.code}>
-                  {state.name}
-                </option>
-              ))}
-            </select>
-          </label>
+      <form className="panel master-form party-form" onSubmit={submit}>
+        <div className="party-form-meta">
+          <p className="party-required-note">
+            <strong aria-hidden="true">*</strong> Required fields
+          </p>
         </div>
-        {fetchingGstDetails ? (
-          <p className="field-hint" role="status">
-            Fetching GST registration details…
-          </p>
-        ) : null}
-        {gstFetchStatus ? (
-          <p className="field-hint" role="status">
-            {gstFetchStatus}
-          </p>
-        ) : null}
-        {gstFetchError ? (
-          <div className="error-box" role="alert">
-            <p>{gstFetchError}</p>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={fetchingGstDetails}
-              onClick={() => void fetchGstRegistration(true)}
-            >
-              Retry GST lookup
-            </button>
+        <section
+          className="party-form-section"
+          aria-labelledby="party-profile-heading"
+        >
+          <header className="party-section-heading">
+            <span className="party-section-number" aria-hidden="true">
+              01
+            </span>
+            <div>
+              <h2 id="party-profile-heading">Profile &amp; contact</h2>
+              <p>Identity and primary contact details for this relationship.</p>
+            </div>
+          </header>
+          <div className="form-grid party-fields-grid">
+            <label>
+              <span>Type</span>
+              <select
+                value={type}
+                onChange={(event) => setType(event.target.value as PartyType)}
+              >
+                <option value="customer">Customer</option>
+                <option value="vendor">Vendor</option>
+                <option value="both">Customer and vendor</option>
+              </select>
+            </label>
+            <label>
+              <span>
+                Display name <strong aria-hidden="true">*</strong>
+              </span>
+              <input
+                required
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Legal name</span>
+              <input
+                value={legalName}
+                onChange={(event) => setLegalName(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Email</span>
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Phone</span>
+              <input
+                inputMode="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+              />
+            </label>
           </div>
-        ) : null}
+        </section>
         {similar.length > 0 ? (
           <aside className="similar-panel">
             <strong>Similar existing records</strong>
@@ -681,54 +618,169 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             </ul>
           </aside>
         ) : null}
-        <div className="address-grid">
-          <label>
-            <span>Billing address line 1</span>
-            <input
-              value={billing}
-              onChange={(event) => setBilling(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Billing city</span>
-            <input
-              value={billingCity}
-              onChange={(event) => setBillingCity(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Billing postal code</span>
-            <input
-              className="mono"
-              value={postalCode}
-              onChange={(event) => setPostalCode(event.target.value)}
-            />
-          </label>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={sameAsBilling}
-              onChange={(event) => {
-                setSameAsBilling(event.target.checked);
-                if (event.target.checked) setShipping(billing);
-              }}
-            />
-            <span>Same as billing</span>
-          </label>
-          <label>
-            <span>Shipping address line 1</span>
-            <input
-              value={sameAsBilling ? billing : shipping}
-              disabled={sameAsBilling}
-              onChange={(event) => setShipping(event.target.value)}
-            />
-          </label>
-        </div>
-        <p className="field-hint">
-          Format and state-prefix hints only. This does not confirm GSTN
-          registration or checksum validity.
-        </p>
-        <div className="form-actions">
+        <section
+          className="party-form-section"
+          aria-labelledby="party-tax-heading"
+        >
+          <header className="party-section-heading">
+            <span className="party-section-number" aria-hidden="true">
+              02
+            </span>
+            <div>
+              <h2 id="party-tax-heading">Tax registration</h2>
+              <p>GSTIN and the state linked to this registration.</p>
+            </div>
+          </header>
+          <div className="form-grid party-fields-grid party-tax-grid">
+            <div className="gstin-field">
+              <label htmlFor="party-gstin">
+                <span>GSTIN</span>
+              </label>
+              <input
+                id="party-gstin"
+                className="mono"
+                value={gstin}
+                onChange={(event) => {
+                  const value = event.target.value.toUpperCase();
+                  gstLookupController.current?.abort();
+                  gstLookupController.current = null;
+                  fetchedGstin.current = "";
+                  setFetchingGstDetails(false);
+                  setGstFetchError("");
+                  setGstFetchStatus("");
+                  setGstin(value);
+                  const statePrefix = value.match(/^\d{2}/)?.[0];
+                  setStateCode(
+                    statePrefix &&
+                      states.some((state) => state.code === statePrefix)
+                      ? statePrefix
+                      : "",
+                  );
+                }}
+                onBlur={() => {
+                  if (!id) void fetchGstRegistration();
+                }}
+              />
+              {!id ? (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={
+                    busy ||
+                    fetchingGstDetails ||
+                    !GSTIN_FORMAT.test(gstin.trim().toUpperCase())
+                  }
+                  onClick={() => void fetchGstRegistration(true)}
+                >
+                  {fetchingGstDetails
+                    ? "Fetching GST details…"
+                    : "Fetch GST details"}
+                </button>
+              ) : null}
+            </div>
+            <label>
+              <span>State</span>
+              <select
+                value={stateCode}
+                onChange={(event) => setStateCode(event.target.value)}
+              >
+                <option value="">Select state</option>
+                {states.map((state) => (
+                  <option key={state.code} value={state.code}>
+                    {state.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {fetchingGstDetails ? (
+            <p className="field-hint party-gst-feedback" role="status">
+              Fetching GST registration details…
+            </p>
+          ) : null}
+          {gstFetchStatus ? (
+            <p className="field-hint party-gst-feedback" role="status">
+              {gstFetchStatus}
+            </p>
+          ) : null}
+          {gstFetchError ? (
+            <div className="error-box party-gst-error" role="alert">
+              <p>{gstFetchError}</p>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={fetchingGstDetails}
+                onClick={() => void fetchGstRegistration(true)}
+              >
+                Retry GST lookup
+              </button>
+            </div>
+          ) : null}
+          <p className="field-hint party-tax-note">
+            Format and state-prefix hints only. This does not confirm GSTN
+            registration or checksum validity.
+          </p>
+        </section>
+        <section
+          className="party-form-section"
+          aria-labelledby="party-address-heading"
+        >
+          <header className="party-section-heading">
+            <span className="party-section-number" aria-hidden="true">
+              03
+            </span>
+            <div>
+              <h2 id="party-address-heading">Addresses</h2>
+              <p>
+                Billing and shipping details for correspondence and fulfilment.
+              </p>
+            </div>
+          </header>
+          <div className="address-grid party-fields-grid party-address-grid">
+            <label>
+              <span>Billing address line 1</span>
+              <input
+                value={billing}
+                onChange={(event) => setBilling(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Billing city</span>
+              <input
+                value={billingCity}
+                onChange={(event) => setBillingCity(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Billing postal code</span>
+              <input
+                className="mono"
+                value={postalCode}
+                onChange={(event) => setPostalCode(event.target.value)}
+              />
+            </label>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={sameAsBilling}
+                onChange={(event) => {
+                  setSameAsBilling(event.target.checked);
+                  if (event.target.checked) setShipping(billing);
+                }}
+              />
+              <span>Same as billing</span>
+            </label>
+            <label>
+              <span>Shipping address line 1</span>
+              <input
+                value={sameAsBilling ? billing : shipping}
+                disabled={sameAsBilling}
+                onChange={(event) => setShipping(event.target.value)}
+              />
+            </label>
+          </div>
+        </section>
+        <div className="form-actions party-form-actions">
           <button
             type="button"
             className="secondary-button"

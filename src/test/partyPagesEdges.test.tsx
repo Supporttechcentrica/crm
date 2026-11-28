@@ -2,6 +2,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppShell } from "../features/shell/AppShell";
 import { ApiError } from "../shared/api/httpClient";
 
 const sourceMocks = vi.hoisted(() => ({
@@ -73,6 +74,56 @@ beforeEach(() => {
 });
 
 describe("Party page edge states", () => {
+  it.each([
+    [
+      "/masters/parties/new",
+      "New party",
+      "Create a customer, vendor, or customer and vendor record.",
+    ],
+    [
+      "/masters/parties/party-1/edit",
+      "Edit party",
+      "Update customer or vendor details.",
+    ],
+  ])("shows one shell heading for %s", (path, title, description) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <PartyFormPage
+            permissions={["party.view", "party.manage"]}
+            companyId="C-101"
+          />
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getAllByRole("heading", { name: title, level: 1 }),
+    ).toHaveLength(1);
+    expect(screen.getByText(description)).toBeVisible();
+  });
+
+  it("uses the shell heading without repeating it on the party list", () => {
+    render(
+      <MemoryRouter initialEntries={["/masters/parties"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <PartyListPage
+            permissions={["party.view", "party.manage"]}
+            companyId="C-101"
+          />
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getAllByRole("heading", {
+        name: "Customers and vendors",
+        level: 1,
+      }),
+    ).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "New party" })).toBeVisible();
+  });
+
   it("supports both/archived filters, search hints, and pagination", async () => {
     const user = userEvent.setup();
     render(

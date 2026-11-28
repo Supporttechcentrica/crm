@@ -84,11 +84,6 @@ const TeamPage = lazy(() =>
     default: module.TeamPage,
   })),
 );
-const RolesPage = lazy(() =>
-  import("./features/admin/TeamRolesPage").then((module) => ({
-    default: module.RolesPage,
-  })),
-);
 const FinancialYearsPage = lazy(() =>
   import("./features/admin/FinancialYearsPage").then((module) => ({
     default: module.FinancialYearsPage,
@@ -1369,24 +1364,6 @@ function AppContent() {
                     companyId={companyId}
                     onCompanyUpdated={handleCompanyUpdated}
                     onCompanyCreated={handleCompanyCreated}
-                  />
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="admin/roles"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                permissionsAvailable={permissionState === "ready"}
-                required="members.view"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  <RolesPage
-                    key={companyId}
-                    permissions={effectivePermissions}
-                    companyId={companyId}
                   />
                 </Suspense>
               </PermissionGate>

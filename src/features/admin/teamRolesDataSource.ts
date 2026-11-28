@@ -16,22 +16,9 @@ const memberPageSchema = z.object({
   total: z.number().int().nonnegative().optional(),
 });
 
-const rolePermissionSchema = z.object({
-  id: z.union([z.string(), z.number()]).transform(String),
-  name: z.string(),
-});
-
-const roleSchema = z.object({
-  id: z.union([z.string(), z.number()]).transform(String),
-  name: z.string(),
-  guard_name: z.string(),
-  permissions: z.array(rolePermissionSchema),
-});
-
 const dataEnvelopeSchema = z.object({ data: z.unknown() });
 
 export type TeamMember = z.infer<typeof memberSchema>;
-export type TeamRole = z.infer<typeof roleSchema>;
 export type MemberPage = {
   data: TeamMember[];
   current_page: number;
@@ -52,7 +39,6 @@ export interface TeamRolesDataSource {
     params: { page: number; per_page: number },
     signal?: AbortSignal,
   ): Promise<MemberPage>;
-  listRoles(companyId: string, signal?: AbortSignal): Promise<TeamRole[]>;
   addMember(
     companyId: string,
     input: { email: string; role: ManagedRole },
@@ -85,7 +71,7 @@ function contractError(): ApiError {
   return new ApiError({
     status: 502,
     kind: "contract",
-    message: "The server returned malformed team or role data.",
+    message: "The server returned malformed team data.",
   });
 }
 
@@ -120,14 +106,6 @@ function normalizeMemberPage(value: unknown): MemberPage {
   throw contractError();
 }
 
-function normalizeRoles(value: unknown): TeamRole[] {
-  const direct = z.array(roleSchema).safeParse(value);
-  if (direct.success) return direct.data;
-  const envelope = z.object({ data: z.array(roleSchema) }).safeParse(value);
-  if (envelope.success) return envelope.data.data;
-  throw contractError();
-}
-
 export class RealTeamRolesDataSource implements TeamRolesDataSource {
   async listMembers(
     companyId: string,
@@ -143,18 +121,6 @@ export class RealTeamRolesDataSource implements TeamRolesDataSource {
       { scope: "company", companyId, signal },
     );
     return normalizeMemberPage(response);
-  }
-
-  async listRoles(
-    companyId: string,
-    signal?: AbortSignal,
-  ): Promise<TeamRole[]> {
-    const response = await apiRequest<unknown>("/api/v1/roles", {
-      scope: "company",
-      companyId,
-      signal,
-    });
-    return normalizeRoles(response);
   }
 
   async addMember(

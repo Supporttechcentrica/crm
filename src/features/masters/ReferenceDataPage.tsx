@@ -296,11 +296,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
 
   return (
     <section className="masters-page">
-      <header className="page-header masters-header">
-        <div>
-          <p className="eyebrow">Masters</p>
-          <h1 tabIndex={-1}>Reference data</h1>
-        </div>
+      <div className="masters-page-toolbar">
         {manage ? (
           <button
             type="button"
@@ -317,7 +313,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
         ) : (
           <span className="master-type-chip">Read-only</span>
         )}
-      </header>
+      </div>
       <MockModeBanner />
       <div
         className="detail-tabs"

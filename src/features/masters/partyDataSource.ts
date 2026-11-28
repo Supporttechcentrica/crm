@@ -175,6 +175,20 @@ function textValue(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function firstText(
+  records: Array<Record<string, unknown> | undefined>,
+  keys: string[],
+): string | undefined {
+  for (const record of records) {
+    if (!record) continue;
+    for (const key of keys) {
+      const value = textValue(record[key]);
+      if (value) return value;
+    }
+  }
+  return undefined;
+}
+
 export async function getGstDetails(
   gstin: string,
   signal?: AbortSignal,
@@ -199,17 +213,77 @@ export async function getGstDetails(
     );
   }
 
-  const address = recordValue(provider.address);
-  return {
-    legalName: textValue(provider.legal_name),
-    tradeName: textValue(provider.trade_name),
-    addressLine1:
-      textValue(address?.address_line1) ??
-      textValue(provider.address_line1) ??
-      textValue(provider.address),
-    city: textValue(address?.city) ?? textValue(provider.city),
+  const data = recordValue(provider.data);
+  const result = recordValue(provider.result);
+  const taxpayer =
+    recordValue(provider.taxpayer_info) ??
+    recordValue(provider.taxpayerInfo) ??
+    recordValue(provider.taxpayer) ??
+    recordValue(provider.gstin_details) ??
+    recordValue(provider.gstinDetails);
+  const info =
+    recordValue(data?.taxpayerInfo) ?? recordValue(data?.taxpayer_info);
+  const records = [provider, data, result, taxpayer, info];
+  const principalPlace = records
+    .map(
+      (record) =>
+        recordValue(record?.principal_place_of_business) ??
+        recordValue(record?.principalPlaceOfBusiness) ??
+        recordValue(record?.pradr),
+    )
+    .find((value) => value !== undefined);
+  const address =
+    records
+      .map((record) => recordValue(record?.address))
+      .find((value) => value !== undefined) ??
+    recordValue(principalPlace?.address) ??
+    recordValue(principalPlace?.addr);
+  const addressLine1 = firstText(
+    [address, principalPlace, ...records],
+    ["address_line1", "addressLine1", "address", "adr"],
+  );
+  const addressParts = [
+    firstText([address], ["floor_no", "floorNo", "flno"]),
+    firstText([address], ["building_name", "buildingName", "bnm"]),
+    firstText([address], ["building_number", "buildingNumber", "bno"]),
+    firstText([address], ["street", "st"]),
+    firstText([address], ["locality", "location", "loc"]),
+  ].filter((part): part is string => Boolean(part));
+  const finalAddressLine1 =
+    addressLine1 ??
+    (addressParts.length > 0 ? addressParts.join(", ") : undefined);
+  const details: GstRegistrationDetails = {
+    legalName: firstText(records, [
+      "legal_name",
+      "legalName",
+      "lgnm",
+      "legal_name_of_business",
+      "legalNameOfBusiness",
+    ]),
+    tradeName: firstText(records, [
+      "trade_name",
+      "tradeName",
+      "tradeNam",
+      "tradenm",
+    ]),
+    addressLine1: finalAddressLine1,
+    city:
+      firstText([address], ["city", "district", "dst"]) ??
+      firstText([principalPlace, ...records], ["city", "district", "dst"]),
     postalCode:
-      textValue(address?.postal_code) ?? textValue(provider.postal_code),
+      firstText([address], ["postal_code", "postalCode", "pincode", "pncd"]) ??
+      firstText(
+        [principalPlace, ...records],
+        ["postal_code", "postalCode", "pincode", "pncd"],
+      ),
+  };
+  if (!Object.values(details).some(Boolean)) {
+    throw contractError(
+      "GST registration was found, but the provider returned no details that can be filled automatically.",
+    );
+  }
+  return {
+    ...details,
   };
 }
 

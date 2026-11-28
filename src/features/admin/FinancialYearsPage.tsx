@@ -116,12 +116,6 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
 
   return (
     <section className="masters-page financial-years-page">
-      <header className="page-header masters-header">
-        <div>
-          <p className="eyebrow">Admin</p>
-          <h1 tabIndex={-1}>Financial years</h1>
-        </div>
-      </header>
       <MockModeBanner />
 
       {canManage ? (

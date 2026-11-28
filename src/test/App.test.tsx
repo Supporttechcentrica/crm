@@ -183,10 +183,7 @@ describe("application flows", () => {
     ).toBeVisible();
   });
 
-  it.each([
-    ["/admin/team", "Team"],
-    ["/admin/roles", "Roles"],
-  ])(
+  it.each([["/admin/team", "Team"]])(
     "wires %s through the permission-gated application shell",
     async (path, title) => {
       authMocks.login.mockResolvedValue(authenticated);
@@ -233,8 +230,18 @@ describe("application flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(await screen.findByRole("link", { name: "Team" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Roles" })).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Roles" }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("combobox")).toHaveValue("2");
+
+    window.history.pushState({}, "", "/admin/roles");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(
+      await screen.findByText(
+        "This route is not available in the production application.",
+      ),
+    ).toBeVisible();
   });
 
   it.each([
@@ -250,7 +257,96 @@ describe("application flows", () => {
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByRole("heading", { name: "Dashboard" });
       fireEvent.click(screen.getByRole("link", { name: label }));
-      expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+      expect(
+        await screen.findAllByRole("heading", { name: title, level: 1 }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [
+      "/admin/team",
+      "Team",
+      ".masters-page",
+      "Manage access to this company.",
+      null,
+    ],
+    [
+      "/admin/financial-years",
+      "Financial years",
+      ".financial-years-page",
+      "Create and review the company's financial years.",
+      null,
+    ],
+    [
+      "/admin/company-settings",
+      "Company settings",
+      ".company-settings-page",
+      "Review and update company business details and logo.",
+      "Review and update the business details used across finance documents.",
+    ],
+    [
+      "/masters/data-exchange",
+      "Data exchange",
+      ".data-exchange-page",
+      "Export and import company parties and items.",
+      null,
+    ],
+    [
+      "/masters/items",
+      "Items",
+      ".filter-bar",
+      "Search and manage products and services.",
+      null,
+    ],
+    [
+      "/accounting/journals",
+      "Journal vouchers",
+      ".journal-vouchers",
+      "Create, review, and post company journal entries.",
+      "Review and manage company journal entries.",
+    ],
+    [
+      "/money/receipts",
+      "Receipts",
+      ".receipt-page",
+      "Record and review customer receipts.",
+      "Posted customer receipts",
+    ],
+  ])(
+    "shows a single shared heading on %s",
+    async (path, title, pageSelector, description, removedDescription) => {
+      authMocks.login.mockResolvedValue(authenticated);
+      vi.stubEnv("VITE_USE_MOCK_API", "true");
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await screen.findByRole("heading", { name: "Dashboard" });
+      if (path === "/admin/team") {
+        fireEvent.change(screen.getByRole("combobox"), {
+          target: { value: "C-101" },
+        });
+        await waitFor(() =>
+          expect(screen.getByRole("combobox")).toHaveValue("C-101"),
+        );
+      }
+
+      window.history.pushState({}, "", path);
+      fireEvent(window, new PopStateEvent("popstate"));
+      await waitFor(() =>
+        expect(document.querySelector(pageSelector)).not.toBeNull(),
+      );
+
+      expect(
+        screen
+          .getAllByRole("heading")
+          .filter((heading) => heading.textContent?.trim() === title),
+      ).toHaveLength(1);
+      expect(screen.getAllByText(description, { exact: true })).toHaveLength(1);
+      if (removedDescription) {
+        expect(
+          screen.queryByText(removedDescription, { exact: true }),
+        ).not.toBeInTheDocument();
+      }
     },
   );
 

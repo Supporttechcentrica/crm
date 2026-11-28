@@ -7,14 +7,8 @@ import {
   type ManagedRole,
   type MemberPage,
   type TeamMember,
-  type TeamRole,
 } from "./teamRolesDataSource";
-import {
-  groupRolePermissions,
-  retrySeconds,
-  searchRoles,
-  teamErrorText,
-} from "./teamRolesLogic";
+import { retrySeconds, teamErrorText } from "./teamRolesLogic";
 import "./teamRoles.css";
 
 type Props = {
@@ -131,19 +125,15 @@ function ErrorState({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-function NoViewPermission({ title }: { title: string }) {
+function NoViewPermission() {
   return (
     <section className="masters-page">
-      <header className="page-heading">
-        <h1>{title}</h1>
-      </header>
       <p className="notice-box" role="alert">
         You do not have access to this feature.
       </p>
     </section>
   );
 }
-
 export function TeamPage({ permissions, companyId, currentUserId }: Props) {
   const canView = can("members.view", permissions);
   const canManage = can("members.manage", permissions);
@@ -169,7 +159,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
     };
   }, [companyId]);
 
-  if (!canView) return <NoViewPermission title="Team" />;
+  if (!canView) return <NoViewPermission />;
 
   const mutate = async () => {
     if (!dialog || !canManage || busy) return;
@@ -240,12 +230,8 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
 
   return (
     <section className="masters-page">
-      <header className="page-heading">
-        <div>
-          <h1>Team</h1>
-          <p>Manage access to this company.</p>
-        </div>
-        {canManage && (
+      {canManage ? (
+        <div className="masters-page-toolbar">
           <button
             type="button"
             className="primary-button"
@@ -259,8 +245,8 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
           >
             Invite member
           </button>
-        )}
-      </header>
+        </div>
+      ) : null}
       <MockModeBanner />
       {notice && <p role="status">{notice}</p>}
       {list.error ? (
@@ -505,107 +491,6 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
               </button>
             </div>
           </section>
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function RolesPage({
-  permissions,
-  companyId,
-}: Omit<Props, "currentUserId">) {
-  const canView = can("members.view", permissions);
-  const [result, setResult] = useState<{
-    companyId: string;
-    roles: TeamRole[];
-  }>({ companyId: "", roles: [] });
-  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
-    null,
-  );
-  const [requestError, setRequestError] = useState<{
-    key: string;
-    error: unknown;
-  } | null>(null);
-  const [search, setSearch] = useState("");
-  const [reload, setReload] = useState(0);
-  const requestKey = JSON.stringify([companyId, reload]);
-  const loading = canView && settledRequestKey !== requestKey;
-  const error = requestError?.key === requestKey ? requestError.error : null;
-
-  useEffect(() => {
-    if (!canView) {
-      return undefined;
-    }
-    const controller = new AbortController();
-    void getTeamRolesDataSource()
-      .then((source) => source.listRoles(companyId, controller.signal))
-      .then((roles) => {
-        if (!controller.signal.aborted) setResult({ companyId, roles });
-      })
-      .catch((caught: unknown) => {
-        if (!controller.signal.aborted)
-          setRequestError({ key: requestKey, error: caught });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setSettledRequestKey(requestKey);
-      });
-    return () => controller.abort();
-  }, [canView, companyId, reload, requestKey]);
-
-  if (!canView) return <NoViewPermission title="Roles" />;
-  const roles = searchRoles(
-    result.companyId === companyId ? result.roles : [],
-    search,
-  );
-
-  return (
-    <section className="masters-page">
-      <header className="page-heading">
-        <div>
-          <h1>Roles</h1>
-          <p>Read-only role permissions for this company.</p>
-        </div>
-      </header>
-      <MockModeBanner />
-      <label className="team-search">
-        Search roles and permissions
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </label>
-      {error ? (
-        <ErrorState
-          error={error}
-          retry={() => setReload((value) => value + 1)}
-        />
-      ) : loading || result.companyId !== companyId ? (
-        <p role="status">Loading roles…</p>
-      ) : roles.length === 0 ? (
-        <p className="empty-state">No roles match your search.</p>
-      ) : (
-        <div className="team-role-list">
-          {roles.map((role) => (
-            <article className="panel team-role-card" key={role.id}>
-              <h2>{role.name}</h2>
-              <p>Guard: {role.guard_name}</p>
-              {groupRolePermissions(role.permissions).map((group) => (
-                <section
-                  key={group.name}
-                  aria-label={`${group.name} permissions`}
-                >
-                  <h3>{group.name}</h3>
-                  <ul>
-                    {group.permissions.map((permission) => (
-                      <li key={permission}>{permission}</li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </article>
-          ))}
         </div>
       )}
     </section>

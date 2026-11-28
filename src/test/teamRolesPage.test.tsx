@@ -13,7 +13,6 @@ import type { Permission } from "../shared/permissions";
 const teamMocks = vi.hoisted(() => ({
   getDataSource: vi.fn(),
   listMembers: vi.fn(),
-  listRoles: vi.fn(),
   addMember: vi.fn(),
   inviteMember: vi.fn(),
   changeRole: vi.fn(),
@@ -32,7 +31,7 @@ vi.mock("../features/admin/teamRolesDataSource", async (importOriginal) => {
   };
 });
 
-import { RolesPage, TeamPage } from "../features/admin/TeamRolesPage";
+import { TeamPage } from "../features/admin/TeamRolesPage";
 
 const memberRows = [
   {
@@ -54,25 +53,6 @@ const memberRows = [
     role: "accountant",
   },
 ];
-const roleRows = [
-  {
-    id: "admin",
-    name: "Admin",
-    guard_name: "web",
-    permissions: [
-      { id: "party-view", name: "party.view" },
-      { id: "sales-manage", name: "sales.manage" },
-      { id: "sales-view", name: "sales.view" },
-    ],
-  },
-  {
-    id: "viewer",
-    name: "Viewer",
-    guard_name: "web",
-    permissions: [{ id: "audit-view", name: "audit.view" }],
-  },
-];
-
 function renderTeam(
   permissions: Permission[] = ["members.view"],
   companyId = "company-1",
@@ -88,15 +68,7 @@ function renderTeam(
   );
 }
 
-function renderRoles(permissions: Permission[] = ["members.view"]) {
-  return render(
-    <MemoryRouter>
-      <RolesPage permissions={permissions} companyId="company-1" />
-    </MemoryRouter>,
-  );
-}
-
-describe("team and roles screens", () => {
+describe("team screen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("VITE_USE_MOCK_API", "false");
@@ -107,7 +79,6 @@ describe("team and roles screens", () => {
       per_page: 25,
       total: 26,
     });
-    teamMocks.listRoles.mockResolvedValue(roleRows);
     teamMocks.addMember.mockResolvedValue(undefined);
     teamMocks.inviteMember.mockResolvedValue(undefined);
     teamMocks.changeRole.mockResolvedValue(undefined);
@@ -115,7 +86,6 @@ describe("team and roles screens", () => {
     teamMocks.resetPassword.mockResolvedValue(undefined);
     teamMocks.getDataSource.mockResolvedValue({
       listMembers: teamMocks.listMembers,
-      listRoles: teamMocks.listRoles,
       addMember: teamMocks.addMember,
       inviteMember: teamMocks.inviteMember,
       changeRole: teamMocks.changeRole,
@@ -136,9 +106,6 @@ describe("team and roles screens", () => {
     expect(teamMocks.getDataSource).not.toHaveBeenCalled();
 
     renderTeam(["members.manage"]);
-    expect(teamMocks.getDataSource).not.toHaveBeenCalled();
-    renderRoles([]);
-    expect(screen.getByRole("heading", { name: "Roles" })).toBeVisible();
     expect(teamMocks.getDataSource).not.toHaveBeenCalled();
   });
 
@@ -485,56 +452,13 @@ describe("team and roles screens", () => {
     ).toBeDisabled();
   });
 
-  it("groups role permissions and filters locally without offering edits", async () => {
-    renderRoles();
-    await screen.findByRole("heading", { name: "Admin" });
-    expect(screen.getByRole("heading", { name: "party" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "sales" })).toBeVisible();
-    expect(screen.queryByRole("button")).toBeNull();
-
-    fireEvent.change(
-      screen.getByRole("searchbox", { name: "Search roles and permissions" }),
-      {
-        target: { value: "sales.manage" },
-      },
-    );
-    expect(screen.getByRole("heading", { name: "Admin" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Viewer" })).toBeNull();
-    expect(screen.getByText("sales.manage")).toBeVisible();
-    fireEvent.change(
-      screen.getByRole("searchbox", { name: "Search roles and permissions" }),
-      {
-        target: { value: "does-not-match" },
-      },
-    );
-    expect(
-      await screen.findByText("No roles match your search."),
-    ).toBeVisible();
-  });
-
-  it("renders roles empty and error states", async () => {
-    teamMocks.listRoles.mockResolvedValueOnce([]);
-    const empty = renderRoles();
-    expect(
-      await screen.findByText("No roles match your search."),
-    ).toBeVisible();
-    empty.unmount();
-
-    teamMocks.listRoles.mockRejectedValueOnce(
-      new ApiError({ status: 404, message: "Roles not found." }),
-    );
-    renderRoles();
-    expect(await screen.findByText("Roles not found.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
-  });
-
   it.each([
     ["mock enabled", "true", true],
     ["mock disabled", "false", false],
   ])("shows the mock banner only when %s", async (_label, enabled, visible) => {
     vi.stubEnv("VITE_USE_MOCK_API", enabled);
-    renderRoles();
-    await screen.findByRole("heading", { name: "Roles" });
+    renderTeam();
+    await screen.findByText("Signed In User");
     const banner = screen.queryByText(
       "Development mock data is enabled. Changes are not sent to the server.",
     );

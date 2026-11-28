@@ -27,14 +27,6 @@ import type {
   ExchangeKind,
   ParsedCsv,
 } from "./dataExchangeLogic";
-import { getReferenceDataSource } from "./referenceDataSource";
-import type {
-  HsnSacCode,
-  ReferencePage,
-  ReferencePageParams,
-  ReferenceUnit,
-  TaxRate,
-} from "./referenceDataSource";
 import { ApiError } from "../../shared/api/httpClient";
 import { can } from "../../shared/permissions";
 import type { Permission } from "../../shared/permissions";
@@ -45,28 +37,6 @@ type Props = {
   companyId: string;
   companyName: string;
 };
-
-type References = {
-  units: ReferenceUnit[];
-  codes: HsnSacCode[];
-  rates: TaxRate[];
-};
-
-async function loadAll<T>(
-  load: (
-    params: ReferencePageParams,
-    signal: AbortSignal,
-  ) => Promise<ReferencePage<T>>,
-  signal: AbortSignal,
-): Promise<T[]> {
-  const firstPage = await load({ page: 1, per_page: 100 }, signal);
-  const records = [...firstPage.data];
-  for (let page = 2; page <= firstPage.last_page; page += 1) {
-    const nextPage = await load({ page, per_page: 100 }, signal);
-    records.push(...nextPage.data);
-  }
-  return records;
-}
 
 function messageForError(error: unknown, operation: "export" | "import") {
   if (error instanceof ApiError) {
@@ -98,31 +68,15 @@ function readFileAsText(file: File): Promise<string> {
   });
 }
 
-function useDataExchange(companyId: string, includeReferences: boolean) {
+function useDataExchange(companyId: string) {
   const [sourceState, setSourceState] = useState<{
     companyId: string;
     source: DataExchangeDataSource | null;
     loading: boolean;
     error: string;
   }>({ companyId: "", source: null, loading: false, error: "" });
-  const [referenceState, setReferenceState] = useState<{
-    companyId: string;
-    enabled: boolean;
-    references: References | null;
-    loading: boolean;
-    error: string;
-  }>({
-    companyId: "",
-    enabled: false,
-    references: null,
-    loading: false,
-    error: "",
-  });
   const activeRequests = useRef(new Set<AbortController>());
   const sourceMatchesCompany = sourceState.companyId === companyId;
-  const referencesMatchSelection =
-    referenceState.companyId === companyId &&
-    referenceState.enabled === includeReferences;
   const source = sourceMatchesCompany ? sourceState.source : null;
   const sourceLoading =
     Boolean(companyId) && (!sourceMatchesCompany || sourceState.loading);
@@ -131,12 +85,6 @@ function useDataExchange(companyId: string, includeReferences: boolean) {
     : sourceMatchesCompany
       ? sourceState.error
       : "";
-  const references = referencesMatchSelection
-    ? referenceState.references
-    : null;
-  const referencesLoading =
-    includeReferences && (!referencesMatchSelection || referenceState.loading);
-  const referencesError = referencesMatchSelection ? referenceState.error : "";
 
   useEffect(() => {
     let active = true;
@@ -171,58 +119,6 @@ function useDataExchange(companyId: string, includeReferences: boolean) {
       requests.clear();
     };
   }, [companyId]);
-
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    if (companyId && includeReferences) {
-      void getReferenceDataSource()
-        .then(async (referenceSource) => {
-          const [units, codes, rates] = await Promise.all([
-            loadAll<ReferenceUnit>(
-              (params, signal) =>
-                referenceSource.listUnits(companyId, params, signal),
-              controller.signal,
-            ),
-            loadAll<HsnSacCode>(
-              (params, signal) =>
-                referenceSource.listHsnSacCodes(companyId, params, signal),
-              controller.signal,
-            ),
-            loadAll<TaxRate>(
-              (params, signal) =>
-                referenceSource.listTaxRates(companyId, params, signal),
-              controller.signal,
-            ),
-          ]);
-          if (active) {
-            setReferenceState({
-              companyId,
-              enabled: true,
-              references: { units, codes, rates },
-              loading: false,
-              error: "",
-            });
-          }
-        })
-        .catch((error: unknown) => {
-          if (active) {
-            setReferenceState({
-              companyId,
-              enabled: true,
-              references: null,
-              loading: false,
-              error: messageForError(error, "import"),
-            });
-          }
-        });
-    }
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [companyId, includeReferences]);
 
   const exportFile = useCallback(
     async (kind: ExchangeKind, format: ExchangeFormat): Promise<Blob> => {
@@ -276,9 +172,6 @@ function useDataExchange(companyId: string, includeReferences: boolean) {
     importFile,
     sourceLoading,
     sourceError,
-    references,
-    referencesLoading,
-    referencesError,
   };
 }
 
@@ -345,10 +238,16 @@ function ExportControls({
 
   return (
     <section className="exchange-section" aria-label={`${kind} export`}>
-      <h3>Export</h3>
+      <header className="exchange-section-heading">
+        <div>
+          <h3>Export</h3>
+          <p>Download current company records as CSV or XLSX.</p>
+        </div>
+      </header>
       <div className="exchange-actions">
         <button
           type="button"
+          className="secondary-button"
           disabled={disabled || busy || retrySeconds > 0}
           onClick={() => void download("csv")}
         >
@@ -356,6 +255,7 @@ function ExportControls({
         </button>
         <button
           type="button"
+          className="secondary-button"
           disabled={disabled || busy || retrySeconds > 0}
           onClick={() => void download("xlsx")}
         >
@@ -512,9 +412,19 @@ function ImportControls({
 
   return (
     <section className="exchange-section" aria-label={`${kind} import`}>
-      <h3>Import</h3>
+      <header className="exchange-section-heading">
+        <div>
+          <h3>Import</h3>
+          <p>Upload a completed template to add records.</p>
+        </div>
+      </header>
       <div className="exchange-actions">
-        <button type="button" onClick={downloadTemplate} disabled={disabled}>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={downloadTemplate}
+          disabled={disabled}
+        >
           Download template
         </button>
       </div>
@@ -606,7 +516,11 @@ function ImportControls({
               </tbody>
             </table>
           </div>
-          <button type="button" onClick={downloadErrorReport}>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={downloadErrorReport}
+          >
             Download error report (CSV)
           </button>
         </div>
@@ -628,6 +542,7 @@ function ImportControls({
       {file && !disabled && !success && (
         <button
           type="button"
+          className="primary-button"
           onClick={() => setConfirmOpen(true)}
           disabled={disabled || busy || retrySeconds > 0}
         >
@@ -651,6 +566,7 @@ function ImportControls({
             <div className="exchange-actions">
               <button
                 type="button"
+                className="secondary-button"
                 onClick={() => setConfirmOpen(false)}
                 disabled={busy}
               >
@@ -658,6 +574,7 @@ function ImportControls({
               </button>
               <button
                 type="button"
+                className="primary-button"
                 onClick={() => void handleUpload()}
                 disabled={disabled || busy || retrySeconds > 0}
               >
@@ -667,7 +584,7 @@ function ImportControls({
           </section>
         </div>
       )}
-      <p className="field-hint">
+      <p className="field-hint exchange-import-note">
         No partial import happens: if any row is invalid, nothing is imported.
       </p>
     </section>
@@ -680,72 +597,6 @@ function formatFileSize(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function ReferenceIdsPanel({
-  allowed,
-  loading,
-  error,
-  references,
-}: {
-  allowed: boolean;
-  loading: boolean;
-  error: string;
-  references: References | null;
-}) {
-  return (
-    <aside
-      className="exchange-reference-panel"
-      aria-labelledby="exchange-reference-title"
-    >
-      <h3 id="exchange-reference-title">Reference IDs</h3>
-      {!allowed ? (
-        <p>Reference IDs are available to users with master.view permission.</p>
-      ) : loading ? (
-        <p role="status">Loading reference IDs…</p>
-      ) : error ? (
-        <p role="alert">{error}</p>
-      ) : (
-        <>
-          <ReferenceList
-            title="Units"
-            items={(references?.units ?? []).map(
-              (unit) => `${unit.name} — ID ${unit.id}`,
-            )}
-          />
-          <ReferenceList
-            title="HSN/SAC codes"
-            items={(references?.codes ?? []).map(
-              (code) => `${code.code} — ID ${code.id}`,
-            )}
-          />
-          <ReferenceList
-            title="Tax rates"
-            items={(references?.rates ?? []).map(
-              (rate) => `${rate.name} (${rate.rate}%) — ID ${rate.id}`,
-            )}
-          />
-        </>
-      )}
-    </aside>
-  );
-}
-
-function ReferenceList({ title, items }: { title: string; items: string[] }) {
-  return (
-    <section>
-      <h4>{title}</h4>
-      {items.length > 0 ? (
-        <ul>
-          {items.map((item, index) => (
-            <li key={`${title}-${index}`}>{item}</li>
-          ))}
-        </ul>
-      ) : (
-        <p>No reference records available.</p>
-      )}
-    </section>
-  );
-}
-
 export default function DataExchangePage({
   permissions,
   companyId,
@@ -753,26 +604,41 @@ export default function DataExchangePage({
 }: Props) {
   const canExport = can("data_exchange.view", permissions);
   const canImport = can("data_exchange.manage", permissions);
-  const canViewReferences = can("master.view", permissions);
-  const exchange = useDataExchange(companyId, canViewReferences);
+  const exchange = useDataExchange(companyId);
 
   return (
     <section className="masters-page data-exchange-page">
-      <header className="page-heading">
-        <h1>Data exchange</h1>
-        <p>Export and import company parties and items.</p>
-      </header>
       <MockModeBanner />
       {!canExport && !canImport && (
         <p className="notice-box" role="status">
           This page is read-only. You do not have data exchange permissions.
         </p>
       )}
-      {exchange.sourceError && <p role="alert">{exchange.sourceError}</p>}
+      {exchange.sourceError && (
+        <p className="notice-box exchange-source-error" role="alert">
+          {exchange.sourceError}
+        </p>
+      )}
       <div className="exchange-grid">
         {(["parties", "products"] as const).map((kind) => (
-          <article className="panel exchange-card" key={kind}>
-            <h2>{kind === "parties" ? "Parties" : "Items"}</h2>
+          <article
+            className="panel exchange-card"
+            key={kind}
+            aria-labelledby={`${kind}-exchange-title`}
+          >
+            <header className="exchange-card-header">
+              <div>
+                <p className="exchange-card-eyebrow">Company records</p>
+                <h2 id={`${kind}-exchange-title`}>
+                  {kind === "parties" ? "Parties" : "Items"}
+                </h2>
+                <p className="exchange-card-description">
+                  {kind === "parties"
+                    ? "Customers and vendors, including contact details."
+                    : "Products and services with unit and tax references."}
+                </p>
+              </div>
+            </header>
             {canExport ? (
               <ExportControls
                 kind={kind}
@@ -800,18 +666,10 @@ export default function DataExchangePage({
                 Import is unavailable without data_exchange.manage permission.
               </p>
             )}
-            {kind === "products" && (
-              <ReferenceIdsPanel
-                allowed={canViewReferences}
-                loading={exchange.referencesLoading}
-                error={exchange.referencesError}
-                references={exchange.references}
-              />
-            )}
           </article>
         ))}
       </div>
-      <p className="notice-box">
+      <p className="notice-box exchange-policy-note">
         Downloaded files are saved on this computer. Handle them according to
         company policy.
       </p>

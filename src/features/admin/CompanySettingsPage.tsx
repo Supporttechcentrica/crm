@@ -539,12 +539,6 @@ export function CompanySettingsPage({
   if (!canView && !canManage) {
     return (
       <section className="masters-page company-settings-page">
-        <header className="page-header masters-header">
-          <div>
-            <p className="eyebrow">Admin</p>
-            <h1 tabIndex={-1}>Company settings</h1>
-          </div>
-        </header>
         <p className="notice-box" role="alert">
           You do not have access to company settings.
         </p>
@@ -554,30 +548,20 @@ export function CompanySettingsPage({
 
   return (
     <section className="masters-page company-settings-page">
-      <header className="page-header masters-header">
-        <div>
-          <p className="eyebrow">Admin</p>
-          <h1 tabIndex={-1}>Company settings</h1>
-          <p>
-            Review and update the business details used across finance
-            documents.
-          </p>
-        </div>
-        <div className="page-header-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => {
-              setShowNewCompanyForm((current) => !current);
-              setNewCompanyError("");
-              setNewCompanyNotice("");
-            }}
-            disabled={newCompanyBusy}
-          >
-            {showNewCompanyForm ? "Cancel" : "Create company"}
-          </button>
-        </div>
-      </header>
+      <div className="masters-page-toolbar">
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => {
+            setShowNewCompanyForm((current) => !current);
+            setNewCompanyError("");
+            setNewCompanyNotice("");
+          }}
+          disabled={newCompanyBusy}
+        >
+          {showNewCompanyForm ? "Cancel" : "Create company"}
+        </button>
+      </div>
 
       {newCompanyNotice ? (
         <p className="notice-box" role="status">

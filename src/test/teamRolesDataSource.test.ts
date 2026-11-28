@@ -13,15 +13,6 @@ const member = {
   email: "riley@example.test",
   role: "accountant",
 };
-const roles = [
-  {
-    id: 3,
-    name: "Admin",
-    guard_name: "web",
-    permissions: [{ id: 9, name: "party.view" }],
-  },
-];
-
 function response(
   status: number,
   payload?: unknown,
@@ -163,16 +154,6 @@ describe("RealTeamRolesDataSource", () => {
     ]);
   });
 
-  it.each([
-    ["bare roles", roles],
-    ["wrapped roles", { data: roles }],
-  ])("unwraps %s", async (_label, payload) => {
-    stubFetch(response(200, payload));
-    const result = await new RealTeamRolesDataSource().listRoles("company-1");
-    expect(result[0]?.id).toBe("3");
-    expect(result[0]?.permissions[0]?.id).toBe("9");
-  });
-
   it("preserves validation, last-owner, access, missing-resource and retry errors", async () => {
     stubFetch(
       response(422, {
@@ -182,7 +163,6 @@ describe("RealTeamRolesDataSource", () => {
         request_id: "req-422",
       }),
       response(409, { message: "The last owner cannot be demoted." }),
-      response(403, { message: "Forbidden." }),
       response(404, { message: "Member not found." }),
       response(429, { message: "Try later." }, { "Retry-After": "42" }),
     );
@@ -205,9 +185,6 @@ describe("RealTeamRolesDataSource", () => {
       status: 409,
       message: "The last owner cannot be demoted.",
     });
-    await expect(source.listRoles("company-1")).rejects.toMatchObject({
-      status: 403,
-    });
     await expect(
       source.removeMember("company-1", "missing"),
     ).rejects.toMatchObject({ status: 404 });
@@ -219,17 +196,13 @@ describe("RealTeamRolesDataSource", () => {
     });
   });
 
-  it.each([
-    ["invalid member shape", { data: [{ id: 1, name: "Missing fields" }] }],
-    ["invalid role shape", { data: [{ id: 1, name: "Admin" }] }],
-  ])("rejects malformed %s with a contract error", async (label, payload) => {
+  it("rejects malformed member shapes with a contract error", async () => {
+    const payload = { data: [{ id: 1, name: "Missing fields" }] };
     stubFetch(response(200, payload));
     const source = new RealTeamRolesDataSource();
-    const request =
-      label === "invalid member shape"
-        ? source.listMembers("company-1", { page: 1, per_page: 25 })
-        : source.listRoles("company-1");
-    await expect(request).rejects.toMatchObject({
+    await expect(
+      source.listMembers("company-1", { page: 1, per_page: 25 }),
+    ).rejects.toMatchObject({
       status: 502,
       kind: "contract",
     });
@@ -257,7 +230,7 @@ describe("RealTeamRolesDataSource", () => {
     await expect(request).rejects.toMatchObject({ kind: "aborted" });
   });
 
-  it("provides paginated mock members and read-only mock roles", async () => {
+  it("provides paginated mock members", async () => {
     const source = new MockTeamRolesDataSource();
     const firstPage = await source.listMembers("company-1", {
       page: 1,
@@ -265,7 +238,6 @@ describe("RealTeamRolesDataSource", () => {
     });
     expect(firstPage.data).toHaveLength(1);
     expect(firstPage.last_page).toBeGreaterThan(1);
-    expect(await source.listRoles("company-1")).toHaveLength(3);
 
     await source.addMember("company-1", {
       email: "new@example.test",

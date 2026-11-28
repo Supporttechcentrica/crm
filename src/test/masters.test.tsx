@@ -62,8 +62,8 @@ describe("Party masters", () => {
     );
 
     expect(
-      await screen.findByRole("heading", { name: "Customers and vendors" }),
-    ).toBeVisible();
+      screen.queryByRole("heading", { name: "Customers and vendors" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "New party" }),
     ).not.toBeInTheDocument();

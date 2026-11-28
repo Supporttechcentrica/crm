@@ -313,6 +313,60 @@ describe("RealPartyDataSource", () => {
     );
   });
 
+  it("maps GSTN-style nested provider response fields", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(200, {
+          gstin: "27AAAAA0000A1Z5",
+          provider: {
+            data: {
+              taxpayerInfo: {
+                lgnm: "Example Legal Limited",
+                tradeNam: "Example Retail",
+                pradr: {
+                  addr: {
+                    bno: "10",
+                    st: "Market Road",
+                    loc: "Fort",
+                    dst: "Mumbai",
+                    pncd: "400001",
+                  },
+                },
+              },
+            },
+          },
+        }),
+      ),
+    );
+
+    await expect(getGstDetails("27AAAAA0000A1Z5")).resolves.toEqual({
+      legalName: "Example Legal Limited",
+      tradeName: "Example Retail",
+      addressLine1: "10, Market Road, Fort",
+      city: "Mumbai",
+      postalCode: "400001",
+    });
+  });
+
+  it("does not report success when the provider has no mappable registration details", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(200, {
+          gstin: "27AAAAA0000A1Z5",
+          provider: { message: "Registration found" },
+        }),
+      ),
+    );
+
+    await expect(getGstDetails("27AAAAA0000A1Z5")).rejects.toMatchObject({
+      kind: "contract",
+      message:
+        "GST registration was found, but the provider returned no details that can be filled automatically.",
+    });
+  });
+
   it("rejects GST details for a different GSTIN as a contract error", async () => {
     vi.stubGlobal(
       "fetch",

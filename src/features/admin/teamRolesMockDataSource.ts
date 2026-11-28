@@ -2,7 +2,6 @@ import type {
   ManagedRole,
   MemberInvitation,
   TeamMember,
-  TeamRole,
   TeamRolesDataSource,
 } from "./teamRolesDataSource";
 
@@ -21,35 +20,6 @@ let members: TeamMember[] = [
   },
 ];
 
-const roles: TeamRole[] = [
-  {
-    id: "mock-admin",
-    name: "Admin",
-    guard_name: "web",
-    permissions: [
-      { id: "mock-party-view", name: "party.view" },
-      { id: "mock-party-manage", name: "party.manage" },
-      { id: "mock-sales-view", name: "sales.view" },
-      { id: "mock-sales-manage", name: "sales.manage" },
-    ],
-  },
-  {
-    id: "mock-accountant-role",
-    name: "Accountant",
-    guard_name: "web",
-    permissions: [
-      { id: "mock-accounting-view", name: "accounting.view" },
-      { id: "mock-sales-view-accountant", name: "sales.view" },
-    ],
-  },
-  {
-    id: "mock-viewer",
-    name: "Viewer",
-    guard_name: "web",
-    permissions: [{ id: "mock-party-viewer", name: "party.view" }],
-  },
-];
-
 export class MockTeamRolesDataSource implements TeamRolesDataSource {
   async listMembers(
     _companyId: string,
@@ -63,14 +33,6 @@ export class MockTeamRolesDataSource implements TeamRolesDataSource {
       per_page: params.per_page,
       total: members.length,
     };
-  }
-
-  async listRoles(_companyId: string) {
-    void _companyId;
-    return roles.map((role) => ({
-      ...role,
-      permissions: role.permissions.map((permission) => ({ ...permission })),
-    }));
   }
 
   async addMember(

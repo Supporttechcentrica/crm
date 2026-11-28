@@ -29,20 +29,6 @@
   min-height: 38px;
   width: 100%;
 }
-.team-role-list {
-  display: grid;
-  gap: 16px;
-}
-.team-role-card h2 {
-  margin-top: 0;
-}
-.team-role-card h3 {
-  text-transform: capitalize;
-}
-.team-role-card ul {
-  margin: 0;
-  padding-left: 20px;
-}
 @media (max-width: 700px) {
   .team-actions {
     display: grid;

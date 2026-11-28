@@ -311,17 +311,13 @@ export function JournalListPage({ companyId, permissions }: Props) {
 
   return (
     <section className="journal-vouchers">
-      <div className="jv-page-heading">
-        <div>
-          <h2>Journal vouchers</h2>
-          <p>Review and manage company journal entries.</p>
-        </div>
-        {canManage ? (
+      {canManage ? (
+        <div className="page-header-actions">
           <Link className="primary-button" to="/accounting/journals/new">
             New voucher
           </Link>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       <div className="jv-filter-panel" aria-label="Journal voucher filters">
         <div className="jv-status-filter" role="group" aria-label="Status">
