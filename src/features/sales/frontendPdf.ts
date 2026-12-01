@@ -1216,6 +1216,159 @@ export function buildJournalVoucherPdfHtml(
   </body></html>`;
 }
 
+export function buildReceiptPdfHtml(
+  input: unknown,
+  sellerResponse: unknown,
+  companyId: string,
+): string {
+  const root = record(input) ?? {};
+  const payment = record(root.payment) ?? root;
+  const seller = mergeNonEmpty(
+    sellerSettingsRecord(sellerResponse),
+    record(root.seller),
+  );
+  const party = record(payment.party) ?? {};
+  const allocations = Array.isArray(payment.allocations)
+    ? payment.allocations.map((item) => record(item) ?? {})
+    : [];
+  const received = payment.amount;
+  const canSumAllocations = allocations.every(
+    (allocation) =>
+      typeof allocation.amount === "string" ||
+      typeof allocation.amount === "number",
+  );
+  const allocated =
+    payment.allocated_amount ??
+    (canSumAllocations
+      ? addMoney(...allocations.map((allocation) => String(allocation.amount)))
+      : undefined);
+  const advance =
+    payment.unallocated_amount ??
+    (typeof received === "string" || typeof received === "number"
+      ? allocated === undefined
+        ? undefined
+        : subtractMoney(String(received), String(allocated))
+      : undefined);
+  const sellerName =
+    text(
+      seller.company_name,
+      seller.legal_name,
+      seller.trade_name,
+      seller.name,
+    ) ?? companyId;
+  const number =
+    text(payment.number, payment.payment_number) ??
+    `Receipt ${payment.id ?? ""}`;
+  const mismatch =
+    typeof received === "string" || typeof received === "number"
+      ? allocated === undefined ||
+        (advance !== undefined &&
+          compareMoney(
+            addMoney(String(allocated), String(advance)),
+            String(received),
+          ) !== 0)
+      : false;
+  const logo = text(seller.logo_data_uri);
+  const rows = allocations
+    .map((allocation) => {
+      const invoice =
+        record(allocation.document) ??
+        record(allocation.invoice) ??
+        record(allocation.sales_document) ??
+        {};
+      const invoiceNumber =
+        text(
+          allocation.document_number,
+          allocation.invoice_number,
+          allocation.number,
+          invoice.document_number,
+          invoice.invoice_number,
+          invoice.number,
+        ) ??
+        text(
+          allocation.document_id,
+          allocation.invoice_id,
+          invoice.id,
+          invoice.document_id,
+        ) ??
+        "Invoice reference unavailable";
+      const applied =
+        typeof allocation.amount === "string" ||
+        typeof allocation.amount === "number"
+          ? money(allocation.amount)
+          : "Unavailable";
+      return `<tr><td>${escapeHtml(invoiceNumber)}</td><td class="numeric">${applied}</td></tr>`;
+    })
+    .join("");
+  const partyName =
+    text(party.display_name, party.name, party.legal_name) ??
+    (typeof payment.party_id === "string" ||
+    typeof payment.party_id === "number"
+      ? `Customer ${payment.party_id}`
+      : "Unavailable");
+  const method = text(payment.payment_method, payment.method) ?? "Unavailable";
+  const reference = text(payment.reference) ?? "—";
+  const receivedText =
+    typeof received === "string" || typeof received === "number"
+      ? money(received)
+      : "Unavailable";
+  const allocatedText =
+    typeof allocated === "string" || typeof allocated === "number"
+      ? money(allocated)
+      : "Unavailable";
+  const advanceText =
+    typeof advance === "string" || typeof advance === "number"
+      ? money(advance)
+      : "Unavailable";
+
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><title>${escapeHtml(number)}</title>
+  <style>
+    @page { size: A4; margin: 15mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #172033; font: 12px Arial, sans-serif; }
+    .header { display: flex; justify-content: space-between; gap: 20px; border-bottom: 2px solid #2939b8; padding-bottom: 14px; }
+    .seller { line-height: 1.5; }
+    .logo { display: block; max-width: 150px; max-height: 54px; object-fit: contain; margin-bottom: 8px; }
+    h1 { margin: 0 0 6px; font-size: 24px; color: #2939b8; }
+    h2 { margin: 24px 0 10px; font-size: 15px; }
+    .meta { min-width: 210px; text-align: right; line-height: 1.7; }
+    .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; margin-top: 20px; }
+    .fact { border-bottom: 1px solid #e1e5ed; padding: 6px 0; }
+    .label { display: block; margin-bottom: 3px; color: #5f6b7b; font-size: 10px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th { background: #f2f4f8; text-align: left; }
+    th, td { border: 1px solid #d8dde6; padding: 9px; }
+    .numeric { text-align: right; white-space: nowrap; }
+    .totals { width: 320px; margin: 18px 0 0 auto; }
+    .total-row { display: flex; justify-content: space-between; padding: 5px 0; }
+    .grand { border-top: 2px solid #2939b8; font-size: 15px; font-weight: 700; padding-top: 9px; }
+    .warning { margin-top: 16px; padding: 10px; border: 1px solid #d88a13; color: #754400; }
+    .footer { position: fixed; bottom: 0; left: 0; right: 0; border-top: 1px solid #d8dde6; padding-top: 7px; color: #667085; font-size: 10px; }
+  </style></head><body>
+  <header class="header">
+    <div class="seller">${logo ? `<img class="logo" src="${escapeHtml(logo)}" alt="">` : ""}<strong>${escapeHtml(sellerName)}</strong><br>${escapeHtml(sellerAddress(seller))}${text(seller.gstin) ? `<br>GSTIN: ${escapeHtml(seller.gstin)}` : ""}</div>
+    <div class="meta"><h1>PAYMENT RECEIPT</h1><strong>${escapeHtml(number)}</strong><br>${escapeHtml(dateText(payment.payment_date ?? payment.date))}<br>${escapeHtml(text(payment.status) ?? "Status unavailable")}</div>
+  </header>
+  <section class="facts">
+    <div class="fact"><span class="label">Received from</span>${escapeHtml(partyName)}</div>
+    <div class="fact"><span class="label">Payment method</span>${escapeHtml(method)}</div>
+    <div class="fact"><span class="label">Reference</span>${escapeHtml(reference)}</div>
+    <div class="fact"><span class="label">Deposit account</span>${escapeHtml(text(record(payment.account)?.name) ?? "Unavailable")}</div>
+  </section>
+  <h2>Invoice allocations</h2>
+  <table><thead><tr><th>Invoice</th><th class="numeric">Amount applied</th></tr></thead>
+  <tbody>${rows || `<tr><td colspan="2">${escapeHtml("No invoices allocated; receipt held as customer advance.")}</td></tr>`}</tbody></table>
+  <section class="totals">
+    <div class="total-row"><span>Allocated</span><strong>${allocatedText}</strong></div>
+    <div class="total-row"><span>Advance</span><strong>${advanceText}</strong></div>
+    <div class="total-row grand"><span>Amount received</span><strong>${receivedText}</strong></div>
+  </section>
+  ${mismatch ? `<p class="warning">Receipt totals do not reconcile. Verify the posted receipt details.</p>` : ""}
+  <footer class="footer">This is a computer-generated receipt.</footer>
+  </body></html>`;
+}
+
 async function waitForImage(image: HTMLImageElement): Promise<void> {
   const loaded = () => {
     if (image.naturalWidth <= 0 && image.style) image.style.display = "none";
@@ -1271,6 +1424,10 @@ export async function printFrontendDocument(
   const html = isJournal(record(input) ?? {})
     ? buildJournalVoucherPdfHtml(input, sellerResponse, companyId)
     : await buildFrontendDocumentPdfHtml(input, sellerResponse, companyId);
+  await printHtmlDocument(html);
+}
+
+export async function printHtmlDocument(html: string): Promise<void> {
   const frame = window.document.createElement("iframe");
   frame.style.position = "fixed";
   frame.style.width = "1px";

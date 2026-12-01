@@ -1636,6 +1636,36 @@
   line-height: 1;
 }
 
+.invoice-list-page .invoice-payment-status.paid {
+  border-color: var(--color-success-border);
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+
+.invoice-list-page .invoice-payment-status.partially-paid {
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
+}
+
+.invoice-list-page .invoice-payment-status.unpaid {
+  border-color: var(--color-border-strong);
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+}
+
+.invoice-list-page .invoice-payment-status.unavailable {
+  border-color: var(--color-border);
+  color: var(--color-muted);
+  background: var(--color-surface);
+}
+
+.invoice-list-page .invoice-payment-status.not-applicable {
+  border-color: var(--color-border);
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+}
+
 /* ---- Row action menu ---- */
 .invoice-list-page .invoice-row-menu summary {
   padding: 6px 10px;

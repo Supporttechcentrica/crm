@@ -12,14 +12,38 @@ export const paymentPartySchema = z
   })
   .passthrough();
 
+const allocatedDocumentSchema = z
+  .object({
+    id: id.optional(),
+    document_id: id.optional(),
+    invoice_id: id.optional(),
+    document_number: z.string().nullable().optional(),
+    invoice_number: z.string().nullable().optional(),
+    number: z.string().nullable().optional(),
+    total: decimal.optional(),
+    grand_total: decimal.optional(),
+    paid_amount: decimal.optional(),
+    balance: decimal.optional(),
+    status: z.string().optional(),
+  })
+  .passthrough();
+
 export const paymentAllocationSchema = z
   .object({
     id: id.optional(),
     document_id: id.optional(),
     invoice_id: id.optional(),
     document_number: z.string().nullable().optional(),
+    invoice_number: z.string().nullable().optional(),
     number: z.string().nullable().optional(),
     amount: decimal.optional(),
+    total: decimal.optional(),
+    grand_total: decimal.optional(),
+    paid_amount: decimal.optional(),
+    balance: decimal.optional(),
+    document: allocatedDocumentSchema.nullable().optional(),
+    invoice: allocatedDocumentSchema.nullable().optional(),
+    sales_document: allocatedDocumentSchema.nullable().optional(),
   })
   .passthrough();
 

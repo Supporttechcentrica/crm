@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  buildReceiptPdfHtml,
   buildFrontendDocumentPdfHtml,
   buildJournalVoucherPdfHtml,
   printFrontendDocument,
@@ -92,6 +93,71 @@ describe("frontend GST document PDFs", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  describe("receipt PDF", () => {
+    it("prints receipt allocations, company details, and reconciled totals", () => {
+      const html = buildReceiptPdfHtml(
+        {
+          payment: {
+            id: "receipt-1",
+            number: "RC-001",
+            payment_date: "2026-12-01",
+            party_id: "party-1",
+            party: { display_name: "Example Customer" },
+            payment_method: "bank_transfer",
+            reference: "<unsafe>",
+            amount: "18000.00",
+            allocated_amount: "15000.00",
+            unallocated_amount: "3000.00",
+            status: "posted",
+            allocations: [
+              {
+                invoice_id: "invoice-1",
+                invoice_number: "INV-001",
+                amount: "15000.00",
+              },
+            ],
+          },
+        },
+        { legal_name: "Example Company", gstin: "22ABCDE1234F1Z5" },
+        "company-1",
+      );
+
+      expect(html).toContain("PAYMENT RECEIPT");
+      expect(html).toContain("RC-001");
+      expect(html).toContain("Example Company");
+      expect(html).toContain("Example Customer");
+      expect(html).toContain("INV-001");
+      expect(html).toContain("₹ 15,000.00");
+      expect(html).toContain("₹ 18,000.00");
+      expect(html).toContain("₹ 3,000.00");
+      expect(html).toContain("&lt;unsafe&gt;");
+      expect(html).not.toContain("do not reconcile");
+    });
+
+    it("clearly labels an advance-only receipt and unavailable amount", () => {
+      const html = buildReceiptPdfHtml(
+        {
+          payment: {
+            id: "receipt-2",
+            payment_date: "2026-12-01",
+            amount: "500.00",
+            allocated_amount: "0.00",
+            unallocated_amount: "500.00",
+            allocations: [],
+          },
+        },
+        {},
+        "company-1",
+      );
+
+      expect(html).toContain(
+        "No invoices allocated; receipt held as customer advance.",
+      );
+      expect(html).toContain("₹ 500.00");
+      expect(html).toContain("Receipt receipt-2");
+    });
   });
 
   it("renders GST invoice data and a local payment QR without excluded line fields", async () => {

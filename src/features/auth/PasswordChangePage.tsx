@@ -42,7 +42,7 @@ export function PasswordChangePage({
   const [retrySeconds, setRetrySeconds] = useState(0);
 
   useEffect(() => {
-    document.title = "Change password | Finance CRM";
+    document.title = "Change password | Centrica One";
     headingRef.current?.focus();
   }, []);
 

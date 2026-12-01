@@ -364,7 +364,7 @@ export function AppShell({
     page.title === "Dashboard" ? "page-header sr-only" : "page-header";
 
   useEffect(() => {
-    document.title = `${page.title} | Finance CRM`;
+    document.title = `${page.title} | Centrica One`;
     const heading = document.querySelector<HTMLElement>("#main-content h1");
     heading?.focus({ preventScroll: true });
   }, [location.pathname, page.title]);
@@ -403,15 +403,17 @@ export function AppShell({
       </a>
       <aside className="sidebar">
         <div className="brand-wrap">
-          <div className="brand-mark" aria-hidden="true">
-            F
-          </div>
           {!collapsed ? (
-            <div className="brand-copy">
-              <strong>Finance CRM</strong>
-              <small>GST operations</small>
+            <img
+              className="brand-logo"
+              src="/centrica-one-logo.png"
+              alt="Centrica One — Smart Billing. Smarter Finance."
+            />
+          ) : (
+            <div className="brand-mark" aria-hidden="true">
+              C
             </div>
-          ) : null}
+          )}
         </div>
 
         <button
@@ -480,8 +482,10 @@ export function AppShell({
 
         {!collapsed ? (
           <footer className="sidebar-footer">
-            <strong>Finance CRM</strong>
-            <span className="version-label">Internal finance platform</span>
+            <strong>Centrica One</strong>
+            <span className="version-label">
+              Smart Billing. Smarter Finance.
+            </span>
           </footer>
         ) : null}
       </aside>
@@ -518,7 +522,7 @@ export function AppShell({
             ) : null}
             <SessionTimeRemaining expiresAt={expiresAt} />
             <small className="about-label">
-              Finance CRM · Internal workspace
+              Centrica One · Smart Billing. Smarter Finance.
             </small>
             {onChangePassword ? (
               <button

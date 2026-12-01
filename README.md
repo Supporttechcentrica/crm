@@ -1,8 +1,8 @@
-# Finance CRM
+# Centrica One
 
-Finance CRM is a React and TypeScript frontend foundation for internal GST,
-invoice, receipt, and finance-review workflows. The prototype screens contain
-sample data; they are not connected to production ledger data.
+Centrica One is a React and TypeScript frontend for GST, invoice, receipt, and
+finance-review workflows. The prototype screens contain sample data; they are
+not connected to production ledger data.
 
 ## Development
 

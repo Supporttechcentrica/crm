@@ -532,6 +532,30 @@ function StatusChip({
   );
 }
 
+function invoicePaymentStatus(document: SalesDocument): string {
+  if (document.document_type !== "sales_invoice") return "Not applicable";
+
+  const total = document.totals?.grand_total ?? document.totals?.total;
+  const balance = document.balance;
+  const paidAmount = document.paid_amount;
+  const hasTotal = total !== undefined && total !== null;
+  const hasBalance = balance !== undefined && balance !== null;
+  const hasPaidAmount = paidAmount !== undefined && paidAmount !== null;
+
+  if (hasBalance && compareMoney(balance, "0") <= 0) return "Paid";
+  if (hasBalance && hasTotal) {
+    return compareMoney(balance, total) >= 0 ? "Unpaid" : "Partially paid";
+  }
+  if (hasBalance && hasPaidAmount) {
+    return compareMoney(paidAmount, "0") <= 0 ? "Unpaid" : "Partially paid";
+  }
+  if (hasTotal && hasPaidAmount) {
+    if (compareMoney(paidAmount, "0") <= 0) return "Unpaid";
+    return compareMoney(paidAmount, total) >= 0 ? "Paid" : "Partially paid";
+  }
+  return "Unavailable";
+}
+
 export function SalesListPage({ permissions, companyId, role }: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -970,6 +994,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   Balance
                 </th>
                 <th scope="col">Status</th>
+                <th scope="col">Payment status</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
@@ -979,17 +1004,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   row.party?.display_name ?? `Customer ${row.party_id}`;
                 const amount =
                   row.totals?.grand_total ?? row.totals?.total ?? "—";
-                const paidStatus =
-                  row.balance !== undefined &&
-                  row.balance !== null &&
-                  row.paid_amount !== undefined &&
-                  row.paid_amount !== null
-                    ? compareMoney(row.balance, "0") === 0
-                      ? "Paid"
-                      : compareMoney(row.paid_amount, "0") === 0
-                        ? "Unpaid"
-                        : "Partially paid"
-                    : null;
+                const paidStatus = invoicePaymentStatus(row);
                 const unexpectedAdminApproval = adminIssueMismatchIds.has(
                   row.id,
                 );
@@ -1076,19 +1091,13 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                           ? "Pending Approval"
                           : row.status[0].toUpperCase() + row.status.slice(1)}
                       </span>
-                      {paidStatus ? (
-                        <span
-                          className="status-chip"
-                          style={{ marginInlineStart: "6px" }}
-                        >
-                          {paidStatus === "Paid"
-                            ? "✓"
-                            : paidStatus === "Partially paid"
-                              ? "◐"
-                              : "○"}{" "}
-                          {paidStatus}
-                        </span>
-                      ) : null}
+                    </td>
+                    <td>
+                      <span
+                        className={`status-chip invoice-payment-status ${paidStatus.toLowerCase().replaceAll(" ", "-")}`}
+                      >
+                        {paidStatus}
+                      </span>
                     </td>
                     <td>
                       <details className="invoice-row-menu">

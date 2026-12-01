@@ -475,6 +475,64 @@ beforeEach(() => {
 });
 
 describe("sales screens", () => {
+  it("shows payment state in its own column, separate from document status", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [
+        {
+          ...issuedDocument,
+          id: "unpaid",
+          document_number: "INV-UNPAID",
+          paid_amount: "0.00",
+          balance: "1180.00",
+        },
+        {
+          ...issuedDocument,
+          id: "partial",
+          document_number: "INV-PARTIAL",
+          paid_amount: "500.00",
+          balance: "680.00",
+        },
+        {
+          ...issuedDocument,
+          id: "paid",
+          document_number: "INV-PAID",
+          paid_amount: "1180.00",
+          balance: "0.00",
+        },
+        {
+          ...issuedDocument,
+          id: "unavailable",
+          document_number: "INV-UNAVAILABLE",
+        },
+        {
+          ...issuedDocument,
+          id: "order",
+          document_type: "sales_order",
+          document_number: "SO-001",
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    renderBuilder("/invoices");
+
+    const table = await screen.findByRole("table");
+    expect(
+      within(table).getByRole("columnheader", { name: "Payment status" }),
+    ).toBeVisible();
+    for (const [number, paymentStatus] of [
+      ["INV-UNPAID", "Unpaid"],
+      ["INV-PARTIAL", "Partially paid"],
+      ["INV-PAID", "Paid"],
+      ["INV-UNAVAILABLE", "Unavailable"],
+      ["SO-001", "Not applicable"],
+    ]) {
+      const row = within(table).getByRole("row", { name: new RegExp(number) });
+      expect(within(row).getByText("Issued")).toBeVisible();
+      expect(within(row).getByText(paymentStatus)).toBeVisible();
+    }
+  });
+
   it("renders list totals, filters, and cursor navigation", async () => {
     renderBuilder("/invoices");
     expect(await screen.findByText("SI-2026-27-000001")).toBeVisible();

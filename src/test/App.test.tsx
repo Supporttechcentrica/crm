@@ -98,6 +98,12 @@ describe("application flows", () => {
   it("reports login errors and toggles password visibility", async () => {
     authMocks.login.mockRejectedValue(new Error("invalid credentials"));
     render(<App />);
+    expect(
+      screen.getByRole("img", {
+        name: "Centrica One — Smart Billing. Smarter Finance.",
+      }),
+    ).toBeVisible();
+    expect(document.title).toBe("Sign in | Centrica One");
     const password = screen.getByLabelText("Password");
     expect(password).toHaveAttribute("type", "password");
     fireEvent.click(screen.getByRole("button", { name: "Show" }));

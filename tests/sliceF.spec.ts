@@ -82,7 +82,7 @@ test("returns a signed-out visit to invoices to the requested page after sign-in
   await signIn(page, "Invoices");
   await expect(page).toHaveURL(/\/invoices$/);
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
-  await expect(page).toHaveTitle("Invoices | Finance CRM");
+  await expect(page).toHaveTitle("Invoices | Centrica One");
   await expect(page.locator("main h1")).toBeFocused();
 });
 
@@ -162,7 +162,7 @@ test("keeps timestamps formatted and trading status chips within the allowed voc
     await expect(
       page.getByRole("heading", { name: title, level: 1 }),
     ).toBeVisible();
-    await expect(page).toHaveTitle(`${title} | Finance CRM`);
+    await expect(page).toHaveTitle(`${title} | Centrica One`);
     await expect(page.locator("main h1")).toBeFocused();
     const bodyText = await page.locator("body").innerText();
     expect(bodyText).not.toMatch(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);

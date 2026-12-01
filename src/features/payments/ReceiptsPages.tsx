@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Link,
   useNavigate,
@@ -16,6 +16,7 @@ import { can, type Permission } from "../../shared/permissions";
 import { getPartyDataSource } from "../masters/partyDataSource";
 import type { Party } from "../masters/types";
 import { getFinancialYearsDataSource } from "../admin/financialYearsDataSource";
+import { getCompanySettingsDataSource } from "../admin/companySettingsDataSource";
 import {
   getPaymentDataSource,
   type Payment,
@@ -32,6 +33,11 @@ import {
   allocateOldestFirst,
   type ReceiptInvoice,
 } from "../prototypes/receiptAllocation";
+import {
+  getSalesDataSource,
+  type SalesDocument,
+} from "../sales/salesDataSource";
+import { buildReceiptPdfHtml, printHtmlDocument } from "../sales/frontendPdf";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import "../prototypes/receipt.css";
 
@@ -215,6 +221,31 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
   const [allocationAttemptKey, setAllocationAttemptKey] = useState("");
   const [allocationAttemptBody, setAllocationAttemptBody] = useState("");
   const [allocationConflict, setAllocationConflict] = useState("");
+  const [receiptPdfAction, setReceiptPdfAction] = useState<
+    "preview" | "download" | null
+  >(null);
+  const [receiptPdfError, setReceiptPdfError] = useState("");
+  const [invoiceDetails, setInvoiceDetails] = useState<{
+    key: string;
+    byId: Record<string, { document?: SalesDocument; error?: string }>;
+  } | null>(null);
+  const allocationInvoiceIds = useMemo(
+    () => [
+      ...new Set(
+        (payment?.allocations ?? [])
+          .map(allocationInvoiceId)
+          .filter((documentId): documentId is string => Boolean(documentId)),
+      ),
+    ],
+    [payment?.allocations],
+  );
+  const invoiceDetailsKey = JSON.stringify([
+    companyId,
+    payment?.id,
+    allocationInvoiceIds,
+  ]);
+  const currentInvoiceDetails =
+    invoiceDetails?.key === invoiceDetailsKey ? invoiceDetails.byId : {};
 
   useEffect(() => {
     if (!id) return;
@@ -232,6 +263,60 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
       });
     return () => controller.abort();
   }, [companyId, id]);
+
+  useEffect(() => {
+    if (!payment?.id || allocationInvoiceIds.length === 0) return;
+    const controller = new AbortController();
+    const loadInvoiceDetails = async () => {
+      const source = await getSalesDataSource();
+      const byId: Record<string, { document?: SalesDocument; error?: string }> =
+        {};
+      let nextIndex = 0;
+      const loadNext = async () => {
+        while (
+          !controller.signal.aborted &&
+          nextIndex < allocationInvoiceIds.length
+        ) {
+          const documentId = allocationInvoiceIds[nextIndex];
+          nextIndex += 1;
+          try {
+            byId[documentId] = {
+              document: await source.get(
+                companyId,
+                documentId,
+                controller.signal,
+              ),
+            };
+          } catch (caught) {
+            if (controller.signal.aborted) return;
+            byId[documentId] = { error: errorText(caught) };
+          }
+        }
+      };
+      await Promise.all(
+        Array.from(
+          { length: Math.min(allocationInvoiceIds.length, 5) },
+          loadNext,
+        ),
+      );
+      if (!controller.signal.aborted) {
+        setInvoiceDetails({ key: invoiceDetailsKey, byId });
+      }
+    };
+    void loadInvoiceDetails().catch((caught: unknown) => {
+      if (controller.signal.aborted) return;
+      setInvoiceDetails({
+        key: invoiceDetailsKey,
+        byId: Object.fromEntries(
+          allocationInvoiceIds.map((documentId) => [
+            documentId,
+            { error: errorText(caught) },
+          ]),
+        ),
+      });
+    });
+    return () => controller.abort();
+  }, [allocationInvoiceIds, companyId, invoiceDetailsKey, payment?.id]);
   useEffect(() => {
     if (!allocateOpen || !payment?.party_id) return;
     const controller = new AbortController();
@@ -361,6 +446,57 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
         Receipt not found.
       </section>
     );
+  const allocationRows = payment.allocations ?? [];
+  const allocationBreakdownTotal = addMoney(
+    ...allocationRows.map((row) => row.amount ?? "0.00"),
+  );
+  const allocatedAmount = payment.allocated_amount ?? allocationBreakdownTotal;
+  const unallocatedAmount =
+    payment.unallocated_amount ??
+    (payment.amount !== undefined
+      ? subtractMoney(payment.amount, allocatedAmount)
+      : undefined);
+  const allocationBreakdownMismatch =
+    payment.allocated_amount !== undefined &&
+    compareMoney(payment.allocated_amount, allocationBreakdownTotal) !== 0;
+  const receiptTotalsMismatch =
+    payment.amount !== undefined &&
+    (compareMoney(allocatedAmount, payment.amount) > 0 ||
+      (unallocatedAmount !== undefined &&
+        compareMoney(
+          addMoney(allocatedAmount, unallocatedAmount),
+          payment.amount,
+        ) !== 0));
+  const outputReceiptPdf = async (action: "preview" | "download") => {
+    if (receiptPdfAction) return;
+    setReceiptPdfAction(action);
+    setReceiptPdfError("");
+    try {
+      const settings = getCompanySettingsDataSource();
+      const [company, seller] = await Promise.all([
+        settings.getProfile(companyId),
+        settings.getSellerSettings(companyId),
+      ]);
+      const html = buildReceiptPdfHtml(
+        {
+          payment: {
+            ...payment,
+            allocated_amount: allocatedAmount,
+            unallocated_amount: unallocatedAmount,
+          },
+        },
+        { ...company, ...seller },
+        companyId,
+      );
+      await printHtmlDocument(html);
+    } catch (caught) {
+      setReceiptPdfError(
+        `Could not ${action === "preview" ? "prepare receipt preview" : "generate receipt PDF"}: ${errorText(caught)}`,
+      );
+    } finally {
+      setReceiptPdfAction(null);
+    }
+  };
   return (
     <section className="receipt-page">
       <MockModeBanner />
@@ -374,78 +510,216 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
             Posted receipts cannot be edited or deleted.
           </p>
         </div>
-        {manage &&
-        compareMoney(payment.unallocated_amount ?? "0.00", "0.00") > 0 ? (
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() => setAllocateOpen(true)}
-          >
-            Allocate advance
-          </button>
-        ) : null}
+        <div className="receipt-detail-actions">
+          {can("output.view", permissions) ? (
+            <>
+              <button
+                type="button"
+                className="ghost-button"
+                disabled={receiptPdfAction !== null}
+                onClick={() => void outputReceiptPdf("preview")}
+              >
+                {receiptPdfAction === "preview"
+                  ? "Preparing preview…"
+                  : "Preview receipt"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={receiptPdfAction !== null}
+                onClick={() => void outputReceiptPdf("download")}
+              >
+                {receiptPdfAction === "download"
+                  ? "Preparing PDF…"
+                  : "Download PDF"}
+              </button>
+            </>
+          ) : null}
+          {manage &&
+          compareMoney(payment.unallocated_amount ?? "0.00", "0.00") > 0 ? (
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => setAllocateOpen(true)}
+            >
+              Allocate advance
+            </button>
+          ) : null}
+        </div>
       </header>
-      <aside className="receipt-summary-bar" aria-label="Receipt summary">
-        <div className="receipt-summary-value">
-          <span>Received</span>
-          <strong>{formatIndianRupees(payment.amount ?? "0.00")}</strong>
-        </div>
-        <div className="receipt-summary-value">
-          <span>Allocated</span>
-          <strong>
-            {formatIndianRupees(payment.allocated_amount ?? "0.00")}
-          </strong>
-        </div>
-        <div className="receipt-summary-value">
-          <span>Advance</span>
-          <strong>
-            {formatIndianRupees(payment.unallocated_amount ?? "0.00")}
-          </strong>
-        </div>
-        <AllocationMeter
-          allocated={payment.allocated_amount ?? "0.00"}
-          total={payment.amount ?? "0.00"}
-        />
-      </aside>
+      {receiptPdfError ? <p role="alert">{receiptPdfError}</p> : null}
       {invoiceRefreshError ? <p role="alert">{invoiceRefreshError}</p> : null}
+      {allocationBreakdownMismatch ? (
+        <p role="alert">
+          Receipt totals report {formatIndianRupees(allocatedAmount)} allocated,
+          but the listed invoice allocations total{" "}
+          {formatIndianRupees(allocationBreakdownTotal)}. Verify the receipt
+          allocation details before relying on invoice balances.
+        </p>
+      ) : null}
+      {receiptTotalsMismatch ? (
+        <p role="alert">
+          The received, allocated, and advance amounts do not reconcile to the
+          receipt total. Verify the posted receipt before relying on these
+          balances.
+        </p>
+      ) : null}
       <div className="receipt-detail-grid">
         <div className="receipt-detail-main">
           <section className="receipt-card">
             <h2>Allocations</h2>
-            <table className="receipt-table is-compact">
-              <thead>
-                <tr>
-                  <th>Invoice</th>
-                  <th className="receipt-numeric">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(payment.allocations ?? []).map((row, index) => (
-                  <tr key={row.id ?? row.document_id ?? index}>
-                    <td>
-                      <Link
-                        to={`/invoices/${encodeURIComponent(row.document_id ?? row.invoice_id ?? "")}`}
-                      >
-                        {row.document_number ??
-                          row.number ??
-                          row.document_id ??
-                          row.invoice_id}
-                      </Link>
-                    </td>
-                    <td className="receipt-numeric">
-                      {formatIndianRupees(row.amount ?? "0.00")}
-                    </td>
-                  </tr>
-                ))}
-                {(payment.allocations ?? []).length === 0 ? (
+            <p className="receipt-subtitle">
+              Applied is the amount from this receipt. Invoice balances are
+              current balances loaded from the invoice.
+            </p>
+            <div className="receipt-table-scroll">
+              <table className="receipt-table is-compact receipt-allocation-detail-table">
+                <thead>
                   <tr>
-                    <td colSpan={2} className="receipt-empty-cell">
-                      No allocations yet.
-                    </td>
+                    <th>Invoice</th>
+                    <th className="receipt-numeric">Invoice total</th>
+                    <th className="receipt-numeric">Applied</th>
+                    <th className="receipt-numeric">Paid to date</th>
+                    <th className="receipt-numeric">Current balance</th>
+                    <th>Payment state</th>
                   </tr>
-                ) : null}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {allocationRows.map((row, index) => {
+                    const documentId = allocationInvoiceId(row);
+                    const linkedInvoice =
+                      row.document ?? row.invoice ?? row.sales_document;
+                    const loadedInvoice = documentId
+                      ? currentInvoiceDetails[documentId]?.document
+                      : undefined;
+                    const invoiceNumber =
+                      loadedInvoice?.document_number ??
+                      loadedInvoice?.number ??
+                      linkedInvoice?.document_number ??
+                      linkedInvoice?.invoice_number ??
+                      linkedInvoice?.number ??
+                      row.document_number ??
+                      row.invoice_number ??
+                      row.number;
+                    const total =
+                      loadedInvoice?.totals?.grand_total ??
+                      linkedInvoice?.grand_total ??
+                      linkedInvoice?.total ??
+                      row.grand_total ??
+                      row.total;
+                    const paidAmount =
+                      loadedInvoice?.paid_amount ??
+                      linkedInvoice?.paid_amount ??
+                      row.paid_amount;
+                    const balance =
+                      loadedInvoice?.balance ??
+                      linkedInvoice?.balance ??
+                      row.balance;
+                    const invoiceLoad = documentId
+                      ? currentInvoiceDetails[documentId]
+                      : undefined;
+                    const paymentState =
+                      balance === undefined
+                        ? "Unavailable"
+                        : compareMoney(balance, "0") <= 0
+                          ? "Paid"
+                          : paidAmount === undefined
+                            ? "Unavailable"
+                            : compareMoney(paidAmount, "0") > 0
+                              ? "Partially paid"
+                              : "Unpaid";
+                    return (
+                      <tr
+                        key={
+                          row.id ??
+                          documentId ??
+                          `${invoiceNumber ?? "allocation"}-${index}`
+                        }
+                      >
+                        <td>
+                          {documentId ? (
+                            <Link
+                              to={`/invoices/${encodeURIComponent(documentId)}`}
+                            >
+                              {invoiceNumber ?? `Invoice ${documentId}`}
+                            </Link>
+                          ) : (
+                            <span>
+                              {invoiceNumber ?? "Invoice reference unavailable"}
+                            </span>
+                          )}
+                          {!documentId ? (
+                            <small className="receipt-field-error" role="alert">
+                              Invoice ID was not returned; a safe invoice link
+                              cannot be created.
+                            </small>
+                          ) : invoiceLoad && "error" in invoiceLoad ? (
+                            <small className="receipt-field-error" role="alert">
+                              Current invoice details could not be loaded:{" "}
+                              {invoiceLoad.error}
+                            </small>
+                          ) : !invoiceLoad ? (
+                            <small role="status">
+                              Loading current invoice details…
+                            </small>
+                          ) : null}
+                        </td>
+                        <td className="receipt-numeric">
+                          {total !== undefined
+                            ? formatIndianRupees(total)
+                            : "Unavailable"}
+                        </td>
+                        <td className="receipt-numeric">
+                          {row.amount !== undefined
+                            ? formatIndianRupees(row.amount)
+                            : "Unavailable"}
+                        </td>
+                        <td className="receipt-numeric">
+                          {paidAmount !== undefined
+                            ? formatIndianRupees(paidAmount)
+                            : "Unavailable"}
+                        </td>
+                        <td className="receipt-numeric">
+                          {balance !== undefined
+                            ? formatIndianRupees(balance)
+                            : "Unavailable"}
+                        </td>
+                        <td>
+                          <span
+                            className="receipt-status"
+                            data-status={paymentState.toLowerCase()}
+                          >
+                            {paymentState}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {allocationRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="receipt-empty-cell">
+                        No invoice allocations were returned for this receipt.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            {allocationRows.length === 0 &&
+            compareMoney(allocatedAmount, "0") > 0 ? (
+              <p role="alert">
+                The receipt reports {formatIndianRupees(allocatedAmount)} as
+                allocated, but no invoice references were returned. Invoice
+                links and balances cannot be verified.
+              </p>
+            ) : allocationRows.length === 0 ? (
+              <p role="status">
+                No invoice is linked.{" "}
+                {unallocatedAmount !== undefined
+                  ? `${formatIndianRupees(unallocatedAmount)} remains as customer advance.`
+                  : "The remaining advance amount is unavailable."}
+              </p>
+            ) : null}
           </section>
           <section className="receipt-card">
             <h2>Posted journal</h2>
@@ -458,6 +732,26 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
         <section className="receipt-card receipt-detail-facts">
           <h2>Details</h2>
           <dl className="receipt-customer-facts">
+            <div>
+              <dt>Amount received</dt>
+              <dd>
+                {payment.amount !== undefined
+                  ? formatIndianRupees(payment.amount)
+                  : "Unavailable"}
+              </dd>
+            </div>
+            <div>
+              <dt>Allocated</dt>
+              <dd>{formatIndianRupees(allocatedAmount)}</dd>
+            </div>
+            <div>
+              <dt>Advance</dt>
+              <dd>
+                {unallocatedAmount !== undefined
+                  ? formatIndianRupees(unallocatedAmount)
+                  : "Unavailable"}
+              </dd>
+            </div>
             <div>
               <dt>Receipt date</dt>
               <dd>{displayDate(payment.payment_date ?? payment.date)}</dd>
@@ -482,7 +776,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               <dt>Status</dt>
               <dd>
                 <span className="receipt-status" data-status={payment.status}>
-                  {payment.status}
+                  {payment.status ?? "Status unavailable"}
                 </span>
               </dd>
             </div>
@@ -629,6 +923,23 @@ function normalizeOutstandingRow(row: OutstandingRow): ReceiptInvoice {
     balance: row.balance ?? "0.00",
     status: "issued",
   };
+}
+
+type ReceiptAllocation = Payment["allocations"][number];
+
+function allocationInvoiceId(
+  allocation: ReceiptAllocation,
+): string | undefined {
+  return (
+    allocation.document_id ??
+    allocation.invoice_id ??
+    allocation.document?.id ??
+    allocation.document?.document_id ??
+    allocation.invoice?.id ??
+    allocation.invoice?.document_id ??
+    allocation.sales_document?.id ??
+    allocation.sales_document?.document_id
+  );
 }
 
 export function ReceiptFormPage({ companyId, permissions }: Props) {

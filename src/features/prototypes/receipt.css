@@ -604,6 +604,13 @@
 .receipt-page .receipt-list-actions {
   justify-content: flex-end;
 }
+.receipt-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .receipt-page .page-header h1 {
   margin: 0;
   font-size: 22px;
@@ -738,6 +745,9 @@
 .receipt-table.is-compact {
   min-width: 0;
 }
+.receipt-table.receipt-allocation-detail-table {
+  min-width: 760px;
+}
 .receipt-table td a {
   color: var(--color-accent-strong);
   font-weight: 650;
@@ -813,6 +823,21 @@
   border-color: var(--color-success-border);
   color: var(--color-success);
   background: var(--color-success-tint);
+}
+.receipt-status[data-status="paid"] {
+  border-color: var(--color-success-border);
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+.receipt-status[data-status="partially paid"] {
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
+}
+.receipt-status[data-status="unavailable"] {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+  background: var(--color-danger-tint);
 }
 
 /* Totals */

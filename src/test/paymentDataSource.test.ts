@@ -183,6 +183,35 @@ describe("RealPaymentDataSource", () => {
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(input));
   });
 
+  it("preserves invoice identifiers returned with payment allocations", async () => {
+    const fetchMock = stubFetch(
+      response(200, {
+        data: {
+          id: 21,
+          allocations: [
+            {
+              id: 31,
+              invoice_id: 10,
+              invoice_number: "INV-0010",
+              amount: "50.00",
+            },
+          ],
+        },
+      }),
+    );
+    const payment = await new RealPaymentDataSource().get("company-12", "21");
+
+    expect(payment.allocations).toEqual([
+      {
+        id: "31",
+        invoice_id: "10",
+        invoice_number: "INV-0010",
+        amount: "50.00",
+      },
+    ]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/payments/21");
+  });
+
   it("sends an idempotency key when allocating an advance", async () => {
     const fetchMock = stubFetch(response(200, { data: { id: 21 } }));
     const source = new RealPaymentDataSource();

@@ -204,7 +204,7 @@ function RouteLoading() {
 
 function Normal404Page() {
   useEffect(() => {
-    document.title = "Page not found | Finance CRM";
+    document.title = "Page not found | Centrica One";
   }, []);
   return (
     <section className="empty-state" role="alert">
@@ -250,7 +250,7 @@ function LoginScreen({
   }, [retrySeconds]);
 
   useEffect(() => {
-    document.title = "Sign in | Finance CRM";
+    document.title = "Sign in | Centrica One";
     headingRef.current?.focus();
   }, []);
 
@@ -297,11 +297,11 @@ function LoginScreen({
       </div>
       <section className="login-panel" aria-labelledby="signin-title">
         <div className="brand-block">
-          <div className="brand-mark">F</div>
-          <div>
-            <p className="eyebrow">Internal finance platform</p>
-            <h2>Finance CRM</h2>
-          </div>
+          <img
+            className="brand-logo"
+            src="/centrica-one-logo.png"
+            alt="Centrica One — Smart Billing. Smarter Finance."
+          />
         </div>
         <h1 id="signin-title" ref={headingRef} tabIndex={-1}>
           Sign in

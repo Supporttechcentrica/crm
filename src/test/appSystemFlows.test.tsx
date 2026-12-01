@@ -409,7 +409,7 @@ describe("application system flows", () => {
     fireEvent(window, new PopStateEvent("popstate"));
     expect(await screen.findByText("Neutral scale")).toBeVisible();
     await waitFor(() =>
-      expect(document.title).toBe("Design system | Finance CRM"),
+      expect(document.title).toBe("Design system | Centrica One"),
     );
   });
 
