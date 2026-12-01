@@ -665,12 +665,21 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
     }>
   >([]);
   const [yearId, setYearId] = useState("");
-  const [accounts, setAccounts] = useState<DepositAccount[]>([]);
-  const [accountId, setAccountId] = useState("");
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [accountResult, setAccountResult] = useState<{
+    companyId: string;
+    accounts: DepositAccount[];
+  } | null>(null);
+  const [accountSelection, setAccountSelection] = useState<{
+    companyId: string;
+    method: string;
+    accountId: string;
+  } | null>(null);
+  const [paymentMethodResult, setPaymentMethodResult] = useState<{
+    key: string;
+    methods: PaymentMethod[];
+    error: string;
+  } | null>(null);
   const [method, setMethod] = useState("");
-  const [methodLoading, setMethodLoading] = useState(true);
-  const [methodError, setMethodError] = useState("");
   const [methodLoadAttempt, setMethodLoadAttempt] = useState(0);
   const [reference, setReference] = useState("");
   const [amount, setAmount] = useState(params.get("amount") ?? "");
@@ -687,6 +696,21 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   const summaryRef = useRef<HTMLDivElement>(null);
   const customerPickerRef = useRef<HTMLDivElement>(null);
   const customerSearchRef = useRef<HTMLInputElement>(null);
+  const accounts =
+    accounting && accountResult?.companyId === companyId
+      ? accountResult.accounts
+      : [];
+  const paymentMethodRequestKey = JSON.stringify([
+    companyId,
+    methodLoadAttempt,
+  ]);
+  const currentPaymentMethodResult =
+    paymentMethodResult?.key === paymentMethodRequestKey
+      ? paymentMethodResult
+      : null;
+  const paymentMethods = currentPaymentMethodResult?.methods ?? [];
+  const methodLoading = currentPaymentMethodResult === null;
+  const methodError = currentPaymentMethodResult?.error ?? "";
 
   useEffect(() => {
     let active = true;
@@ -824,31 +848,36 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
       : accounts.find(
           (account) => String(account.id) === String(methodAccountId),
         );
+  const suggestedAccountId =
+    methodAccountId !== null && methodAccountId !== undefined
+      ? methodAccount
+        ? String(methodAccount.id)
+        : ""
+      : accounts.length === 1
+        ? String(accounts[0].id)
+        : "";
+  const accountId =
+    accountSelection?.companyId === companyId &&
+    accountSelection.method === method &&
+    (accountSelection.accountId === "" ||
+      accounts.some(
+        (account) => String(account.id) === accountSelection.accountId,
+      ))
+      ? accountSelection.accountId
+      : suggestedAccountId;
 
   useEffect(() => {
-    if (!accounting) {
-      setAccounts([]);
-      setAccountId("");
-      return;
-    }
+    if (!accounting) return;
     const controller = new AbortController();
-    setAccounts([]);
-    setAccountId("");
     void getPaymentDataSource()
       .then((source) => source.depositAccounts(companyId, controller.signal))
       .then((nextAccounts) => {
         if (controller.signal.aborted) return;
-        setAccounts(nextAccounts);
-        setAccountId((current) =>
-          nextAccounts.some((account) => String(account.id) === current)
-            ? current
-            : "",
-        );
+        setAccountResult({ companyId, accounts: nextAccounts });
       })
       .catch((caught: unknown) => {
         if (!controller.signal.aborted) {
-          setAccounts([]);
-          setAccountId("");
+          setAccountResult({ companyId, accounts: [] });
           setError(errorText(caught));
         }
       });
@@ -856,35 +885,16 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   }, [companyId, accounting]);
 
   useEffect(() => {
-    if (!accounting || !method || methodLoading) {
-      setAccountId("");
-      return;
-    }
-    const selectedMethod = paymentMethods.find(
-      (paymentMethod) => paymentMethod.value === method,
-    );
-    const defaultAccountId =
-      selectedMethod?.deposit_account_id ?? selectedMethod?.deposit_account?.id;
-    if (defaultAccountId !== null && defaultAccountId !== undefined) {
-      const linkedAccount = accounts.find(
-        (account) => String(account.id) === String(defaultAccountId),
-      );
-      setAccountId(linkedAccount ? String(linkedAccount.id) : "");
-      return;
-    }
-    setAccountId(accounts.length === 1 ? String(accounts[0].id) : "");
-  }, [accounting, accounts, method, methodLoading, paymentMethods]);
-
-  useEffect(() => {
     const controller = new AbortController();
-    setPaymentMethods([]);
-    setMethodLoading(true);
-    setMethodError("");
     void getPaymentDataSource()
       .then((source) => source.paymentMethods(companyId, controller.signal))
       .then((methods) => {
         if (controller.signal.aborted) return;
-        setPaymentMethods(methods);
+        setPaymentMethodResult({
+          key: paymentMethodRequestKey,
+          methods,
+          error: "",
+        });
         setMethod((current) =>
           methods.some((paymentMethod) => paymentMethod.value === current)
             ? current
@@ -896,13 +906,16 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
         );
       })
       .catch((caught: unknown) => {
-        if (!controller.signal.aborted) setMethodError(errorText(caught));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setMethodLoading(false);
+        if (!controller.signal.aborted) {
+          setPaymentMethodResult({
+            key: paymentMethodRequestKey,
+            methods: [],
+            error: errorText(caught),
+          });
+        }
       });
     return () => controller.abort();
-  }, [companyId, methodLoadAttempt]);
+  }, [companyId, methodLoadAttempt, paymentMethodRequestKey]);
 
   useEffect(() => {
     if (!partyId) return;
@@ -1366,7 +1379,13 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                 id="receipt-account_id"
                 aria-invalid={Boolean(fieldErrors.account_id)}
                 value={accountId}
-                onChange={(event) => setAccountId(event.target.value)}
+                onChange={(event) =>
+                  setAccountSelection({
+                    companyId,
+                    method,
+                    accountId: event.target.value,
+                  })
+                }
                 disabled={!accounting}
               >
                 <option value="">Select deposit account</option>
@@ -1416,6 +1435,7 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                 onChange={(event) => {
                   const value = event.target.value;
                   setMethod(value);
+                  setAccountSelection(null);
                   setFieldErrors((current) => {
                     const next = { ...current };
                     delete next.payment_method;

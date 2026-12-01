@@ -954,12 +954,7 @@ const emptyIcons: Record<EmptyIconName, ReactNode> = {
 };
 
 type WidgetIconName =
-  | StatIconName
-  | EmptyIconName
-  | "calendar"
-  | "credit"
-  | "alert"
-  | "list";
+  StatIconName | EmptyIconName | "calendar" | "credit" | "alert" | "list";
 
 const widgetIcons: Record<WidgetIconName, ReactNode> = {
   ...statIcons,
@@ -1263,7 +1258,10 @@ function DashboardTopCustomers({
   }
   if (metric.value.length === 0) {
     return (
-      <WidgetEmpty icon="people" title="No customers have an outstanding balance.">
+      <WidgetEmpty
+        icon="people"
+        title="No customers have an outstanding balance."
+      >
         Customers with open invoices are ranked here.
       </WidgetEmpty>
     );
@@ -1298,7 +1296,10 @@ function DashboardTopCustomers({
           const invoiceCount = customer.invoice_count;
           const receivableShare =
             receivablesTotal && receivablesTotal > 0
-              ? formatShare(Number(customer.outstanding_amount), receivablesTotal)
+              ? formatShare(
+                  Number(customer.outstanding_amount),
+                  receivablesTotal,
+                )
               : undefined;
           const detail = [
             invoiceCount !== undefined
@@ -1499,11 +1500,19 @@ function AgingTable({
               const amount = amountByBucket.get(key) ?? "0";
               const amountValue = Number(amount);
               const width =
-                amountValue > 0 ? Math.max(2, (amountValue / totalValue) * 100) : 0;
+                amountValue > 0
+                  ? Math.max(2, (amountValue / totalValue) * 100)
+                  : 0;
               return (
-                <tr key={key} className={amountValue === 0 ? "is-zero" : undefined}>
+                <tr
+                  key={key}
+                  className={amountValue === 0 ? "is-zero" : undefined}
+                >
                   <th scope="row">
-                    <i className={`ageing-dot ageing-${index}`} aria-hidden="true" />
+                    <i
+                      className={`ageing-dot ageing-${index}`}
+                      aria-hidden="true"
+                    />
                     {label}
                   </th>
                   <td className="amount">{countByBucket.get(key) ?? 0}</td>
@@ -1526,9 +1535,7 @@ function AgingTable({
             })}
             <tr className="is-total">
               <th scope="row">Total</th>
-              <td className="amount">
-                {totalCount}
-              </td>
+              <td className="amount">{totalCount}</td>
               <td className="amount">{formatIndianRupees(total)}</td>
               <td className="ageing-share" />
             </tr>
@@ -1550,25 +1557,29 @@ function PayablesAgingView({
   rows?: AgingRow[];
   metric: MetricState;
 }) {
-  const [drilldown, setDrilldown] = useState<
-    Array<{
+  const [drilldownResult, setDrilldownResult] = useState<{
+    key: string;
+    rows: Array<{
       id: string;
       number: string;
       balance: string;
       bucket?: string;
-    }>
-  >([]);
-  const [drilldownLoading, setDrilldownLoading] = useState(false);
+    }>;
+  } | null>(null);
   const hasBalance = Boolean(
     rows &&
-      rows.length > 0 &&
-      Number(addMoney(...rows.map((row) => row.amount))) !== 0,
+    rows.length > 0 &&
+    Number(addMoney(...rows.map((row) => row.amount))) !== 0,
   );
+  const drilldownKey = JSON.stringify([companyId, asOfDate]);
+  const currentDrilldown =
+    drilldownResult?.key === drilldownKey ? drilldownResult.rows : [];
+  const drilldownLoading =
+    metric.available && hasBalance && drilldownResult?.key !== drilldownKey;
 
   useEffect(() => {
     if (!metric.available || !hasBalance) return;
     const controller = new AbortController();
-    setDrilldownLoading(true);
     void getPaymentDataSource()
       .then((source) =>
         source.outstanding(
@@ -1578,8 +1589,9 @@ function PayablesAgingView({
         ),
       )
       .then((result) =>
-        setDrilldown(
-          result.data.slice(0, 5).map((row) => ({
+        setDrilldownResult({
+          key: drilldownKey,
+          rows: result.data.slice(0, 5).map((row) => ({
             id: String(row.document_id ?? row.invoice_id ?? row.id ?? ""),
             number:
               row.document_number ??
@@ -1588,14 +1600,15 @@ function PayablesAgingView({
             balance: row.balance ?? row.grand_total ?? row.total ?? "0.00",
             bucket: row.aging_bucket,
           })),
-        ),
+        }),
       )
-      .catch(() => setDrilldown([]))
-      .finally(() => {
-        if (!controller.signal.aborted) setDrilldownLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setDrilldownResult({ key: drilldownKey, rows: [] });
+        }
       });
     return () => controller.abort();
-  }, [asOfDate, companyId, hasBalance, metric.available]);
+  }, [asOfDate, companyId, drilldownKey, hasBalance, metric.available]);
 
   return (
     <>
@@ -1609,11 +1622,11 @@ function PayablesAgingView({
       />
       {hasBalance && drilldownLoading ? (
         <p className="payables-open-status">Loading payable invoices…</p>
-      ) : hasBalance && drilldown.length > 0 ? (
+      ) : hasBalance && currentDrilldown.length > 0 ? (
         <section className="payables-open" aria-label="Open payable invoices">
           <h3>Open invoices</h3>
           <ul>
-            {drilldown.map((row) => (
+            {currentDrilldown.map((row) => (
               <li key={`${row.id}-${row.number}`}>
                 <span>{row.number}</span>
                 <strong>{formatIndianRupees(row.balance)}</strong>
@@ -1985,9 +1998,11 @@ function ActivityView({
       {metric.value.map((event, index) => {
         const actor = safeActivityText(event.actor);
         const subject =
-          safeActivityText(event.subject) ?? safeActivityText(event.source_type);
+          safeActivityText(event.subject) ??
+          safeActivityText(event.source_type);
         const reference =
-          safeActivityText(event.reference) ?? safeActivityText(event.source_id);
+          safeActivityText(event.reference) ??
+          safeActivityText(event.source_id);
         const timestamp =
           safeActivityText(event.timestamp) ??
           safeActivityText(event.event_at) ??

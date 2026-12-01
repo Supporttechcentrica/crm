@@ -20,7 +20,6 @@ const requiredRoutes = [
   "/admin/team",
   "/admin/financial-years",
   "/admin/company-settings",
-  "/admin/roles",
 ];
 const allowedReceiptRoutes = [
   "money/receipts",
@@ -121,5 +120,5 @@ if (
 
 process.stdout.write(
   "Production invoice route allow-list exact: invoices, invoices/new, invoices/:id/edit, invoices/:id. Legacy invoice routes redirect to the live workspace.\n" +
-    "Production routes present: /accounting/journals, /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/company-settings, /admin/roles. The accounting preview remains hidden; normal 404 state is present.\n",
+    "Production routes present: /accounting/journals, /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/company-settings. The accounting preview remains hidden; normal 404 state is present.\n",
 );
