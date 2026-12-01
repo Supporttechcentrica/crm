@@ -5,7 +5,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { ApiError } from "../../shared/api/httpClient";
+import { ApiError, newIdempotencyKey } from "../../shared/api/httpClient";
 import {
   addMoney,
   compareMoney,
@@ -23,6 +23,11 @@ import {
   type DepositAccount,
   type OutstandingRow,
 } from "./paymentDataSource";
+import {
+  allocateAdvanceAndRefreshInvoices,
+  createReceiptAndRefreshInvoices,
+  invoiceRefreshErrorText,
+} from "./paymentInvoiceRefresh";
 import {
   allocateOldestFirst,
   type ReceiptInvoice,
@@ -205,7 +210,11 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
   );
   const [outstanding, setOutstanding] = useState<OutstandingRow[]>([]);
   const [saveError, setSaveError] = useState("");
+  const [invoiceRefreshError, setInvoiceRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [allocationAttemptKey, setAllocationAttemptKey] = useState("");
+  const [allocationAttemptBody, setAllocationAttemptBody] = useState("");
+  const [allocationConflict, setAllocationConflict] = useState("");
 
   useEffect(() => {
     if (!id) return;
@@ -249,33 +258,86 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
     return () => controller.abort();
   }, [allocateOpen, companyId, payment?.party_id, allocateDate]);
 
-  const allocationTotal = Object.values(allocateValues)
-    .filter((value) => /^\d+(?:\.\d{1,2})?$/.test(value))
+  const allocationTotal = outstanding
+    .flatMap((row) => {
+      const documentId = String(row.document_id ?? row.invoice_id ?? row.id);
+      const value = allocateValues[documentId];
+      return value &&
+        /^\d+(?:\.\d{1,2})?$/.test(value) &&
+        compareMoney(value, "0") > 0
+        ? [value]
+        : [];
+    })
     .reduce((sum, value) => addMoney(sum, value), "0.00");
   const advance = payment?.unallocated_amount ?? "0.00";
+  const invalidAllocations = outstanding.some((row) => {
+    const documentId = String(row.document_id ?? row.invoice_id ?? row.id);
+    const value = allocateValues[documentId]?.trim();
+    return Boolean(
+      value &&
+      (!/^\d+(?:\.\d{1,2})?$/.test(value) ||
+        compareMoney(value, "0") <= 0 ||
+        compareMoney(value, row.balance ?? "0.00") > 0),
+    );
+  });
   const saveAllocation = async () => {
     if (!id || !payment || busy) return;
+    if (invalidAllocations) {
+      setSaveError("Enter a positive amount within each invoice's balance.");
+      return;
+    }
+    if (allocationTotal === "0.00") {
+      setSaveError("Enter an amount to allocate.");
+      return;
+    }
     if (compareMoney(allocationTotal, advance) > 0) {
       setSaveError(`Cannot exceed advance of ${advance}`);
       return;
     }
     setBusy(true);
     setSaveError("");
+    setAllocationConflict("");
+    const input = {
+      financial_year_id: String(payment.financial_year_id ?? ""),
+      allocation_date: allocateDate,
+      allocations: outstanding.flatMap((row) => {
+        const document_id = String(row.document_id ?? row.invoice_id ?? row.id);
+        const amount = allocateValues[document_id];
+        return amount?.trim() &&
+          /^\d+(?:\.\d{1,2})?$/.test(amount) &&
+          compareMoney(amount, "0") > 0
+          ? [{ document_id, amount }]
+          : [];
+      }),
+    };
+    const serialized = JSON.stringify(input);
+    const key =
+      allocationAttemptKey && allocationAttemptBody === serialized
+        ? allocationAttemptKey
+        : newIdempotencyKey();
+    setAllocationAttemptKey(key);
+    setAllocationAttemptBody(serialized);
     try {
-      const source = await getPaymentDataSource();
-      const result = await source.allocateAdvance(companyId, id, {
-        financial_year_id: String(payment.financial_year_id ?? ""),
-        allocation_date: allocateDate,
-        allocations: Object.entries(allocateValues).flatMap(
-          ([document_id, amount]) =>
-            amount.trim() ? [{ document_id, amount }] : [],
-        ),
-      });
+      const { payment: result, refreshError } =
+        await allocateAdvanceAndRefreshInvoices(companyId, id, input, key);
       setPayment(result);
       setAllocateOpen(false);
       setAllocateValues({});
+      setAllocationAttemptKey("");
+      setAllocationAttemptBody("");
+      if (refreshError) {
+        setInvoiceRefreshError(
+          `Allocation saved, but invoice details could not be refreshed: ${invoiceRefreshErrorText(refreshError)}`,
+        );
+      } else {
+        setInvoiceRefreshError("");
+      }
     } catch (caught) {
-      setSaveError(errorText(caught));
+      if (caught instanceof ApiError && caught.status === 409) {
+        setAllocationConflict(caught.message);
+      } else {
+        setSaveError(errorText(caught));
+      }
     } finally {
       setBusy(false);
     }
@@ -345,6 +407,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
           total={payment.amount ?? "0.00"}
         />
       </aside>
+      {invoiceRefreshError ? <p role="alert">{invoiceRefreshError}</p> : null}
       <div className="receipt-detail-grid">
         <div className="receipt-detail-main">
           <section className="receipt-card">
@@ -457,6 +520,15 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
                     row.document_id ?? row.invoice_id ?? row.id,
                   );
                   const balance = row.balance ?? "0.00";
+                  const value = allocateValues[documentId] ?? "";
+                  const rowError = value
+                    ? !/^\d+(?:\.\d{1,2})?$/.test(value) ||
+                      compareMoney(value, "0") <= 0
+                      ? "Enter a positive amount."
+                      : compareMoney(value, balance) > 0
+                        ? `Cannot exceed balance of Rs ${balance}`
+                        : ""
+                    : "";
                   return (
                     <tr key={documentId}>
                       <td>
@@ -474,7 +546,8 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
                           className="receipt-allocation-input"
                           inputMode="decimal"
                           aria-label={`Allocate to ${row.document_number ?? row.number}`}
-                          value={allocateValues[documentId] ?? ""}
+                          aria-invalid={Boolean(rowError)}
+                          value={value}
                           onChange={(event) =>
                             setAllocateValues((current) => ({
                               ...current,
@@ -482,12 +555,32 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
                             }))
                           }
                         />
+                        {rowError ? (
+                          <small className="receipt-field-error">
+                            {rowError}
+                          </small>
+                        ) : null}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            {allocationConflict ? (
+              <p role="alert">
+                {allocationConflict}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllocationAttemptKey("");
+                    setAllocationAttemptBody("");
+                    setAllocationConflict("");
+                  }}
+                >
+                  Start a new allocation
+                </button>
+              </p>
+            ) : null}
             {saveError ? <p role="alert">{saveError}</p> : null}
             <div className="receipt-allocation-actions">
               <button
@@ -500,7 +593,12 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               <button
                 type="button"
                 className="primary-button"
-                disabled={busy || compareMoney(allocationTotal, advance) > 0}
+                disabled={
+                  busy ||
+                  invalidAllocations ||
+                  allocationTotal === "0.00" ||
+                  compareMoney(allocationTotal, advance) > 0
+                }
                 onClick={() => void saveAllocation()}
               >
                 Allocate
@@ -854,8 +952,18 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
     const value = allocations[invoice.id];
     if (!value?.trim()) return [];
     if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return [];
+    if (compareMoney(value, "0") <= 0) return [];
     if (compareMoney(value, invoice.balance) > 0) return [];
     return [value];
+  });
+  const invalidReceiptAllocations = invoices.some((invoice) => {
+    const value = allocations[invoice.id]?.trim();
+    return Boolean(
+      value &&
+      (!/^\d+(?:\.\d{1,2})?$/.test(value) ||
+        compareMoney(value, "0") <= 0 ||
+        compareMoney(value, invoice.balance) > 0),
+    );
   });
   const amountValid =
     /^\d+(?:\.\d{1,2})?$/.test(amount) && compareMoney(amount, "0") > 0;
@@ -903,6 +1011,9 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
       nextErrors.reference = "Reference is required for this payment method.";
     if (!amountValid)
       nextErrors.amount = "Enter a valid amount greater than zero.";
+    if (invalidReceiptAllocations)
+      nextErrors.allocations =
+        "Each invoice allocation must be positive and within its outstanding balance.";
     if (over)
       nextErrors.allocations = `Allocated amount exceeds the receipt by Rs ${overAmount.replace(/^(-)?/, "").replace(/\\.00$/, "")}`;
     setFieldErrors(nextErrors);
@@ -928,7 +1039,7 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
       amount,
       allocations: Object.entries(allocations).flatMap(
         ([document_id, allocationAmount]) =>
-          allocationAmount.trim()
+          allocationAmount.trim() && compareMoney(allocationAmount, "0") > 0
             ? [{ document_id, amount: allocationAmount }]
             : [],
       ),
@@ -937,13 +1048,21 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
     const key =
       attemptKey && attemptBody === serialized
         ? attemptKey
-        : (globalThis.crypto?.randomUUID?.().replaceAll("-", "").slice(0, 32) ??
-          `receipt-${Date.now()}`);
+        : newIdempotencyKey();
     setAttemptKey(key);
     setAttemptBody(serialized);
     try {
-      const source = await getPaymentDataSource();
-      const payment = await source.createReceipt(companyId, body, key);
+      const { payment, refreshError } = await createReceiptAndRefreshInvoices(
+        companyId,
+        body,
+        key,
+      );
+      if (refreshError) {
+        setError(
+          `Receipt saved, but invoice details could not be refreshed: ${invoiceRefreshErrorText(refreshError)}`,
+        );
+        return;
+      }
       navigate(`/money/receipts/${encodeURIComponent(payment.id)}`);
     } catch (caught) {
       if (caught instanceof ApiError) {
@@ -1425,12 +1544,14 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
                   <tbody>
                     {invoices.map((invoice) => {
                       const value = allocations[invoice.id] ?? "";
-                      const rowError =
-                        value &&
-                        (!/^\d+(?:\.\d{1,2})?$/.test(value) ||
-                          compareMoney(value, invoice.balance) > 0)
-                          ? `Cannot exceed balance of Rs ${invoice.balance}`
-                          : "";
+                      const rowError = value
+                        ? !/^\d+(?:\.\d{1,2})?$/.test(value) ||
+                          compareMoney(value, "0") <= 0
+                          ? "Enter a positive amount."
+                          : compareMoney(value, invoice.balance) > 0
+                            ? `Cannot exceed balance of Rs ${invoice.balance}`
+                            : ""
+                        : "";
                       return (
                         <tr
                           key={invoice.id}

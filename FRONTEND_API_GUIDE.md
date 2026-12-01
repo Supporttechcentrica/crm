@@ -1,26 +1,30 @@
 # Frontend API Integration Guide
 
-**Guide version:** 1.6 | **Last updated:** 2026-11-27
+**Guide version:** 1.8 | **Last updated:** 2026-11-27
 
 This guide describes the existing Laravel API so the frontend can build screens against the implemented behavior. It is an API integration guide, not a UI design specification. The server is the source of truth for validation, permissions, and company access. Section 15 records current comparison items and outstanding backend/business decisions; proposed contracts there are not available API behavior.
 
 ## API changes made in audit phases
 
-- **Phase 1:** No registered route was removed. The former stock request/response fields were removed: document requests no longer accept `warehouse_id`; document responses no longer include `warehouse`; document lines no longer include `batch_number`, `expiry_date`, or `serial_numbers`; product records and product CSV/XLSX exchange no longer include `tracking_mode`.
 - **Phase 2:** Company-scoped bearer tokens must include the selected company ability. After creating a company, sign in again before sending its ID in `X-Company-ID`. A payment requiring approval returns `202 Accepted` with a pending approval request; it is not posted until a different authorized user approves it. A payment posted immediately returns `201 Created`; an idempotent replay returns `200 OK`.
 - **Phase 2 operations:** `APP_ENV=production` requires `APP_DEBUG=false`. The admin seeder reads `ADMIN_SEED_PASSWORD`; seeded administrators must change the password. Login lockout applies to administrators and other accounts equally.
 - **Phase 2 product contract clarification:** `POST /products` does not accept `type`, `sku`, or a caller-provided `variants` array. Use the supported request fields documented in Section 5. Creation requires `item_name` or `name`; partial updates may omit both. Updates persist company-scoped `unit_id` and `hsn_sac_code_id` values (the unit must be active). No route was renamed and no response envelope was changed.
 - **Phase 3 allocation retry protection:** `POST /payments/{id}/allocations` now requires `Idempotency-Key` (8–100 allowed characters, same format as payment writes). Missing key returns `422`; same key with a different validated request returns `409`; same key and request returns the original `200` response without creating another allocation or journal. Request fields and the `{ "data": <payment detail> }` response envelope are unchanged.
-- **Phase 3 approval policy:** When `auth.approval_required` is true, owner/admin no longer bypass approval for vendor payments or document issue. `POST /payments/payments` now returns the existing `202` pending-approval contract rather than `201` posted; sales/purchase issue returns the existing `202` pending contract rather than `200` issued. `GET /company` and its `PUT/PATCH` endpoint add `allow_self_approval` (default `false`); only an owner may update it. When enabled, an owner/admin may approve their own request via the existing approval endpoint, with `self_approved: true` recorded in the audit event. The exact request/response fields are listed in Sections 2, 6, and 8 below.
+- **Phase 3 approval policy:** When `auth.approval_required` is true, only accountants submit vendor payments, journal posts, and non-invoice sales/purchase document issues for approval. Super admins and admins issue/post/pay directly; sales invoices and receipt vouchers are direct for every role. Super admins and admins can review approval requests. `GET /company` and its `PUT/PATCH` endpoint include `allow_self_approval` (default `false`); only a super admin may update it.
+- **Phase 4 P4-01 member authorization:** Admins cannot grant the super-admin role, modify/remove super admins, or reset super-admin passwords. Super-admin grants/changes/removals require JSON `current_password`; failed confirmation returns generic `422`, shares the account lockout counter with login, and does not accept a password in query parameters or headers. The final super admin cannot be removed or demoted. No route or response envelope changed.
+- **Phase 4 P4-02 invoice images:** Company image paths must use `companies/{companyId}/...` or `/storage/companies/{companyId}/...`, point to an existing PNG/JPG/GIF/WebP file, and match the file's MIME type. Paths outside the selected company's storage root, remote URLs, SVG, traversal, and extension/MIME mismatches are rejected. Invoice PDFs read only validated images and disable remote fetching. Existing legacy path values may no longer render; no migration has been run.
+- **Phase 4 P4-04 rate limiting:** Sensitive action groups have independent configurable limits; exhausting exports does not consume the finance-write bucket. A `429` response uses the standard JSON error shape and includes `Retry-After` seconds, without exposing configured limits or limiter keys. Debounce GST lookups and polling, wait for the header before retrying, and never automatically replay writes. Proxy trust is opt-in through `TRUSTED_PROXIES`; it defaults to empty and must contain only explicitly verified proxy IP/CIDR values.
+- **Phase 4 P4-03 party data (committed as `f8f9a0a`; migration tested in SQLite `:memory:`):** Party create/update accepts `tax_id` plus `tax_id_type`; supported types are `GSTIN`, `VAT`, `EIN`, `TRN`, `ABN`, and `other`. GSTIN/state checks apply only to Indian parties. Addresses accept ISO alpha-2 `country` and free-form `region`; missing country defaults to `IN`. Phone input is validated for the billing country (then shipping country, then India) when created or changed and responses include server-computed, read-only `phone_e164`. Postal codes use country-specific validation for IN/US/GB/CA/AU and a conservative generic character/length check elsewhere. Party create/detail/update responses add `tax_id`, `tax_id_type`, and `phone_e164`; address records add `region` (country was already returned). Party CSV/XLSX exports require the existing `data_exchange.view` permission; imports require `data_exchange.manage`. The legacy seven-column import header remains accepted unchanged. New `tax_id`, `tax_id_type`, `billing_address`, and `shipping_address` columns are optional; addresses are JSON objects. Malformed JSON fails its row with the row number and column in the validation error, and no rows are imported if any row fails. Exported spreadsheet text neutralizes formula-like and tab/CR prefixes; imports reverse the export escape for round-trip compatibility. The migration passed its `up()`/`down()` regression only in SQLite `:memory:`; no configured local or production database was migrated.
+- **Phase 4 P4-06 legal-entity GSTIN uniqueness (committed as `a741628`):** GSTIN format validation remains unchanged. Legal-entity GSTINs are unique within the selected company; the same GSTIN may be used by a different company. Duplicate values within one company return `422`. Migration `2026_11_27_000007_scope_legal_entity_gstin_uniqueness.php` replaces the legacy global unique index with `(company_id, gstin)`; rollback safely refuses while the same GSTIN exists in multiple companies. No route or response shape changes.
 
 | Endpoint | Before (approvals enabled) | After (approvals enabled) |
 |---|---|---|
-| `GET /company`; `PATCH /company` | No `allow_self_approval` field. | `GET` adds a boolean `allow_self_approval` (default `false`). `PATCH` accepts `{ "allow_self_approval": true }`; response remains `{ "data": <company> }` with the field. Only a company owner may submit it; others receive `403`. |
-| `POST /payments/payments` | Owner/admin could post immediately: `201` `{ "data": <Payment detail>, "idempotent_replay": false }`. Other authorized roles already received the pending response. | All roles receive the existing pending response: `202` `{ "data": <ApprovalRequest>, "approval_required": true, "idempotent_replay": false }`. Replays with the same key/body remain `200` and `idempotent_replay: true`. |
-| `POST /sales/documents/{id}/issue`; `POST /purchases/documents/{id}/issue` | Owner/admin could issue immediately: `200` `{ "data": <issued document> }`. Other authorized roles already received `202` with the draft and approval request. | All roles receive `202` `{ "data": <draft document>, "approval": <ApprovalRequest> }`; the document remains draft and has no posted journal until approval. |
-| `POST /journals/{id}/post` | Posted immediately with `200` `{ "data": <posted journal> }`. | With approvals enabled, returns `202` `{ "data": <draft journal>, "approval": <ApprovalRequest> }`. The journal stays draft and does not affect the ledger until approved. |
+| `GET /company`; `PATCH /company` | No `allow_self_approval` field. | `GET` adds a boolean `allow_self_approval` (default `false`). `PATCH` accepts `{ "allow_self_approval": true }`; response remains `{ "data": <company> }` with the field. Only a super admin may submit it; others receive `403`. |
+| `POST /payments/payments` | Owner/admin could post immediately: `201` `{ "data": <Payment detail>, "idempotent_replay": false }`. Other authorized roles already received the pending response. | Accountants receive `202` `{ "data": <ApprovalRequest>, "approval_required": true, "idempotent_replay": false }`; super admins and admins post immediately with `201`. Replays with the same key/body remain `200`. |
+| `POST /sales/documents/{id}/issue`; `POST /purchases/documents/{id}/issue` | Owner/admin could issue immediately: `200` `{ "data": <issued document> }`. Other authorized roles already received `202` with the draft and approval request. | Sales invoices issue immediately with `200`. Accountants receive `202` for other sales/purchase documents; they remain draft until approved. Super admins and admins issue directly with `200`. |
+| `POST /journals/{id}/post` | Posted immediately with `200` `{ "data": <posted journal> }`. | Accountants receive `202` `{ "data": <draft journal>, "approval": <ApprovalRequest> }`; the journal stays draft until approved. Super admins and admins post immediately with `200`. |
 
-With `auth.approval_required=false`, the payment and document issue behavior/statuses remain unchanged. No route was added or renamed.
+With `auth.approval_required=false`, payment and non-invoice document issue behavior/statuses remain unchanged. Sales invoices and receipt vouchers do not require approval in either mode. No route was added or renamed.
 
 ## 1. Base URL and request conventions
 
@@ -289,14 +293,12 @@ The seller-settings payload includes:
   "mobile": "9876543210",
   "email": "finance@example.com",
   "website": "https://example.com",
-  "logo_path": "companies/7/logo.png",
+  "logo_path": "/storage/companies/42/logo.png",
   "logo_data_uri": "data:image/png;base64,<base64-logo-data>",
-  "signature_stamp_path": "companies/7/signature.png",
-  "signature_data_uri": "data:image/png;base64,<base64-signature-data>",
-  "upi_qr_code_path": "companies/7/upi-qr.png",
+  "signature_stamp_path": "companies/42/signature.png",
+  "upi_qr_code_path": "companies/42/upi-qr.png",
   "upi_qr_code_data_uri": "data:image/png;base64,<base64-scanner-data>",
-  "powered_by_logo_path": "companies/7/powered-by.png",
-  "powered_by_logo_data_uri": "data:image/png;base64,<base64-powered-by-data>",
+  "signature_data_uri": "data:image/png;base64,<base64-signature-data>",
   "upi_id": "business@upi",
   "bank_name": "Example Bank",
   "account_holder": "TECHCENTRICA INDIA PRIVATE LIMITED",
@@ -306,23 +308,30 @@ The seller-settings payload includes:
   "default_notes": "Thank you for your business.",
   "default_terms": "Payment is due by the due date.",
   "watermark_text": "TECHCENTRICA",
-  "powered_by_url": "https://example.com"
+  "powered_by_logo_path": "/storage/companies/42/powered-by.png",
+  "powered_by_logo_data_uri": "data:image/png;base64,<base64-powered-by-logo>"
 }
 ```
 
-Use `logo_data_uri`, `signature_data_uri`, `upi_qr_code_data_uri`, and `powered_by_logo_data_uri` as image sources in settings previews and client-generated PDFs. Do not use the corresponding paths as `<img src>` values; those paths are for saving settings and may cause cross-origin image errors. Data URIs are `null` when the configured file is missing or invalid. The API request still needs normal CORS configuration.
+For seller-image previews, fetch `GET /company/seller-settings` and use `logo_data_uri`, `signature_data_uri`, `upi_qr_code_data_uri`, and `powered_by_logo_data_uri` as the image `src` values. These base64 data URLs are embedded in the JSON response, so the browser does not need to fetch images from the backend origin; they are `null` when the configured file is missing or invalid. Do not use the corresponding `*_path` values as browser image sources when rendering across origins. The company logo is not legal-entity-specific; invoice PDFs omit it when the document's legal entity has no entity logo. The single-entity compatibility exception is not implemented and awaits approval.
 
-`PATCH /company/seller-settings` accepts `logo_path`, `signature_stamp_path`, `upi_id`, `bank_name`, `account_holder`, `account_number`, `ifsc`, `branch`, `upi_qr_code_path`, `default_notes`, `default_terms`, `watermark_text`, `powered_by_logo_path`, and `powered_by_url`. Send existing public-storage paths such as `companies/7/logo.png`, never the data URI. These are optional nullable strings except `powered_by_url`, which must be a URL; paths are not file uploads. The image files must already exist on the backend's public storage. Set an image path to `null` to remove it.
+Upload seller images with `POST /company/seller-settings/images` using `multipart/form-data` fields `image_type` (`logo`, `signature`, `upi_qr_code`, or `powered_by_logo`) and `image` (the file). The endpoint requires `company.manage`, stores the image under the selected company's public storage directory, updates that setting, and returns the complete seller-settings payload under `data`, including the corresponding data URI. Uploads accept JPEG, PNG, GIF, and WebP images up to 5 MB; SVG and other file types are rejected. The generated `*_path` remains the persisted setting value; use its `*_data_uri` for browser previews and client-generated PDFs.
 
-Company create/update accepts `company_code`, `pan`, and `website` as well as the profile and banking fields listed in the foundation table. Set `company_code`, for example `1TC`, to produce the GST numbering format `INV-1TC/2026-27/065`. If no company code is configured, the legacy numbered format remains in use.
+For path-based updates, image paths must be relative to `companies/{companyId}/...` or use the display form `/storage/companies/{companyId}/...`; they must resolve to a file inside that company's public-storage directory and have matching PNG, JPG, GIF, or WebP extensions and MIME types. The display form is served as a public static file through the `public/storage` symlink and web server configuration; it is not an API upload/download endpoint. Do not send a URL, absolute path, `..` segment, encoded path segment, backslash, SVG, or another company's ID. Remote URL values are metadata only and are not fetched or embedded by the backend.
 
-The company response includes `allow_self_approval` as a boolean (new field; defaults to `false`). An owner can change it with `PATCH /company`:
+Download invoice PDFs and CSV/XLSX/Tally exports through the documented authenticated sales/purchase PDF and data-exchange API endpoints. These endpoints return the file directly; the frontend should not rely on generic local-storage URLs for file downloads.
+
+`PATCH /company/seller-settings` accepts `logo_path`, `signature_stamp_path`, `upi_id`, `bank_name`, `account_holder`, `account_number`, `ifsc`, `branch`, `upi_qr_code_path`, `default_notes`, `default_terms`, `watermark_text`, `powered_by_logo_path`, and `powered_by_url`. These are optional nullable strings except `powered_by_url`, which must be an HTTP/HTTPS URL of at most 255 characters with no embedded credentials. Path fields are validated against the selected company and existing file. Use the image upload endpoint for multipart file uploads. Company create/update and registration use the same path convention, with newly registered/created company paths checked against the server-assigned company ID.
+
+Company create/update accepts `company_code`, `pan`, and `website` as well as the profile and banking fields listed in the foundation table. `company_code` is profile metadata and is not included in the document-number formats.
+
+The company response includes `allow_self_approval` as a boolean (new field; defaults to `false`). A super admin can change it with `PATCH /company`:
 
 ```json
 { "allow_self_approval": true }
 ```
 
-The update returns the existing `{ "data": <company> }` envelope with the new boolean field. A non-owner who submits this field receives `403`; the field is audit-logged with its previous and new values. Enabling it does not skip the approval request: the owner/admin must still submit and then approve through `POST /approvals/{approval}/approve`. Every allowed self-approval is audit-logged with `self_approved: true`, actor/requester IDs, action, subject, amount (where available), and decision time.
+The update returns the existing `{ "data": <company> }` envelope with the new boolean field. A non-super-admin who submits this field receives `403`; the field is audit-logged with its previous and new values. Approval requests are initiated by accountants; admins and super admins can review them.
 
 ### Route access and permission gates
 
@@ -332,7 +341,6 @@ Routes below are relative to `/api/v1`; methods and middleware were checked agai
 | --- | --- | --- |
 | `GET /openapi.json`; `GET /gst/states`; `POST /gst/validate-gstin`; `POST /gst/fetch-details` | Public | None |
 | `POST /auth/register`; `POST /auth/login`; `POST /auth/invitations/accept` | Public; `throttle:6,1` | None |
-| `POST /payments/razorpay/webhook` | Public; `throttle:60,1`; webhook signature verification | None |
 | `GET /auth/me`; `POST /auth/logout`; `POST /auth/password/change`; `GET /auth/sessions`; `DELETE /auth/sessions`; `DELETE /auth/sessions/{tokenId}` | Bearer; `auth:sanctum`, token lifetime and password-change middleware | Authenticated user |
 | `GET /companies`; `POST /companies`; `GET /permissions` | Bearer; `auth:sanctum`, token lifetime and password-change middleware | Authenticated user |
 | `GET /company`; `GET /company/seller-settings`; `GET /payment-methods`; `GET /payment-methods/{paymentMethod}`; `GET /legal-entities`; `GET /legal-entities/{legal_entity}` | Company | `company.view` |
@@ -361,7 +369,7 @@ Routes below are relative to `/api/v1`; methods and middleware were checked agai
 | `GET /approvals` | Company | `approval.view` |
 | `POST /approvals/{approval}/approve`; `POST /approvals/{approval}/reject` | Company | `approval.review` or `payment.release` |
 | `GET /payments`; `GET /payments/{payment}`; `GET /payments/outstanding-aging` | Company | `payment.view` |
-| `POST /payments/receipts`; `POST /payments/payments`; `POST /payments/{payment}/allocations`; `POST /payments/razorpay/orders` | Company | `payment.manage` |
+| `POST /payments/receipts`; `POST /payments/payments`; `POST /payments/{payment}/allocations` | Company | `payment.manage` |
 | `POST /payments/reminders` | Company | `payment.reminder.manage` |
 | `GET /sales/documents`; `GET /sales/documents/{document}` | Company | `sales.view` |
 | `POST /sales/documents`; `PUT/PATCH /sales/documents/{document}`; `DELETE /sales/documents/{document}`; `POST /sales/documents/{document}/issue|convert|cancel` | Company | `sales.manage` |
@@ -380,12 +388,14 @@ The route list does **not** register `/products/{product}/variants` routes. Prod
 
 ### Additional registered endpoint contracts
 
-- **Invitations:** `POST /members/invitations` requires `name`, `email`, and `role` (`admin`, `accountant`, or `viewer`); it sends an email and returns `202 Accepted` with the invitation ID, email, role, and 72-hour expiry. The invitee accepts through public, six-per-minute `POST /auth/invitations/accept` with `{ "token": "<64-character-token>", "password": "...", "password_confirmation": "..." }`. Success returns `201`, creates the user and membership, and sets `must_change_password: true`.
+- **Invitations:** `POST /members/invitations` requires `name`, `email`, and `role` (`super_admin`, `admin`, or `accountant`). Only a super admin can grant the `super_admin` role, and that action requires `current_password` in the JSON body. It sends an email and returns `202 Accepted` with the invitation ID, email, role, and 72-hour expiry. The invitee accepts through public, six-per-minute `POST /auth/invitations/accept` with `{ "token": "<64-character-token>", "password": "...", "password_confirmation": "..." }`. Success returns `201`, creates the user and membership, and sets `must_change_password: true`.
+- **Super-admin access changes:** `POST /members` requires JSON `current_password` when adding an existing user as a super admin. `PUT /members/{userId}` requires it when changing a role to or from `super_admin`; `DELETE /members/{userId}` requires it when removing a super admin. Send the field in the JSON body, including for `DELETE`; query strings and headers are not accepted. Missing, incorrect, throttled, or locked confirmations return `422` with `errors.current_password` and the generic message `Password incorrect or try again later.` Five confirmation attempts within ten minutes are rate-limited per user; account lockout occurs after five combined login/confirmation failures and lasts 15 minutes. Successful confirmation clears the user's shared login-failure counter.
+- **Role hierarchy:** Admins cannot grant the `super_admin` role, update/remove super admins, or reset a super admin's password. These denials return `403` with `{ "message": "This action is not permitted.", "code": "authorization.denied" }`. Super admins cannot change their own role or reset another super admin's password through the member-reset endpoint. Self role changes/removals are denied with `403`; a change that would leave the company without any super admin returns `409`. A super admin may manage another super admin after step-up confirmation. Use `POST /auth/password/change` for a user's own password change.
 - **Session revocation:** `DELETE /auth/sessions/{tokenId}` revokes a token belonging to the signed-in user and returns `{ "message": "Session revoked." }`. `DELETE /auth/sessions` revokes the user's other sessions and returns `revoked_count`.
-- **Legal entities:** `GET/POST /legal-entities` and `GET/PUT/PATCH/DELETE /legal-entities/{legal_entity}` are company-scoped. Creation requires `legal_name`; optional fields include `trade_name`, GSTIN, contact/address fields, state, postal code, and three-letter currency. Create returns `201` with a `data` object; updates return the refreshed object; deletion returns `204`. The primary entity cannot be deleted or deactivated.
+- **Legal entities:** `GET/POST /legal-entities` and `GET/PUT/PATCH/DELETE /legal-entities/{legal_entity}` are company-scoped. Creation requires `legal_name`; optional fields include `trade_name`, GSTIN, contact/address fields, state, postal code, and three-letter currency. A GSTIN may be repeated across companies, but not within the selected company; create/update duplicates within that company return `422`. Create returns `201` with a `data` object; updates return the refreshed object; deletion returns `204`. The primary entity cannot be deleted or deactivated.
 - **Master details:** `/masters/units/{id}`, `/masters/hsn-sac-codes/{id}`, and `/masters/tax-rates/{id}` each support `GET`, `PUT/PATCH`, and `DELETE`, using `master.view` for reads and `master.manage` for writes.
-- **Dashboard:** `GET /dashboard/summary` requires `accounting.report.view`. Optional filters are `as_of_date`, `from_date` (`YYYY-MM-DD`), and a company-owned `legal_entity_id`; `from_date` cannot follow `as_of_date`. The response contains the period, legal entity, receivables, payables, cash position, collections, estimated GST liability, and pending approval count. The dashboard does not expose a reconciliation-exception report.
-- **Approvals:** `GET /approvals?status=pending|approved|rejected` requires `approval.view` and returns a paginator (default status is pending). `POST /approvals/{approval}/approve` requires `approval.review` or `payment.release`; `POST /approvals/{approval}/reject` uses the same permission and requires a `reason` string up to 2,000 characters. Successful actions return `{ "data": ... }`. By default, the requester cannot approve their own request. If the company owner enables `allow_self_approval`, an owner/admin may approve their own request; the approval is explicitly audit-flagged. Rejection creates no payment or journal.
+- **Dashboard:** `GET /dashboard/summary` requires `accounting.report.view`. Optional filters are `as_of_date`, `from_date` (`YYYY-MM-DD`), and a company-owned `legal_entity_id`; `from_date` cannot follow `as_of_date`. The response contains the period, legal entity, receivables, payables, cash position, collections, estimated GST liability, and pending approval count. `GET /dashboard/top-customers` requires `accounting.report.view` and additionally `party.view`, `sales.view`, and `payment.view`. It accepts `from_date`, `to_date`, `as_of_date`, `limit` (1-25, default 5), and `sort_by` (`invoice_total`, `payment_total`, `outstanding_amount`, or `invoice_count`). It returns the top customer rows with invoice count/total/paid/outstanding amounts and payment count/total. The dashboard does not expose a reconciliation-exception report.
+- **Approvals:** `GET /approvals?status=pending|approved|rejected` requires `approval.view` and returns a paginator (default status is pending). `POST /approvals/{approval}/approve` requires `approval.review` or `payment.release`; `POST /approvals/{approval}/reject` uses the same permission and requires a `reason` string up to 2,000 characters. Successful actions return `{ "data": ... }`. By default, the requester cannot approve their own request. The `allow_self_approval` setting is retained for existing requests; new approval requests are generated for accountants, and they cannot self-approve. Rejection creates no payment or journal.
 
 ## 3. Response and error handling
 
@@ -448,9 +458,9 @@ Display field-level errors from `errors`; display `message` for a general error.
 | `404`  | Record or company is not available in the selected company            | Show not found or refresh the current view                                                                                                                        |
 | `409`  | Conflict, such as duplicate member, protected owner, or a business-state conflict | Show the returned message |
 | `422`  | Invalid fields or business rule                                       | Show field errors and keep the form values                                                                                                                        |
-| `429`  | Rate limit reached                                                    | Show a retry message; avoid automatic rapid retries                                                                                                               |
+| `429`  | Rate limit reached                                                    | Show a retry message; wait for `Retry-After` seconds before retrying; avoid automatic rapid retries |
 
-The API rate limits are 120 requests per minute per company and 600 total per authenticated user when `X-Company-ID` is supplied; authenticated requests without company context are limited to 120 per minute per user. Unauthenticated requests are limited to 120 per minute per IP. Login and registration have a stricter limit of six requests per minute. A `429` response may include `Retry-After`; wait before retrying and do not automatically replay mutations. This request throttle is not an account lockout or progressive-delay policy.
+The API rate limits are configurable through server environment values. Shared API ceilings are 120 requests/minute per company and user plus 600 total per authenticated user when `X-Company-ID` is supplied; authenticated requests without company context are limited to 120/minute per user, and unauthenticated requests to 120/minute per IP. Separate groups prevent exhausting one action group (such as exports) from consuming another group's bucket: login/registration/invitation acceptance 6/minute; GST lookups 60/minute per IP; finance writes 60/minute per user and company; member administration and account security 10/minute; imports 10/minute; exports, PDFs, and share reads 60/minute; outbound email/reminders 10/minute. A `429` keeps the standard JSON error format and includes `Retry-After` in seconds; it does not expose internal limiter keys or configured ceilings. Wait for that header before retrying and do not automatically replay mutations. Debounce GST lookups and dashboard/report polling. This request throttle is not an account lockout or progressive-delay policy.
 
 API responses include `Cache-Control: private, no-store, max-age=0` by default to prevent sensitive company data from being stored by intermediaries or browsers. `GET /masters/units`, `/masters/hsn-sac-codes`, and `/masters/tax-rates` instead return a company-scoped `ETag` with `Cache-Control: private, max-age=0, must-revalidate`; send the saved value in `If-None-Match` to receive `304 Not Modified` when unchanged. Re-fetch after a master mutation, and never share ETags or responses between companies. API responses also include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and a generated `X-Request-ID` header. The current API does not guarantee a `code` or `request_id` field in every error body; some errors contain only `message`, validation errors commonly contain `message` and `errors`, and `X-Request-ID` is the supported request-ID location. Read the header for support reports. Do not log bearer tokens or sensitive request bodies.
 
@@ -468,7 +478,7 @@ API responses include `Cache-Control: private, no-store, max-age=0` by default t
 | Team and access             | `GET /members`, `GET /roles`, `GET /permissions`; add/manage members with `POST /members`, `POST /members/invitations`, `PUT /members/{userId}`, and `DELETE /members/{userId}` |
 | Audit history               | `GET /audit-logs`                                                                                                                                               |
 
-Member creation requires that the member has already registered. Send their email and one of `admin`, `accountant`, or `viewer`.
+Member creation requires that the member has already registered. Send their email and one of `super_admin`, `admin`, or `accountant`.
 
 ### Foundation request fields
 
@@ -485,9 +495,9 @@ These are the supported fields for frontend forms. For update calls, send only c
 | HSN/SAC code                               | `code`, `type`, `description`                                              | `type` is `hsn` or `sac`; HSN length is 2, 4, 6, or 8 digits; SAC length is 6 digits                                                                        |
 | Tax rate                                   | `name`, `type`, `rate`                                                     | `type` is `gst`, `cess`, `tds`, or `tcs`; `rate` is 0–100; optional `effective_from`, `effective_to`, `is_active`                                           |
 | Legal entity                              | On create: `legal_name`                                                    | `trade_name`, `gstin`, `email`, `phone`, `address`, `state_code`, `postal_code`, `currency`; `gstin` must pass GSTIN format validation                    |
-| Invite member `POST /members/invitations` | `name`, `email`, `role`                                                    | Role is `admin`, `accountant`, or `viewer`; invite expires after 72 hours and is sent by email                                                              |
-| Add member `POST /members`                 | `email`, `role`                                                            | Email must belong to a user who has already registered; role is `admin`, `accountant`, or `viewer`                                                          |
-| Change member role `PUT /members/{userId}` | `role`                                                                     | Same assignable roles as above; the last owner cannot be demoted                                                                                            |
+| Invite member `POST /members/invitations` | `name`, `email`, `role`                                                    | Role is `super_admin`, `admin`, or `accountant`; only a super admin can grant `super_admin`, with JSON `current_password`; invite expires after 72 hours and is sent by email |
+| Add member `POST /members`                 | `email`, `role`                                                            | Email must belong to a user who has already registered; role is `super_admin`, `admin`, or `accountant`; super-admin grant requires JSON `current_password` |
+| Change member role `PUT /members/{userId}` | `role`                                                                     | Same assignable roles; super-admin changes require JSON `current_password`; admins cannot modify super admins; the last super admin cannot be demoted |
 
 GSTIN validation is format-and-state-only. It does **not** query GSTN or validate the GSTIN checksum.
 
@@ -497,7 +507,6 @@ Live GSTIN registration details can be requested separately with:
 - Configure `GST_PROVIDER_BASE_URL`, `GST_PROVIDER_API_KEY`, `GST_PROVIDER_TIMEOUT`, and `GST_PROVIDER_CACHE_TTL` on the server.
 - The endpoint sends `x-api-key: GST_PROVIDER_API_KEY` to `GET {GST_PROVIDER_BASE_URL}/v1/gstin/{GSTIN}`.
 - Successful provider responses are cached for 24 hours by default and returned as `provider` in the API response.
-- The new customer/vendor form looks up details when a valid GSTIN field loses focus, with a manual lookup button as well. It maps `provider.legal_name`, `provider.trade_name`, `provider.address` (string or object with `address_line1`, `city`, and `postal_code`), and the corresponding top-level address fields into the form. Existing user-entered values are preserved; values auto-filled by an earlier GSTIN lookup are replaced when the GSTIN changes. The form derives the state from the GSTIN prefix.
 - `00AAAAA0000A1ZT` is the provider test GSTIN; provider test mode may return sample data and must not be treated as a real registration.
 
 The server normalizes an accepted GSTIN to uppercase and trimmed text. A GSTIN must be 15 characters and match the format
@@ -510,7 +519,7 @@ Validation uses these exact responses:
 | --- | --- | --- |
 | Duplicate GSTIN for a company | `422` | `errors.gstin: ["The gstin has already been taken."]` |
 | Duplicate GSTIN for a party within the selected company | `422` | `errors.gstin: ["The gstin has already been taken."]` |
-| Duplicate GSTIN for a legal entity | `422` | `errors.gstin: ["The gstin has already been taken."]` |
+| Duplicate GSTIN for a legal entity within the selected company | `422` | `errors.gstin: ["The gstin has already been taken."]` |
 | Invalid format or unknown state prefix | `422` | `errors.gstin: ["The gstin must be a valid GSTIN format with a recognized GST state code."]` |
 | GSTIN length is not 15 characters | `422` | `errors.gstin: ["The gstin field must be 15 characters."]` |
 | Company/branch/legal-entity GSTIN state does not match `state_code` | `422` | `errors.gstin: ["The gstin state code must match the GSTIN."]` |
@@ -524,9 +533,8 @@ For `POST /auth/register`, validation keys are nested: duplicate or invalid GSTI
 `"The company.gstin has already been taken."`
 
 Do not infer that a format-valid GSTIN is registered or checksum-valid. GSTIN uniqueness is enforced only where the endpoint
-defines a unique rule: company GSTINs are unique globally, party GSTINs are unique within a company, and legal-entity
-GSTINs are unique globally in the current database schema and validation rule. Branch GSTINs do not have a duplicate
-uniqueness rule.
+defines a unique rule: company GSTINs are unique globally, party GSTINs and legal-entity GSTINs are unique within a company.
+Branch GSTINs do not have a duplicate uniqueness rule.
 
 ### Foundation response mapping
 
@@ -581,7 +589,26 @@ Create/update with `POST /parties` and `PUT/PATCH /parties/{party}`. Example:
 
 Addresses are optional. Send an address object to create or update it; send `null` to remove that address. `GET /parties/{party}` and create/update responses include an `addresses` array. `DELETE /parties/{party}` archives the party by setting it inactive; it does not physically delete it.
 
-Supported party fields are `type`, `display_name`, `legal_name`, `gstin`, `email`, `phone`, `state_code`, `is_active`, `billing_address`, and `shipping_address`. Each address supports `name`, `address_line1` (required when the address is provided), `address_line2`, `city` (required), `state_code`, `postal_code`, and `country` (two-letter code, defaults to `IN`). The response's address array contains address records with `type` set to `billing` or `shipping`.
+Supported party fields are `type`, `display_name`, `legal_name`, `gstin`, `tax_id`, `tax_id_type`, `email`, `phone`, `state_code`, `is_active`, `billing_address`, and `shipping_address`. `tax_id` and `tax_id_type` must be supplied together. Allowed tax-ID types are `GSTIN`, `VAT`, `EIN`, `TRN`, `ABN`, and `other`; non-GST IDs are opaque and receive only length/allowed-character checks. GSTIN is accepted only for an Indian party and must agree with the Indian state code. A foreign party may omit GSTIN and Indian state code.
+
+Each address supports `name`, `address_line1` (required when the address is provided), `address_line2`, `city` (required), `state_code`, `postal_code`, `country`, and `region`. `country` is an ISO 3166-1 alpha-2 code; if it is omitted or blank, the address is stored as `IN` for compatibility. `state_code` is an Indian GST state code and must be omitted for other countries; use `region` for their state/province. Postal codes are strict for IN, US, GB, CA, and AU; other countries accept up to 20 ASCII letters, digits, spaces, and hyphens. Phone input must be a valid number for the billing address country (or shipping country when billing is absent); an explicit `+` number is parsed internationally. When `phone` is created or changed, invalid values return `422`. An unrelated partial update does not revalidate an unchanged legacy phone. Responses include server-generated `phone_e164`; do not send or calculate it yourself. Existing phone numbers are not backfilled, so `phone_e164` remains `null` for them until the phone is changed. A country change alone does not revalidate or rewrite an unchanged phone number.
+
+Create, detail, and update responses now include `tax_id`, `tax_id_type`, and `phone_e164`; address records include the existing `country` plus the new `region`. The party list remains a restricted summary and does not include these additional fields. The response's address array contains address records with `type` set to `billing` or `shipping`.
+
+Party CSV/XLSX import remains compatible with the original required header:
+
+```text
+type,display_name,legal_name,gstin,email,phone,state_code
+```
+
+The following optional columns may be appended: `tax_id`, `tax_id_type`, `billing_address`, and `shipping_address`. Address cells must be JSON objects using the address fields above; rows with malformed JSON fail with `errors.rows.<row>` and a message naming the row and column. The import is atomic: validation failure means no rows are created. The same party validation is used for API, CSV, and XLSX, including country-aware phone/postal checks and GSTIN/tax-ID rules. For example, append these columns and use JSON address cells:
+
+```csv
+type,display_name,legal_name,gstin,email,phone,state_code,tax_id,tax_id_type,billing_address,shipping_address
+customer,Example US buyer,,,,2025550123,,12-3456789,EIN,"{""address_line1"":""10 Main Street"",""city"":""New York"",""country"":""US"",""postal_code"":""10001"",""region"":""New York""}",
+```
+
+CSV/XLSX exports include all four optional columns; `phone_e164` is recomputed from `phone` during import and is not an import field. Export formulas are neutralized for ordinary text and values nested in the JSON address columns. `tax_id` is present in the export because the existing party-export permission is `data_exchange.view`; audit logs mask tax identifiers and do not record full values.
 
 ### Products and services
 
@@ -678,7 +705,7 @@ Use `GET /accounts/{account}/ledger?financial_year_id={id}&from_date=2026-04-01&
 
 Routes: `GET/POST /journals`; `GET/PUT/PATCH/DELETE /journals/{journal}`; `POST /journals/{journal}/post`. List filters include `financial_year_id`, `status` (`draft` or `posted`), `from_date`, `to_date`, and `per_page`.
 
-Journal list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
+Journal list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, `end_date`, and additive `legal_entity_id`/`legal_entity` identity fields. The nested entity includes `id`, `legal_name`, `trade_name`, and `gstin`. Display the financial-year name or date range from that object, not `financial_year_id`.
 
 Create a draft:
 
@@ -695,9 +722,9 @@ Create a draft:
 }
 ```
 
-A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds, so drafts and failed posts do not consume numbers. When `company_code` is configured, the journal format is `JV-{CompanyCode}/{FY}/{3-digit sequence}`; otherwise the legacy `JV-{financial-year-name}-{six-digit-sequence}` format remains. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted unless a `journal.post` approval is pending.
+A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds, so drafts and failed posts do not consume numbers. Posted journal numbers use `JV/26-27/0001` format, with a separate sequence per legal entity, document type, and financial year. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted unless a `journal.post` approval is pending.
 
-When `auth.approval_required=true`, posting is a two-step workflow. `POST /journals/{id}/post` takes no request body and returns HTTP `202`:
+When `auth.approval_required=true`, accountants use a two-step workflow. `POST /journals/{id}/post` takes no request body and returns HTTP `202` for an accountant:
 
 ```json
 {
@@ -767,11 +794,13 @@ Supported `document_type` values:
 
 The standard sales create form offers only `sales_invoice`, `sales_quote`, and `sales_proforma`. Sales orders, delivery challans, returns, and credit notes remain valid API/history types and should be created through the supported conversion flows where applicable; existing records remain readable. Journal vouchers belong to accounting and must not be sent to `/sales/documents`.
 
-Sales and purchase document list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
+Sales and purchase document list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, `end_date`, and additive `legal_entity_id`/`legal_entity` identity fields. The nested entity includes `id`, `legal_name`, `trade_name`, and `gstin`. Display the financial-year name or date range from that object, not `financial_year_id`.
 
-For `sales_invoice` creation, use the company’s open `financial_year_id` and an active customer `party_id` (`both` parties are also valid). Each line supplies `item_name`, `hsn_sac_code`, `quantity`, and `unit_price`; `description`, `tax_rate_id`, and `tax_inclusive` are optional. Do not send `variant_id` or `copy_type` for this invoice contract. `copy_label` is the printed copy label (for example, `ORIGINAL FOR RECIPIENT`). Monetary calculations use minor currency units and round at line/tax calculation boundaries; display returned line and document totals as authoritative instead of recomputing them in the browser.
+For `sales_invoice`, `sales_quote`, and `sales_proforma` creation, use the company’s open `financial_year_id` and an active customer `party_id` (`both` parties are also valid). Each line supplies `item_name`, `quantity`, and `unit_price`; `hsn_sac_code`, `description`, `discount_percent`, `tax_rate_id`, `cess_rate_id`, and `tax_inclusive` are optional in the API. `due_date` is optional, and the PDF omits the due-date row when no date is supplied. `copy_label` is the printed copy label (for example, `ORIGINAL FOR RECIPIENT`). Monetary calculations use minor currency units and round at line/tax calculation boundaries; display returned line and document totals as authoritative instead of recomputing them in the browser.
 
-Quotes and proforma invoices continue to use catalog lines with `variant_id`, `quantity`, and `unit_price`; `description`, `discount_percent`, `tax_rate_id`, and `cess_rate_id` are optional. For those document types, `tax_rate_id` defaults to the product tax rate. Confirm tax rounding with your CA and compliance provider before go-live.
+The proforma entry form should otherwise mirror the sales invoice form, but must not show product/catalog or variant selection. Enter proforma lines manually with an item name and HSN/SAC code, along with the same quantity, price, description, discount, and tax fields used by the invoice form. The API accepts `variant_id` for catalog-based lines, but the proforma frontend should omit it; without a variant, `item_name` is required. HSN/SAC is optional in the current API contract, even though the form should provide the field for manual entry.
+
+When `variant_id` is supplied, `tax_rate_id` defaults to the product tax rate; without a variant, provide `tax_rate_id` when the manual line needs GST. Confirm tax rounding with your CA and compliance provider before go-live.
 
 Example `POST /sales/documents` invoice body:
 
@@ -805,26 +834,110 @@ Invoice drafts may include optional `notes` and `terms` values. New invoices pre
 
 The response is an envelope containing `data` and `idempotent_replay`. `data` contains the draft document, party snapshot, line tax calculations, and root-level totals such as `subtotal`, `cgst_total`, `sgst_total`, `igst_total`, and `grand_total`. For the example above, the server returns a taxable subtotal of `13983.05`, CGST of `1258.47`, SGST of `1258.48`, and a grand total of `16500.00`. Use these returned decimal strings as authoritative values.
 
-For quotations, retain `valid_until` and `quote_status` where applicable. `tax_inclusive` is `true` when `unit_price` is the tax-inclusive amount; set it to `false` or omit it for tax-exclusive pricing.
+`tax_inclusive` is `true` when `unit_price` is the tax-inclusive amount; set it to `false` or omit it for tax-exclusive pricing. `due_date` may be omitted or set to `null`; document PDFs do not require it.
 
 Send an `Idempotency-Key` header on document creation and conversion (8–100 characters using letters, numbers, `.`, `_`, `:`, or `-`). A retry with the same key and payload returns the original document; reusing the key with a different payload returns `409`. Keep the same key only when retrying the same user action; generate a new key for a new document.
 
 New documents are drafts. `POST /sales/documents/{id}/issue` or the purchase equivalent validates the financial year and period lock, assigns a per-type sequence, and posts tax invoices/returns atomically. Quotes, proformas, orders, and challans do not create accounting entries. Drafts may be updated or deleted; issued tax invoices are immutable and support only cancellation/credit-note workflows. Journal posting follows the existing Phase 3 accounting rules.
 
-When approval is required, a non-owner/admin `POST /payments/payments` returns `202 Accepted` with `approval_required: true` and `data.status: "pending"`. This is an approval request only: no payment or journal is posted until a different authorized user approves it. An idempotent replay returns `200`. Owners/admins bypass payment approval; a newly posted payment returns `201 Created`, and its replay returns `200`. Document issue approvals also return `202` while pending; direct issue by an owner/admin completes immediately with `200`. An admin must only approve a request submitted by another role.
+When approval is required, an accountant's `POST /payments/payments` returns `202 Accepted` with `approval_required: true` and `data.status: "pending"`. Super admins and admins create payments directly with `201`; idempotent replays return `200`. Sales invoices and receipt vouchers issue/post immediately without approval. Other sales/purchase document issues return `202` only for accountants; super admins and admins issue directly. An admin or super admin can review an accountant's request.
 
-GST document numbering uses separate sequences per document type and financial year:
+Sales document and journal voucher numbers use separate sequences per legal entity, document type, and financial year. The year segment comes from the selected financial year's start/end dates, not today's date. Existing issued numbers are never rewritten; the existing counter continues for the same entity, year, and document type. Examples:
 
 ```text
-INV-{CompanyCode}/{FY}/{3-digit sequence}
-QT-{CompanyCode}/{FY}/{3-digit sequence}
-PF-{CompanyCode}/{FY}/{3-digit sequence}
-JV-{CompanyCode}/{FY}/{3-digit sequence}
+Domestic sales tax invoice: INV/26-27/0001
+Export series (reserved; not issued until Phase 3B): EXP/26-27/0001
+Sales credit note: CN/26-27/0001
+Purchase debit note: DN/26-27/0001
+Quotation: QT/26-27/0001
+Proforma: PF/26-27/0001
+Journal voucher: JV/26-27/0001
+Receipt: RC/26-27/000001
+Payment: PY/26-27/000001
 ```
 
-Example: `INV-1TC/2026-27/065`. The financial year runs April to March. The backend allocates numbers inside a transaction/lock so a retry or concurrent request does not duplicate or skip an allocated sequence.
+GST tax invoice/credit/debit-note series are limited to 16 characters and the approved `INV`, `CN`, and `DN` examples use only letters, digits, `/`, and `-`. `EXP` is reserved for a later phase and is not selected automatically from the current supply category. Other document series are not GST tax invoice serials. The backend allocates numbers within the financial-year transaction/lock. The financial year runs April to March; e.g., a document dated 2026-03-31 uses `25-26`, and one dated 2026-04-01 uses `26-27`.
+
+| Document type | Series | Example | Characters |
+|---|---|---|---:|
+| Sales tax invoice | `INV` | `INV/26-27/0001` | 14 |
+| Reserved export invoice | `EXP` | `EXP/26-27/0001` | 14 |
+| Sales credit note | `CN` | `CN/26-27/0001` | 13 |
+| Purchase debit note | `DN` | `DN/26-27/0001` | 13 |
+| Quotation | `QT` | `QT/26-27/0001` | 13 |
+| Proforma | `PF` | `PF/26-27/0001` | 13 |
+| Sales order | `SO` | `SO/26-27/0001` | 13 |
+| Sales return | `SR` | `SR/26-27/0001` | 13 |
+| Receipt | `RC` | `RC/26-27/000001` | 15 |
+| Payment | `PY` | `PY/26-27/000001` | 15 |
+| Journal voucher | `JV` | `JV/26-27/0001` | 13 |
+
+Series are keyed by the backend document type and the selected financial year, whose `legal_entity_id` scopes the sequence. `company_code` is not embedded in generated numbers. Existing issued numbers, including longer historic values, remain unchanged.
 
 ### Conversion and return behavior
+
+#### Quotation workflow for the frontend
+
+A quotation is a `sales_quote` document. Create it as a draft with `POST /api/v1/sales/documents`, then issue it with `POST /api/v1/sales/documents/{quoteId}/issue`. Include an `Idempotency-Key` header when creating it. A draft has no document number; issuing it assigns the quotation sequence, such as `QT/26-27/0001`. The quotation is a non-accounting document: issuing it does not create an accounting journal.
+
+The create form requires `financial_year_id`, `document_type: "sales_quote"`, `document_date`, `party_id`, and at least one line. The financial year must be open and the date must fall within it; the party must be an active customer or `both`. Each line requires `quantity` (greater than zero, up to 3 decimal places) and `unit_price` (zero or greater, up to 2 decimal places); provide `item_name` when not selecting an optional catalog `variant_id`. `hsn_sac_code`, description, discount, tax and tax-inclusive pricing are optional according to the API validation. Place of supply may be inferred from the party/company, but the API requires it if it cannot infer a state. Other optional document fields include `due_date`, `copy_label`, `branch_id`, `supply_category`, `reference`, and `notes`. `terms` is not accepted by the current create/update validator. Use returned totals as authoritative.
+
+Example manual-line request:
+
+```http
+POST /api/v1/sales/documents
+Idempotency-Key: quote-create-0001
+Content-Type: application/json
+```
+
+```json
+{
+  "financial_year_id": 1,
+  "document_type": "sales_quote",
+  "document_date": "2026-04-04",
+  "party_id": 10,
+  "place_of_supply": "27",
+  "lines": [
+    {
+      "item_name": "Consulting service",
+      "hsn_sac_code": "998313",
+      "quantity": "1.000",
+      "unit_price": "1000.00"
+    }
+  ]
+}
+```
+
+Only offer conversion actions for an **issued** quotation. Conversion creates a separate draft and leaves the issued quote unchanged. The supported targets and numbering are:
+
+| Convert issued quote to | New draft type | Number assigned when new draft is issued | Accounting journal? |
+| --- | --- | --- | --- |
+| Sales order | `sales_order` | `SO/26-27/0001` | No |
+| Proforma invoice | `sales_proforma` | `PF/26-27/0001` | No |
+| Tax invoice | `sales_invoice` | `INV/26-27/0001` | For a nonzero total |
+
+**Important:** converting a quotation to a sales order does **not** make a tax invoice and does **not** assign an `INV` number. It creates a sales-order draft; issuing that draft assigns an `SO` number. To invoice later, first issue the sales order, convert that issued order to a `sales_invoice` draft, then issue the invoice. Alternatively, convert the issued quotation directly to a `sales_invoice` draft. Only issuing the `sales_invoice` assigns an `INV` number; it creates an accounting journal when its total is nonzero.
+
+Conversion request:
+
+```http
+POST /api/v1/sales/documents/{quoteId}/convert
+Idempotency-Key: quote-to-order-0001
+Content-Type: application/json
+```
+
+```json
+{
+  "document_type": "sales_order",
+  "document_date": "2026-04-04"
+}
+```
+
+`document_type` is required. `document_date`, `due_date`, `reference`, `notes`, and `lines` may be overridden; if `lines` is omitted, the source quotation's lines are copied. The API carries forward the source's financial year, party, branch, place of supply, supply category, notes/terms, and tax settings. The response is the newly created draft under `data`; it includes `source_document` so the frontend can show the origin quote. A successful first conversion returns `201`; an idempotent retry with the same key and payload returns the same document with `200`. Use a new key for a new conversion.
+
+Issuing a quote or sales order may return `202 Accepted` for an accountant when approval is required; that means the document remains a draft pending approval. Handle that response as pending, not issued. Super admins/admins issue directly under the documented approval policy. On successful issue, refresh the document from the response and display its assigned type-specific number.
+
+The current API does not expose quotation-specific `valid_until` or `quote_status` fields. Do not send or rely on those as server fields. If the frontend needs an expiry date, it requires a separately agreed frontend-only behavior or a future API change; do not treat `due_date` as `valid_until`.
 
 Conversions require an issued source document and follow the supported workflow:
 
@@ -848,6 +961,8 @@ Conversions require an issued source document and follow the supported workflow:
 
 Returns and credit/debit notes must reference an issued sales/purchase invoice for the same party. Return quantities cannot exceed the remaining invoice quantity for each variant; draft return quantities reserve that quantity until the draft is deleted or issued.
 
+**Planned frontend-only document UI restriction:** the frontend must not offer `delivery_challan`, `purchase_order`, `purchase_invoice`, or `purchase_return` as new document types or conversion targets. Remove only Sales Order → Delivery Challan; retain Sales Order → Sales Invoice. The sales history filter is for existing records, not creation; it includes the active sales types, while existing delivery challans remain visible under All types without a dedicated filter. The API types, routes, and permissions above remain supported by the backend and must not be removed from the shared integration. Keep existing records available as read-only history, including purchase-invoice references in payment/allocation details and reports. Keep purchase-debit-note history and do not change its creation flow until the backend team confirms the supported workflow. Do not generate or rewrite document numbers in the frontend; use API-returned values. These UI restrictions are not security or data-integrity controls: the backend remains authoritative, and frontend validation errors must be shown explicitly.
+
 ### GST, totals, and accounting mappings
 
 - For domestic supplies, intra-state GST is split into CGST/SGST; inter-state GST is calculated as IGST using the company/branch state versus place of supply.
@@ -862,18 +977,18 @@ Phase 4 itself does not include payment processing; see Phase 5 below.
 
 ## 8. Phase 5 receipts, payments, and outstanding balances
 
-All payment management routes except the Razorpay webhook require authentication and `X-Company-ID`. Monetary values are decimal strings with at most two fractional digits. Receipts are posted immediately to the double-entry ledger. Vendor payments are posted immediately only when approval is disabled; when approval is enabled, they remain pending and are posted only after an authorized approval.
+All payment management routes require authentication and `X-Company-ID`. Monetary values are decimal strings with at most two fractional digits. Receipts are posted immediately to the double-entry ledger. Vendor payments are posted immediately only when approval is disabled; when approval is enabled, they remain pending and are posted only after an authorized approval.
 
 ### Receipts and supplier payments
 
 - `GET /payments` — cursor-paginated payments; optional `direction` (`receipt` or `payment`), `party_id`, `status=posted`, `from_date`, `to_date`, and `per_page` (1–100).
 - `GET /payments/{id}` — payment, journal, and invoice allocation details.
 - `POST /payments/receipts` — record money received from a customer.
-- `POST /payments/payments` — request/record money paid to a vendor. With approvals enabled, this returns HTTP `202` and a pending `payment.release` approval request for every role, including owner/admin; it does not create a posted payment until approval. The existing payment request body does not change.
+- `POST /payments/payments` — request/record money paid to a vendor. With approvals enabled, accountants receive HTTP `202` and a pending `payment.release` approval request; super admins and admins create the payment directly. The existing payment request body does not change.
 - `GET /payment-methods?is_active=true` — active company payment methods for receipt/payment forms, including `deposit_account_id` and a `deposit_account` summary (`id`, `code`, `name`) or `null`.
 - `POST /payment-methods`, `GET /payment-methods/{id}`, `PUT/PATCH /payment-methods/{id}`, and `DELETE /payment-methods/{id}` — manage a company's payment-method options. Create/update may set `deposit_account_id` to an eligible account ID or `null` to clear the default. Delete deactivates the method; it does not remove historical payment values.
 
-Payment list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, and `end_date` (ISO 8601 timestamps). Display the financial-year name or date range from that object, not `financial_year_id`.
+Payment list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, `end_date`, and additive `legal_entity_id`/`legal_entity` identity fields. The nested entity includes `id`, `legal_name`, `trade_name`, and `gstin`. Display the financial-year name or date range from that object, not `financial_year_id`.
 
 Each company starts with UPI, Bank Transfer, Credit Card, Cheque, Cash, and Other. Use each method's returned `value` in payment requests; custom methods get a stable generated value. Only active methods belonging to the selected company can be used. `company.view` can list/read methods; `company.manage` can create, update, and deactivate them.
 
@@ -944,7 +1059,7 @@ Receipt example:
 
 `allocations` is optional and accepts up to 100 issued invoices for that same party: sales invoices for receipts, purchase invoices for payments. Amounts must be positive, cannot exceed an invoice's outstanding balance, and cannot be allocated before the invoice date. Any amount not allocated immediately remains an advance (`unallocated_amount`). The API returns the payment number, posted journal, allocations, allocated/unallocated totals, and payment status. Document `paid_amount`, `balance`, `payment_mode`, and `paid_on` update in the same transaction as the journal and allocation. Derive the UI payment badge as Paid when balance is zero, Partially Paid when both paid amount and balance are positive, and Unpaid when paid amount is zero.
 
-Payment numbers are gapless per direction and financial year (`RC-{year}-{sequence}` for receipts, `PY-{year}-{sequence}` for vendor payments). Payment records cannot be edited or deleted after posting.
+Payment numbers are per direction and legal entity/financial year (`RC/26-27/000001` for receipts, `PY/26-27/000001` for vendor payments). Payment records cannot be edited or deleted after posting.
 
 ### Allocate an existing advance
 
@@ -988,34 +1103,16 @@ The allocation date needs an open financial year and unlocked period. The paymen
 
 Use `direction=payable` for vendor reminders. Invoices without a party email are skipped. The same invoice is not queued twice on the same reminder date; failed queue jobs may be retried by submitting the same request again. Configure the Laravel mailer and run `php artisan queue:work` so email delivery does not block API requests. The server stores reminder status (`queued`, `sent`, `failed`, or `skipped`); it does not send WhatsApp/SMS messages.
 
-### Razorpay checkout and verified webhook
-
-Razorpay is optional. Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in the server environment. Never expose the secret values to the frontend. Create a checkout order with `POST /payments/razorpay/orders` and an `Idempotency-Key`:
-
-```json
-{
-  "invoice_id": 10,
-  "account_id": 2,
-  "amount": "118.00"
-}
-```
-
-The response contains the public `key_id`, provider `gateway_order_id`, integer `amount_minor` (paise for INR), currency, and status for the Razorpay Checkout client. The invoice must be an issued sales invoice; amount cannot exceed its current outstanding balance when the order is created. If checkout results in a captured payment, Razorpay must POST its event to `POST /payments/razorpay/webhook`. The API verifies `X-Razorpay-Signature` against the exact raw request body using the configured webhook secret and requires Razorpay's `X-Razorpay-Event-Id` header. Only a verified `payment.captured` event matching the order's amount and currency creates a receipt. Event ID plus payment ID makes processing idempotent. Do not mark an invoice paid based on a browser callback alone.
-
-Use HTTPS in production and configure the Razorpay dashboard webhook URL and secret to match `RAZORPAY_WEBHOOK_SECRET`. A captured payment is dated from Razorpay's UTC capture timestamp and posted in the open financial year containing that date, even when the invoice belongs to an earlier year; the receipt remains allocated to that invoice. The capture date must not be period-locked. Partial/over captures, currency mismatches, captures against expired/cancelled orders, changed invoice balances, and captures with a missing/locked financial year are recorded as `needs_review`, logged, and acknowledged with HTTP 200 without posting a receipt. Failed and authorized events are stored idempotently but do not post; they retain the existing `{"received":true,"ignored":true}` response. Duplicate deliveries retain the `{"received":true,"duplicate":true}` response. Review records currently have no API listing or reprocessing route; operations/finance staff must reconcile them outside the frontend until such a route is approved.
-
-Checkout orders expire after `RAZORPAY_ORDER_EXPIRY_MINUTES` (default `1440` minutes). Run Laravel's scheduler (`php artisan schedule:run` from the host scheduler) so the every-15-minute `razorpay:expire-orders` task marks overdue orders expired. A capture received after expiry is recorded for review and acknowledged with HTTP 200; it does not create a receipt. No webhook route or response envelope was added or renamed.
-
 ## 9. Phase 7 compliance preparation and reports
 
 Compliance endpoints require authentication, `X-Company-ID`, and the `compliance.view` or `compliance.manage` permission. All report requests require `from_date` and `to_date` in `YYYY-MM-DD` format and are limited to 367 calendar days. Reports include issued invoices and returns only, are company-scoped, and use SQL aggregation plus cursor pagination for row-level results.
 
 ### GST reports
 
-- `GET /compliance/reports/gstr-1?from_date=2026-04-01&to_date=2026-04-30` — paginated outward invoices and credit/return documents with signed values, recipient GSTIN/category, and period totals.
-- `GET /compliance/reports/gstr-3b-summary?from_date=2026-04-01&to_date=2026-04-30` — outward and inward taxable/tax summaries. Input tax is a candidate summary only; eligibility, exemptions, reversals, and statutory set-off are not determined.
-- `GET /compliance/reports/hsn-summary?from_date=2026-04-01&to_date=2026-04-30` — outward quantity, taxable value, and tax grouped by HSN/SAC and unit.
-- `GET /compliance/reports/purchase-register?from_date=2026-04-01&to_date=2026-04-30` — supplier invoices, debit/return documents, GSTIN, and signed taxable/tax totals for manual GSTR-2B comparison.
+- `GET /compliance/reports/gstr-1?from_date=2026-04-01&to_date=2026-04-30&legal_entity_id={id}` — paginated outward invoices and credit/return documents with signed values, recipient GSTIN/category, seller legal-entity ID/name/GSTIN, and period totals. `legal_entity_id` is optional and must belong to the selected company.
+- `GET /compliance/reports/gstr-3b-summary?from_date=2026-04-01&to_date=2026-04-30&legal_entity_id={id}` — outward and inward taxable/tax summaries for the optional selected legal entity. Input tax is a candidate summary only; eligibility, exemptions, reversals, and statutory set-off are not determined.
+- `GET /compliance/reports/hsn-summary?from_date=2026-04-01&to_date=2026-04-30&legal_entity_id={id}` — outward quantity, taxable value, and tax grouped by HSN/SAC, unit, and legal entity.
+- `GET /compliance/reports/purchase-register?from_date=2026-04-01&to_date=2026-04-30&legal_entity_id={id}` — supplier invoices, debit/return documents, GSTIN, seller legal-entity ID/name/GSTIN, and signed taxable/tax totals for manual GSTR-2B comparison.
 
 Credit notes and returns reduce the report totals. These are preparation summaries, not government-generated filing JSON or a tax filing. The purchase register does not import or reconcile a GSTR-2B file.
 
@@ -1058,7 +1155,7 @@ Output routes use the selected company, require authentication and company conte
   - seller block, logo, document meta, party/billing/shipping columns, items table, totals, payment section, UPI QR, bank details, signature/stamp, notes, terms, page footer, and optional configurable watermark/powered-by logo;
   - show `This is not a tax invoice` below the Proforma title;
   - show `Terms & Conditions` from document-specific terms first, then fall back to `seller-settings.default_terms`; do not let an embedded seller snapshot mask configured seller terms;
-  - quotation and proforma PDFs hide payment status and UPI QR; quotations label the date `Valid Until`;
+  - quotation and proforma PDFs hide payment status and UPI QR; the API has no quotation-valid-until field, so do not label `document_date` as `Valid Until` unless the frontend has a separately defined validity date;
   - show the paid amount, balance, payment mode/date, and payment status only for tax invoices; unpaid invoices show `UNPAID` or `PARTIALLY PAID`;
   - generate the UPI QR locally from the UPI ID and invoice amount; do not send payment details to an external QR service;
   - display line/totals tax as `IGST 18.0%` for inter-state supply or separate `CGST 9.0%` and `SGST 9.0%` values for intra-state supply, using the API-calculated amounts;
@@ -1110,7 +1207,7 @@ The backend creates a default variant automatically when a product is created th
 
 ### Tally voucher export
 
-`GET /data-exchange/export/tally.xml?from_date=2026-04-01&to_date=2026-04-30` streams posted vouchers backed by issued invoices/returns as Tally XML. The export is read-only, scoped to the selected company, limited to 367 calendar days, and includes the accounts and debit/credit amounts from the posted accounting journal. Review ledger-name and voucher-type mappings in a Tally test company before importing; this does not connect to or write into Tally.
+`GET /data-exchange/export/tally.xml?from_date=2026-04-01&to_date=2026-04-30&legal_entity_id={id}` streams posted vouchers backed by issued invoices/returns as Tally XML. The optional entity filter must belong to the selected company; when supplied, only that entity's vouchers are exported. The export is read-only, limited to 367 calendar days, and includes the accounts and debit/credit amounts from the posted accounting journal. `VOUCHERNUMBER` remains the document number; `NARRATION` includes the legal-entity ID/name and GSTIN when available, followed by a length-limited note. XML special characters are escaped. Review ledger-name and voucher-type mappings in a Tally test company before importing; this does not connect to or write into Tally.
 
 Shopify/WooCommerce synchronization is optional in the audit and is not included in this phase; no storefront credentials, product mapping, or order-sync rules were supplied. The existing Sanctum REST API remains the supported integration surface.
 
@@ -1118,7 +1215,7 @@ Shopify/WooCommerce synchronization is optional in the audit and is not included
 
 Hardening is enforced by the API; frontend checks are additional UX, not a replacement for server controls.
 
-- **Tenant-aware rate limits:** requests with `X-Company-ID` are limited to 120 per minute per user/company and 600 total per minute per user. Authenticated requests without a company context are limited to 120 per minute; unauthenticated requests are limited to 120 per IP. Login/registration remain at six per minute. Respect `429` and `Retry-After`, and do not automatically retry writes.
+- **Tenant-aware rate limits:** requests with `X-Company-ID` are limited to 120 per minute per user/company and 600 total per minute per user. Authenticated requests without a company context are limited to 120 per minute; unauthenticated requests are limited to 120 per IP. Named limits separately cap auth (6/minute), GST lookups (60/minute), finance writes (60/minute), member/account security (10/minute), imports (10/minute), exports/downloads/share reads (60/minute), and outbound messages (10/minute). Respect `429` and its `Retry-After` seconds header, debounce GST lookups and polling, and do not automatically retry writes.
 - **Private API responses:** API responses default to `Cache-Control: private, no-store`; the three master-data list/detail endpoints use private conditional ETag revalidation only. Do not store authenticated response bodies in a shared browser, proxy, or service-worker cache. If the frontend uses an in-memory query cache, include the selected company ID in each key and clear company data on company switch and logout.
 - **Conditional masters:** Keep each master endpoint's ETag with its company-scoped query entry, send `If-None-Match` on refresh, and retain the existing data on `304`. Treat create/update/delete as invalidating the affected entry; never reuse one company's ETag for another company.
 - **Report and PDF caching:** Compliance report results are cached server-side for up to five minutes, separately per company, report, period, and cursor; issuing an invoice/return invalidates that company's report cache. Issued-invoice PDFs are generated on first request and reused from private storage. Continue treating report totals and PDFs as sensitive company data; these API responses remain `no-store`.
@@ -1147,12 +1244,11 @@ The API enforces permissions even if the UI hides controls. Use the company-spec
 
 | Role         | Company data                                                                                                                                                                                                                                                                            |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owner`      | Read/manage company, members, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, document output, data import/export, reminders, period locks, and audit history                                                |
-| `admin`      | Same management permissions as owner; the final owner cannot be removed/demoted if it would leave the company without an owner                                                                                                                                                          |
-| `accountant` | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, document output, data exports, and reports; can manage accounting, payments, compliance, document email, data import, and reminders |
-| `viewer`     | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, PDFs, WhatsApp share links, and data exports; no write permissions or audit-history access                                                     |
+| `super_admin` | Read/manage company, members, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, document output, data import/export, reminders, period locks, and audit history; super-admin role changes require current-password confirmation; cannot leave company without a super admin |
+| `admin`       | Manage company data and members below the super-admin level; cannot grant the `super_admin` role, modify/remove super admins, or reset a super admin's password |
+| `accountant`  | Read company, branches, financial years, masters, Phase 2 records, accounts, journals, sales/purchases, payments, compliance, document output, data exports, and reports; can manage accounting, sales/purchases, payments, compliance, document email, data import, and reminders; requests approval for issues/posts/payments when approvals are enabled |
 
-`POST /auth/password/change` lets a signed-in user change their password. Company administrators with `members.manage` can call `POST /members/{userId}/password/reset` to issue a temporary password and set `must_change_password`. There is no self-service "Forgot password" endpoint or public password-reset token flow. The current registration password rule is at least eight characters with uppercase and lowercase letters, numbers, and symbols; login accepts the existing password and does not expose a separate policy description endpoint.
+`POST /auth/password/change` lets a signed-in user change their password. Company members with `members.manage` can call `POST /members/{userId}/password/reset` to issue a temporary password and set `must_change_password`, except owner targets; owners must use authenticated password change. There is no self-service "Forgot password" endpoint or public password-reset token flow. The current registration password rule is at least eight characters with uppercase and lowercase letters, numbers, and symbols; login accepts the existing password and does not expose a separate policy description endpoint.
 
 ## 14. Recommended frontend flow
 
@@ -1165,7 +1261,7 @@ The API enforces permissions even if the UI hides controls. Use the company-spec
 7. For payment screens, show current invoice balance before allocation, send a unique idempotency key per payment action, and display posted/unallocated balances from the response. Use the queued reminder endpoint for email reminders rather than sending emails from the browser.
 8. For compliance screens, request reports only for the selected date range and show that GSTR-3B values are estimates. Show compliance payloads as "prepared, not submitted" until a configured provider actually confirms an IRN/e-way bill.
 9. For output, open authenticated PDF routes with the bearer token; show email delivery as queued until its status is `sent` by polling the document `/shares` endpoint; treat WhatsApp as a user-initiated external link. For CSV/XLSX imports, keep the selected file and display row errors from `422` without assuming partial imports.
-10. For GST documents, load `/company/seller-settings`, the party, seller state, place of supply, and document response before rendering the frontend PDF. Keep the frontend PDF layout shared across Tax Invoice, Quotation, Proforma, and Journal Voucher. Generate JS PDFs client-side; do not wait for a Laravel PDF layout endpoint.
+10. For GST documents, load the document's `financial_year.legal_entity`, party, place of supply, and document response before rendering the frontend PDF. Do not use the company-level seller logo when the document legal entity has no logo; omit the image cleanly. The legacy single-entity logo exception is awaiting owner approval. Keep the frontend PDF layout shared across Tax Invoice, Quotation, Proforma, and Journal Voucher.
 
 The importable Phase 2 request sequence for Postman is in [the Phase 2 collection](postman/phase2-masters.postman_collection.json); Phase 3 requests are in [the Phase 3 collection](postman/phase3-accounting.postman_collection.json), Phase 4 requests are in [the Phase 4 collection](postman/phase4-sales-purchases.postman_collection.json), Phase 5 requests are in [the Phase 5 collection](postman/phase5-payments.postman_collection.json), Phase 7 requests are in [the Phase 7 collection](postman/phase7-compliance.postman_collection.json), and Phase 8 outputs can be tested using the API endpoints above and the [Phase 8 collection](postman/phase8-output-integrations.postman_collection.json). See [README.md](README.md) for running the Laravel API.
 
@@ -1200,30 +1296,17 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 ### P1: product and API contracts
 
-8. **Password management — password change and admin reset implemented; self-service reset unresolved.** `POST /auth/password/change` requires `current_password`, `password`, and `password_confirmation`; the new password must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. The current token remains active and other tokens are revoked. `POST /members/{userId}/password/reset`, available with `members.manage`, generates a temporary password, forces the next password change, revokes the member's tokens, and emails the temporary password. Do not build a self-service forgotten-password flow until a reset-request/confirmation contract is implemented.
+8. **Password management — password change and member reset implemented; self-service reset unresolved.** `POST /auth/password/change` requires `current_password`, `password`, and `password_confirmation`; the new password must be at least eight characters with uppercase and lowercase letters, numbers, and symbols. The current token remains active and other tokens are revoked. `POST /members/{userId}/password/reset`, available with `members.manage`, generates a temporary password, forces the next password change, revokes the member's tokens, and emails the temporary password, but does not permit resetting a super admin. Super-admin role grants/changes/removals require JSON `current_password`; failures return the same generic 422 message and count toward the shared account lockout. Five confirmation attempts within ten minutes are rate-limited per user; account lockout occurs after five combined login/confirmation failures and lasts 15 minutes. Do not build a self-service forgotten-password flow until a reset-request/confirmation contract is implemented.
 
 9. **OpenAPI — a repository spec and `/api/v1/openapi.json` route are present.** The frontend can retrieve or inspect `resources/openapi.json`, but confirm it remains synchronized with route changes and covers companies, masters, parties, nullable fields, enums, pagination, and the agreed error schema. Do not assume generated client types exist unless this specification is explicitly used by a build step.
 
-10. **Maker-checker — API workflow implemented; frontend actions remain to be built.** `GET /approvals`, `POST /approvals/{approval}/approve`, and `POST /approvals/{approval}/reject` are registered. `approval.view`, `approval.review`, and `payment.release` gate these actions. Pending payment requests, document issues, and standalone journal posts do not affect posted financial data until approved. Requesters cannot approve themselves unless the company owner has enabled `allow_self_approval`; only owner/admin requesters can then self-approve, and the audit event is flagged. Current company roles are `owner`, `admin`, `accountant`, and `viewer`. Trading documents retain `draft`, `issued`, and `cancelled` statuses; journals use `draft` and `posted`.
+10. **Maker-checker — API workflow implemented; frontend actions remain to be built.** `GET /approvals`, `POST /approvals/{approval}/approve`, and `POST /approvals/{approval}/reject` are registered. `approval.view`, `approval.review`, and `payment.release` gate these actions. Pending accountant payment requests, document issues, and standalone journal posts do not affect posted financial data until approved. Current company roles are `super_admin`, `admin`, and `accountant`; super admins and admins issue/post/pay directly and can review accountant requests. Trading documents retain `draft`, `issued`, and `cancelled` statuses; journals use `draft` and `posted`.
 
 11. **Legal entities/GSTIN mapping — separate entity layer and routes implemented.** Use the company-scoped `/legal-entities` resource to manage legal names, optional GSTIN, contact/address data, state, postal code, and currency. Legal entities can own branches and financial years and are available as a dashboard filter. A legal entity's GSTIN is optional; the primary entity cannot be deleted or deactivated. The frontend can build the entity selector against these routes.
 
 12. **Deployment boundary — partly documented, partly unresolved.** The API adds security headers and a request ID to API responses; this does not establish headers for the SPA HTML. SPA/API same-origin hosting through Nginx is a deployment choice, not guaranteed by this API; if origins differ, configure an explicit CORS allow-list. Deployment must confirm TLS/internal-CA arrangements, `APP_DEBUG=false`, and suitable CSP/HSTS/frame/content-type/referrer/permissions headers on the SPA itself. Sales and purchase PDF routes are authenticated, company-scoped routes requiring bearer and company headers; the frontend can download them as blobs. Export routes are similarly authenticated and company-scoped.
 
 ### P2: before go-live or later phases
-
-#### Seller-image upload
-
-The company-scoped upload endpoint requires `company.manage`:
-
-```http
-POST /api/v1/company/seller-settings/images
-Authorization: Bearer <access_token>
-X-Company-ID: <selected_company_id>
-Content-Type: multipart/form-data
-```
-
-Send `image_type` (`logo`, `signature`, `upi_qr_code`, or `powered_by_logo`) and `image` file fields. PNG, JPEG/JPG, GIF, and WebP images up to 5 MB are accepted; SVG and invalid files are rejected. The backend stores the file under the selected company's public storage folder, updates the matching seller setting, and returns the full updated seller-settings payload. The corresponding `*_data_uri` uses the stored image's correct MIME type; the frontend uses that data URI directly for previews. Set the image path to `null` through `PATCH /company/seller-settings` to remove it.
 
 13. **Session visibility — bearer-token session controls implemented.** `GET /auth/sessions` lists active sessions; `DELETE /auth/sessions/{tokenId}` revokes one of the signed-in user's tokens, and `DELETE /auth/sessions` revokes all other sessions. Login is also subject to a configurable concurrent-session limit. Sanctum bearer-token behavior is the supported client contract; cookie-based stateful SPA authentication is not documented. Any switch to HttpOnly cookies requires a backend contract update.
 
@@ -1239,20 +1322,16 @@ Optional query parameters:
 |---|---|
 | `from_date` | Inclusive period start; defaults to the first day of the company-local current month. |
 | `to_date` | Inclusive period end; defaults to `as_of_date`. |
-| `as_of_date` | Defaults to today in the company's IANA timezone; future dates are rejected. |
+| `as_of_date` | Defaults to today in the company's effective IANA timezone; null/empty legacy settings use `Asia/Kolkata`. Future dates are rejected. |
 | `financial_year_id` | Must belong to the selected company (and selected legal entity, if supplied); all three dates must fall within that FY. |
 | `include_all_financial_years` | Strict boolean, default `false`; `true` permits a period crossing FY boundaries and cannot be combined with `financial_year_id`. |
 | `legal_entity_id` | Must belong to the selected company; limits available FYs and associated source queries. |
 
 `from_date <= to_date <= as_of_date` is required. Invalid dates, incompatible selectors, out-of-year dates, and a trend with more than 366 buckets return 422. When no FY exists, empty seeded companies continue to return a valid empty response for compatibility. Selected FY filters period-flow queries; balance queries include all relevant company FYs through `as_of_date`.
 
-The existing top-level `as_of_date`, `period`, `legal_entity_id`, `receivables`, `payables`, `cash_position`, `collections`, `estimated_gst_liability`, and `pending_approvals` remain. Additive `meta` includes selected `company_id`, company `currency` and `timezone`, exact dates, selected `financial_year_id` and its name/range (or `null`), `include_all_financial_years`, comparison period, and UTC `generated_at`. Money is serialized as decimal strings; counts are integers. Each canonical `metrics` entry carries `value`, `available`, `metric_type`, currency, and period or as-of date. A real zero is available zero; unsupported or unauthorized data is never converted to zero.
+The existing top-level `as_of_date`, `period`, `legal_entity_id`, `receivables`, `payables`, `cash_position`, `collections`, `estimated_gst_liability`, and `pending_approvals` remain. Additive `meta` includes selected `company_id`, company `currency` and effective `timezone`, exact dates, selected `financial_year_id` and its name/range (or `null`), `include_all_financial_years`, comparison period, and UTC `generated_at`. The effective timezone is the stored company IANA value, or `Asia/Kolkata` when a legacy/null/empty value is encountered; this same value determines default dates and is returned in metadata. Money is serialized as decimal strings; counts are integers. Each canonical `metrics` entry carries `value`, `available`, `metric_type`, currency, and period or as-of date. A real zero is available zero; unsupported or unauthorized data is never converted to zero.
 
 Implemented metric keys are `billed_sales`, `tax_collected` (display label **Tax on sales**), `total_invoiced`, `collections`, `customer_advances`, `customer_credits`, `receivables`, `payables`, `overdue_receivables`, `receivables_no_due_date`, `cash_position`, `estimated_gst_liability`, `draft_invoices`, `receivables_aging`, `payables_aging`, `revenue_trend`, `collections_trend`, `top_customers`, and `pending_approvals`. Aging returns `current`, `1_30`, `31_60`, `61_90`, and `over_90` buckets with invoice counts and exact amounts. Trend rows include inclusive `period_start`/`period_end` and amounts; bucket size is daily through 31 days, weekly (Monday-start) through 186 days, monthly thereafter, with zero-filled periods and a 366-row cap. Comparisons use the immediately preceding equal-length period. Missing prior data, zero baseline, and negative baseline are represented as unavailable comparison reasons rather than fabricated percentages.
-
-Current wire shapes for complex metric values are: `receivables` and `payables` use `amount` and `invoice_count`; `overdue_receivables` uses `amount`, `invoice_count`, and optional `due_date_rule`; `receivables_aging` and `payables_aging` carry aging rows separately; `draft_invoices` uses `invoice_count` and `amount`; trend rows carry direct `billed_sales.amount` or `collections.amount` values; top-customer rows use `party_id`, `name`, `outstanding_amount`, and `rank`. Every metric remains wrapped with `available` and `value` (or `value: null`, `available: false`, and `reason`). The frontend consumes these current shapes rather than the historical proposal examples below.
-
-The frontend observed `meta.timezone: null` for one configured company. The contract requires an IANA timezone string; populate it from the company setting or an explicit effective default. Until then, the frontend displays “not configured” and does not infer a timezone.
 
 Calculation semantics:
 
@@ -1377,7 +1456,7 @@ The proposed metric meanings and frontend labels are:
 - Cash position/cash flow use posted journal lines for accounts linked to payment methods. Transfers between own cash/bank accounts must not count as external cash in/out. The repository has no explicit cash-transfer model/flag; a rule to reliably classify transfers needs approval. Until a trustworthy source/rule exists, cash-flow series should be unavailable rather than counting transfers as real receipts/payments. Cash position can still use net posted journal balance in the qualifying account set.
 - The legacy `estimated_gst_liability` retains its existing label and remains explicitly an estimate, never a filing/final-liability figure. Its current source is issued sales/purchase invoice tax totals through `as_of_date`; it does not calculate eligibility, statutory set-off, or return/credit-note adjustments.
 - Compliance due dates/owners, attention items, and reconciliation exceptions return `not_supported` until authoritative records/routes exist. The current compliance table stores prepared, not-submitted payloads only.
-- **Currency:** the business owner has confirmed INR as the current company base currency. No record-level currency or conversion is implemented; current documents, payments, and journals are interpreted in company base currency. The summary returns the currency explicitly. Supporting other currencies or conversion requires a separately approved backend phase; retain `currency_mixed` as an explicit unavailable reason if mixed-currency records are introduced.
+- **Currency assumption, pending business verification:** no record-level currency exists. All current documents, payments and journals are interpreted as company base currency (INR in current deployment); no currency columns or conversion are part of this phase. Return base currency explicitly in metadata and/or wrappers. Keep the wrapper extensible for a future `currency_mixed` reason; add currency columns/backfill only in separately approved Phase 3B.
 
 Required focused test matrix after approval:
 
@@ -1388,7 +1467,7 @@ Required focused test matrix after approval:
 - Collections: posted receipts, unallocated advances, approved/posted, pending approval, failed, and needs-review events; mixed-month/quarter periods and exact decimal totals.
 - Periods: month/quarter ranges, current-year default, selected year and outside-year 422, cross-year with flag, flag/year conflict, invalid non-boolean flag, leap-year, 366-bucket cap, zero-filled trend, no prior data, zero/negative comparison baselines.
 - Access/scope: route gate; report-only user gets permission-required metrics; sales-only addition exposes sales but not payment values; owner gets authorized widgets; wrong-company scoped token/membership denied; forbidden values absent from aliases, comparisons, and trends.
-- Currency/timezone: include INR base-currency metadata; reject invalid IANA timezones; audit owner/company.manage updates; test local-today/bucket boundaries across timezones; date-only values remain in their stored calendar date and no stored financial record changes.
+- Currency/timezone: include base-currency metadata; verify current INR assumption against business data; invalid IANA timezone rejected; owner/company.manage update audited; local today/bucket boundary tests at 23:30 and 00:30 in different timezones; date-only value for the 31st remains in that month and no stored financial record changes.
 - Balance reconciliation: as-of receivables and cash equal prior opening balance plus period movements without double-counting ledger control balances and source documents; verify previous-year unpaid invoice and year-boundary behavior.
 
 Existing response (empty dataset; current implementation, request with `as_of_date=2026-04-30` and `from_date=2026-04-30`):
@@ -1649,15 +1728,9 @@ Proposed response after implementation (illustrative empty period; caller is an 
       "available": true
     },
     "cash_flow": {
-      "value": [
-        {
-          "period_start": "2026-04-30",
-          "period_end": "2026-04-30",
-          "money_in": {"value": "0.00", "available": true},
-          "money_out": {"value": "0.00", "available": true}
-        }
-      ],
-      "available": true
+      "value": null,
+      "available": false,
+      "reason": "not_supported"
     },
     "attention_items": {
       "value": null,
@@ -1665,8 +1738,9 @@ Proposed response after implementation (illustrative empty period; caller is an 
       "reason": "not_supported"
     },
     "recent_activity": {
-      "value": [],
-      "available": true
+      "value": null,
+      "available": false,
+      "reason": "not_supported"
     },
     "revenue_trend": {
       "value": [

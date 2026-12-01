@@ -15,6 +15,21 @@ import {
 } from "./salesSchemas";
 
 export type SalesDocument = z.infer<typeof salesDocumentSchema>;
+export const salesDocumentUpdatedEventName =
+  "finance-crm:sales-document-updated";
+
+export function publishSalesDocumentUpdated(
+  companyId: string,
+  document: SalesDocument,
+): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent(salesDocumentUpdatedEventName, {
+      detail: { companyId, document },
+    }),
+  );
+}
+
 export type SalesCursor = z.infer<typeof salesCursorSchema>;
 export type FinancialYear = z.infer<typeof openFinancialYearSchema>;
 export type Warehouse = z.infer<typeof warehouseSchema>;
@@ -66,14 +81,16 @@ type SalesCreateCommon = {
   terms?: string;
 };
 
-type SalesInvoiceLineInput = {
+type SalesManualLineInput = {
   item_name: string;
-  hsn_sac_code: string;
+  hsn_sac_code?: string;
   quantity: string;
   unit_price: string;
   tax_inclusive?: boolean;
   description?: string;
-  tax_rate_id: string;
+  discount_percent?: string;
+  tax_rate_id?: string;
+  cess_rate_id?: string;
 };
 
 type CatalogLineInput = {
@@ -95,16 +112,29 @@ export type SalesCreateInput = SalesCreateCommon &
     | {
         document_type: "sales_invoice";
         copy_label: string;
-        lines: SalesInvoiceLineInput[];
+        lines: SalesManualLineInput[];
       }
     | {
-        document_type: Exclude<SalesDocument["document_type"], "sales_invoice">;
+        document_type: "sales_quote" | "sales_proforma";
+        copy_type?: "original" | "duplicate" | "triplicate";
+        lines: SalesManualLineInput[];
+      }
+    | {
+        document_type: "sales_order";
+        copy_type?: "original" | "duplicate" | "triplicate";
+        lines: Array<SalesManualLineInput | CatalogLineInput>;
+      }
+    | {
+        document_type: Exclude<
+          SalesDocument["document_type"],
+          "sales_invoice" | "sales_quote" | "sales_proforma" | "sales_order"
+        >;
         copy_type?: "original" | "duplicate" | "triplicate";
         lines: CatalogLineInput[];
       }
   );
 
-type SalesUpdateLineInput = SalesInvoiceLineInput | CatalogLineInput;
+type SalesUpdateLineInput = SalesManualLineInput | CatalogLineInput;
 
 export type SalesUpdateInput = Partial<
   Omit<SalesCreateCommon, "financial_year_id">

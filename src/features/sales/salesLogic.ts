@@ -6,11 +6,41 @@ import {
 } from "../../shared/lib/money";
 
 export type SalesLineEstimate = {
-  variant_id: string;
   quantity: string;
   unit_price: string;
   discount_percent: string;
 };
+
+export type SalesCopyType = "original" | "duplicate" | "triplicate";
+
+export function copyLabelForType(value: unknown): string | undefined {
+  switch (value) {
+    case "original":
+      return "ORIGINAL FOR RECIPIENT";
+    case "duplicate":
+      return "DUPLICATE FOR TRANSPORTER";
+    case "triplicate":
+      return "TRIPLICATE FOR SUPPLIER";
+    default:
+      return undefined;
+  }
+}
+
+export function copyTypeForLabel(value: unknown): SalesCopyType | undefined {
+  switch (value) {
+    case "ORIGINAL FOR RECIPIENT":
+    case "ORIGINAL":
+      return "original";
+    case "DUPLICATE FOR TRANSPORTER":
+    case "DUPLICATE":
+      return "duplicate";
+    case "TRIPLICATE FOR SUPPLIER":
+    case "TRIPLICATE":
+      return "triplicate";
+    default:
+      return undefined;
+  }
+}
 
 export function createCursorStack(initialCursor: string | null = null) {
   let cursor = initialCursor;
@@ -73,7 +103,7 @@ export function documentTypeLabel(type: string): string {
 
 export function allowedConversionTargets(type: string): string[] {
   if (type === "sales_quote") return ["sales_order"];
-  if (type === "sales_order") return ["delivery_challan", "sales_invoice"];
+  if (type === "sales_order") return ["sales_invoice"];
   if (type === "delivery_challan") return ["sales_invoice"];
   if (type === "sales_invoice") return ["sales_return", "sales_credit_note"];
   return [];

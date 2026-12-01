@@ -39,7 +39,7 @@ const source: SalesDocument = {
 describe("sales conversion logic", () => {
   it.each([
     ["sales_quote", ["sales_order"]],
-    ["sales_order", ["delivery_challan", "sales_invoice"]],
+    ["sales_order", ["sales_invoice"]],
     ["delivery_challan", ["sales_invoice"]],
     ["sales_invoice", ["sales_return", "sales_credit_note"]],
     ["sales_return", []],
@@ -155,6 +155,52 @@ describe("sales conversion logic", () => {
       document_type: "sales_return",
       document_date: "2026-11-24",
       lines: [{ variant_id: "variant-1", quantity: "1.125" }],
+    });
+  });
+
+  it("preserves manual item details when selecting quotation lines", () => {
+    const manualSource: SalesDocument = {
+      ...source,
+      lines: [
+        {
+          id: "manual-line",
+          item_name: "Monthly Retainer",
+          hsn_sac_code: "998313",
+          description: "June support",
+          quantity: "2.000",
+          unit_price: "100.00",
+          discount_percent: "10.00",
+        },
+      ],
+    };
+
+    expect(
+      buildConversionPayload({
+        target: "sales_order",
+        documentDate: "2026-11-24",
+        dueDate: "",
+        reference: "",
+        notes: "",
+        source: manualSource,
+        selectedQuantities: { "manual-line": "1.000" },
+        chooseLines: true,
+      }),
+    ).toEqual({
+      document_type: "sales_order",
+      document_date: "2026-11-24",
+      lines: [
+        {
+          item_name: "Monthly Retainer",
+          hsn_sac_code: "998313",
+          quantity: "1.000",
+          unit_price: "100.00",
+          tax_inclusive: undefined,
+          description: "June support",
+          discount_percent: "10.00",
+          tax_rate_id: undefined,
+          cess_rate_id: undefined,
+        },
+      ],
     });
   });
 });

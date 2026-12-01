@@ -79,6 +79,7 @@ export interface PaymentDataSource {
     companyId: string,
     id: string,
     input: AllocateAdvanceInput,
+    key: string,
   ): Promise<Payment>;
   outstanding(
     companyId: string,
@@ -174,6 +175,7 @@ export class RealPaymentDataSource implements PaymentDataSource {
     companyId: string,
     id: string,
     input: AllocateAdvanceInput,
+    key: string,
   ) {
     const response = await apiRequest<unknown>(
       `/api/v1/payments/${encodeURIComponent(id)}/allocations`,
@@ -181,7 +183,10 @@ export class RealPaymentDataSource implements PaymentDataSource {
         scope: "company",
         companyId,
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
         body: JSON.stringify(input),
       },
     );

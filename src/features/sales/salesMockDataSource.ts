@@ -114,24 +114,29 @@ export class MockSalesDataSource implements SalesDataSource {
     _companyId: string,
     input: SalesCreateInput,
   ): Promise<SalesDocument> {
-    const lines =
-      input.document_type === "sales_invoice"
-        ? input.lines.map((line, index) => ({
+    const lines: SalesDocument["lines"] = input.lines.map((line, index) =>
+      "item_name" in line
+        ? {
             id: `fake-line-${index + 1}`,
             item_name: line.item_name,
             hsn_sac_code: line.hsn_sac_code,
             quantity: line.quantity,
             unit_price: line.unit_price,
+            tax_inclusive: line.tax_inclusive,
+            discount_percent: line.discount_percent,
+            tax_rate_id: line.tax_rate_id,
+            cess_rate_id: line.cess_rate_id,
             description: line.description,
-          }))
-        : input.lines.map((line, index) => ({
+          }
+        : {
             id: `fake-line-${index + 1}`,
             variant_id: line.variant_id,
             quantity: line.quantity,
             unit_price: line.unit_price,
             discount_percent: line.discount_percent ?? "0.00",
             description: line.description,
-          }));
+          },
+    );
     const created: SalesDocument = {
       id: `fake-doc-${documents.length + 1}`,
       document_type: input.document_type,
@@ -150,6 +155,7 @@ export class MockSalesDataSource implements SalesDataSource {
       warehouse_id: input.warehouse_id,
       reference: input.reference,
       notes: input.notes,
+      terms: input.terms,
       lines,
       totals: {
         subtotal: "0.00",

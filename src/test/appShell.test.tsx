@@ -90,7 +90,10 @@ describe("ui foundations", () => {
     expect(container.querySelector(".topbar-user")).toHaveAccessibleName(
       "Finance Admin",
     );
-    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Dashboard" }),
+    ).toBeInTheDocument();
+    expect(container.querySelector(".page-header")).toHaveClass("sr-only");
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
 

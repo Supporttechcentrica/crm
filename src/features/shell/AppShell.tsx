@@ -360,6 +360,8 @@ export function AppShell({
     location.pathname === "/invoices/new" ||
     (location.pathname.startsWith("/invoices/") &&
       location.pathname.endsWith("/edit"));
+  const pageHeaderClassName =
+    page.title === "Dashboard" ? "page-header sr-only" : "page-header";
 
   useEffect(() => {
     document.title = `${page.title} | Finance CRM`;
@@ -544,7 +546,7 @@ export function AppShell({
         ) : null}
 
         {!invoiceBuilderPage ? (
-          <header className="page-header">
+          <header className={pageHeaderClassName}>
             <div>
               <h1 tabIndex={-1}>{page.title}</h1>
               {page.description ? <p>{page.description}</p> : null}

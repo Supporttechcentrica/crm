@@ -7,6 +7,7 @@ import {
   roundMoney,
   subtractMoney,
 } from "../../shared/lib/money";
+import { copyLabelForType } from "./salesLogic";
 
 type PdfRecord = Record<string, unknown>;
 
@@ -154,17 +155,20 @@ function addressLines(value: unknown): string[] {
     .map((line) => line.replace(/^\s+/, ""));
 }
 
-function copyLabel(document: PdfRecord): string {
+function copyLabel(
+  document: PdfRecord,
+  type: "tax_invoice" | "quote" | "proforma" = "tax_invoice",
+): string {
+  const selectedLabel = copyLabelForType(document.copy_type);
+  if (
+    selectedLabel &&
+    (type !== "tax_invoice" || document.copy_type !== "original")
+  ) {
+    return selectedLabel;
+  }
   const label = text(document.copy_label);
   if (label) return label;
-  switch (document.copy_type) {
-    case "duplicate":
-      return "DUPLICATE";
-    case "triplicate":
-      return "TRIPLICATE";
-    default:
-      return "ORIGINAL FOR RECIPIENT";
-  }
+  return selectedLabel ?? "ORIGINAL FOR RECIPIENT";
 }
 
 function amountWords(value: unknown): string {
@@ -675,10 +679,12 @@ export async function buildFrontendDocumentPdfHtml(
       : type === "proforma"
         ? "PROFORMA INVOICE"
         : "TAX INVOICE";
+  const usesTaxInvoiceLayout =
+    type === "tax_invoice" || type === "quote" || type === "proforma";
   const documentNumber =
     text(document.document_number, document.number) ??
     (type === "tax_invoice" ? "" : "Draft");
-  const numberCopyLabel = copyLabel(document);
+  const numberCopyLabel = copyLabel(document, type);
   const grandTotal = String(
     totals.total ??
       totals.grand_total ??
@@ -814,6 +820,10 @@ export async function buildFrontendDocumentPdfHtml(
     (type === "tax_invoice" ? "" : companyId);
 
   /* ---------- items ---------- */
+  const hasDiscountColumn = items.some((item) => {
+    const discountPercent = num(item.discount_percent);
+    return discountPercent !== undefined && discountPercent > 0;
+  });
   const itemRows = items
     .map((item, index) => {
       const variant = record(item.variant) ?? {};
@@ -834,19 +844,25 @@ export async function buildFrontendDocumentPdfHtml(
       const quantity = escapeHtml(
         quantityText(item.quantity) || item.quantity || "1",
       );
+      const discountPercent = num(item.discount_percent);
+      const discount =
+        discountPercent !== undefined && discountPercent > 0
+          ? `${rateShort(discountPercent)}%`
+          : "";
       const taxableAmount = plain(item.taxable_value ?? item.taxable_amount);
       const taxAmount = `${plain(itemTaxAmount(item))}${rate ? ` (${rate}%)` : ""}`;
       const lineAmount = plain(amount);
       const itemName = `<div class="inv-item-name">${escapeHtml(name)}</div>`;
       const itemDetails = `${code ? `<div class="inv-sac">${codeLabel}: ${escapeHtml(code)}</div>` : ""}${description && description !== name ? `<div class="inv-period">${escapeHtml(description)}</div>` : ""}`;
 
-      if (type === "tax_invoice") {
+      if (usesTaxInvoiceLayout) {
         return `<tbody class="inv-item-group">
           <tr class="inv-item-main-row">
             <td class="num idx">${number}</td>
             <td>${itemName}</td>
             <td class="num rate">${rateAmount}</td>
             <td class="num">${quantity}</td>
+            ${hasDiscountColumn ? `<td class="num">${escapeHtml(discount)}</td>` : ""}
             <td class="num">${taxableAmount}</td>
             <td class="num">${taxAmount}</td>
             <td class="num">${lineAmount}</td>
@@ -854,7 +870,7 @@ export async function buildFrontendDocumentPdfHtml(
           <tr class="inv-item-meta-row">
             <td></td>
             <td>${itemDetails}</td>
-            <td></td><td></td><td></td><td></td><td></td>
+            <td></td><td></td>${hasDiscountColumn ? "<td></td>" : ""}<td></td><td></td><td></td>
           </tr>
         </tbody>`;
       }
@@ -867,6 +883,7 @@ export async function buildFrontendDocumentPdfHtml(
         </td>
         <td class="num rate">${rateAmount}</td>
         <td class="num">${quantity}</td>
+        ${hasDiscountColumn ? `<td class="num">${escapeHtml(discount)}</td>` : ""}
         <td class="num">${taxableAmount}</td>
         <td class="num">${taxAmount}</td>
         <td class="num">${lineAmount}</td>
@@ -940,8 +957,12 @@ export async function buildFrontendDocumentPdfHtml(
       ? invoiceNotes
         ? [invoiceNotes]
         : []
-      : [text(seller.default_notes), text(document.notes)].filter(
-          (value): value is string => Boolean(value),
+      : Array.from(
+          new Set(
+            [text(seller.default_notes), text(document.notes)].filter(
+              (value): value is string => Boolean(value),
+            ),
+          ),
         );
   const terms =
     type === "tax_invoice"
@@ -1021,7 +1042,7 @@ export async function buildFrontendDocumentPdfHtml(
     <style>${INVOICE_CSS}</style>
   </head>
   <body>
-    <div class="inv-page${type === "tax_invoice" ? " tax-invoice" : ""}">
+    <div class="inv-page${usesTaxInvoiceLayout ? " tax-invoice" : ""}">
       ${watermark ? `<div class="inv-watermark" style="font-size:${watermarkSize.toFixed(1)}px" aria-hidden="true">${escapeHtml(watermark)}</div>` : ""}
       <table class="inv-frame"><tbody><tr><td>
       <div class="inv-content">
@@ -1077,10 +1098,14 @@ export async function buildFrontendDocumentPdfHtml(
 
         <table class="inv-table">
           <colgroup>
-            <col style="width:4.1%"><col style="width:35.1%"><col style="width:10%"><col style="width:12.5%"><col style="width:12.5%"><col style="width:13.9%"><col style="width:11.9%">
+            ${
+              hasDiscountColumn
+                ? '<col style="width:4.1%"><col style="width:29%"><col style="width:10%"><col style="width:8%"><col style="width:10%"><col style="width:12.5%"><col style="width:13.9%"><col style="width:12.5%">'
+                : '<col style="width:4.1%"><col style="width:35.1%"><col style="width:10%"><col style="width:12.5%"><col style="width:12.5%"><col style="width:13.9%"><col style="width:11.9%">'
+            }
           </colgroup>
-          <thead><tr><th>#</th><th>Item</th><th class="r">Rate / Item</th><th class="r">Qty</th><th class="r">Taxable Value</th><th class="r">Tax Amount</th><th class="r">Amount</th></tr></thead>
-          ${type === "tax_invoice" ? itemRows : `<tbody>${itemRows}</tbody>`}
+          <thead><tr><th>#</th><th>Item</th><th class="r">Rate / Item</th><th class="r">Qty</th>${hasDiscountColumn ? '<th class="r" style="padding-left:2px;padding-right:2px;font-size:10px;white-space:nowrap">Discount %</th>' : ""}<th class="r">Taxable Value</th><th class="r">Tax Amount</th><th class="r">Amount</th></tr></thead>
+          ${usesTaxInvoiceLayout ? itemRows : `<tbody>${itemRows}</tbody>`}
         </table>
 
         <div class="inv-totals">

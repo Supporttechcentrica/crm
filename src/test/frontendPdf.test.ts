@@ -164,6 +164,64 @@ describe("frontend GST document PDFs", () => {
     expect(html).not.toContain("GSTIN: ");
   });
 
+  it("shows a discount percentage column when a line has a discount", async () => {
+    const html = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        items: invoice.items.map((item) => ({
+          ...item,
+          discount_percent: "10.00",
+        })),
+      },
+      {},
+      "C-1",
+    );
+
+    expect(html).toContain(">Discount %</th>");
+    expect(html).toContain('<td class="num">10%</td>');
+  });
+
+  it.each([
+    [
+      "tax_invoice",
+      "duplicate",
+      "ORIGINAL FOR RECIPIENT",
+      "DUPLICATE FOR TRANSPORTER",
+    ],
+    [
+      "sales_quote",
+      "triplicate",
+      "ORIGINAL FOR RECIPIENT",
+      "TRIPLICATE FOR SUPPLIER",
+    ],
+    [
+      "sales_quote",
+      "original",
+      "TRIPLICATE FOR SUPPLIER",
+      "ORIGINAL FOR RECIPIENT",
+    ],
+  ])(
+    "uses the selected %s copy type instead of a stale copy label",
+    async (documentType, copyType, staleLabel, selectedLabel) => {
+      const html = await buildFrontendDocumentPdfHtml(
+        {
+          ...invoice,
+          document: {
+            ...invoice.document,
+            document_type: documentType,
+            copy_type: copyType,
+            copy_label: staleLabel,
+          },
+        },
+        {},
+        "C-1",
+      );
+
+      expect(html).toContain(selectedLabel);
+      expect(html).not.toContain(staleLabel);
+    },
+  );
+
   it("uses the configured UPI QR data URI when available", async () => {
     const qrToString = vi.spyOn(QRCode, "toString");
     vi.stubGlobal(
@@ -278,6 +336,8 @@ describe("frontend GST document PDFs", () => {
       "C-1",
     );
     expect(quote).toContain("QUOTATION");
+    expect(quote).toContain('<div class="inv-page tax-invoice">');
+    expect(quote).toContain('<tbody class="inv-item-group">');
     expect(quote).toContain("Valid Until");
     expect(quote).not.toContain("Payment status");
     expect(quote).not.toContain("upi://pay?");
@@ -294,9 +354,34 @@ describe("frontend GST document PDFs", () => {
       "C-1",
     );
     expect(proforma).toContain("PROFORMA INVOICE");
+    expect(proforma).toContain('<div class="inv-page tax-invoice">');
+    expect(proforma).toContain('<tbody class="inv-item-group">');
     expect(proforma).toContain("This is not a tax invoice");
     expect(proforma).not.toContain("Payment status");
     expect(proforma).not.toContain("upi://pay?");
+  });
+
+  it("does not repeat quotation notes when the draft contains the seller default", async () => {
+    const note =
+      "We declare that this invoice shows the actual price of the goods described and that all particular are true and correct.";
+    const quote = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        document: {
+          ...invoice.document,
+          document_type: "quote",
+          notes: note,
+        },
+        seller: {
+          ...invoice.seller,
+          default_notes: note,
+        },
+      },
+      { data: { seller_settings: { default_notes: note } } },
+      "C-1",
+    );
+
+    expect(quote.split(note)).toHaveLength(2);
   });
 
   it("shows separate intra-state GST amounts and rates", async () => {

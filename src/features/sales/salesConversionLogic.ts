@@ -63,6 +63,26 @@ export function buildConversionPayload({
           payload: { variant_id: line.variant_id, quantity },
         };
       }
+      if (!line.variant_id) {
+        return {
+          key,
+          maximum: line.quantity ?? "0",
+          payload: {
+            item_name:
+              line.item_name ?? line.variant?.name ?? line.description ?? "",
+            hsn_sac_code: line.hsn_sac_code ?? undefined,
+            quantity,
+            unit_price: line.unit_price,
+            tax_inclusive: line.tax_inclusive,
+            description: line.item_name
+              ? (line.description ?? undefined)
+              : undefined,
+            discount_percent: line.discount_percent,
+            tax_rate_id: line.tax_rate_id,
+            cess_rate_id: line.cess_rate_id,
+          },
+        };
+      }
       return {
         key,
         maximum: line.quantity ?? "0",

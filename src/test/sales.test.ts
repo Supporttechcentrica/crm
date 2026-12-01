@@ -212,7 +212,6 @@ describe("sales logic", () => {
     expect(
       estimateLines([
         {
-          variant_id: "v",
           quantity: "2.000",
           unit_price: "100.00",
           discount_percent: "10",
@@ -224,9 +223,7 @@ describe("sales logic", () => {
       taxable_value: "180.00",
     });
     expect(
-      estimateLines([
-        { variant_id: "v", quantity: "", unit_price: "", discount_percent: "" },
-      ]),
+      estimateLines([{ quantity: "", unit_price: "", discount_percent: "" }]),
     ).toEqual({
       subtotal: "0.00",
       discount_total: "0.00",
@@ -250,7 +247,7 @@ describe("sales logic", () => {
 
   it.each([
     ["sales_quote", ["sales_order"]],
-    ["sales_order", ["delivery_challan", "sales_invoice"]],
+    ["sales_order", ["sales_invoice"]],
     ["delivery_challan", ["sales_invoice"]],
     ["sales_invoice", ["sales_return", "sales_credit_note"]],
     ["sales_return", []],
@@ -1193,7 +1190,7 @@ describe("mock sales data source", () => {
       supply_category: "domestic" as const,
       lines: [
         {
-          variant_id: "fake-variant-1",
+          item_name: "Monthly service",
           quantity: "1.000",
           unit_price: "100.00",
         },

@@ -75,7 +75,9 @@ export class MockPaymentDataSource implements PaymentDataSource {
     _companyId: string,
     id: string,
     input: AllocateAdvanceInput,
+    key: string,
   ): Promise<Payment> {
+    void key;
     const payment = payments.find((row) => row.id === id);
     if (!payment) throw new Error("404");
     const applied = addMoney(...input.allocations.map((row) => row.amount));

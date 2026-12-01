@@ -127,7 +127,11 @@
     --color-on-accent: #121821;
     --brand-ink: #cdbbff;
     --color-nav: color-mix(in srgb, var(--brand) 22%, var(--color-surface));
-    --color-nav-border: color-mix(in srgb, var(--brand) 34%, var(--color-border));
+    --color-nav-border: color-mix(
+      in srgb,
+      var(--brand) 34%,
+      var(--color-border)
+    );
     --color-nav-hover: color-mix(in srgb, var(--brand) 20%, var(--color-nav));
     --color-nav-active: color-mix(in srgb, var(--brand) 36%, var(--color-nav));
     --color-success: #8ce0bf;
@@ -318,7 +322,7 @@ h1 {
   max-width: 100%;
 }
 
-.page-header h1:focus {
+.page-header h1:focus-visible {
   outline: 0;
   box-shadow: var(--focus-ring);
   border-radius: 2px;

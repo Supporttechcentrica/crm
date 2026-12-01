@@ -13,7 +13,11 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { ApiError, apiRequest } from "../../shared/api/httpClient";
-import { compareMoney, formatIndianRupees } from "../../shared/lib/money";
+import {
+  addMoney,
+  compareMoney,
+  formatIndianRupees,
+} from "../../shared/lib/money";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
@@ -30,12 +34,18 @@ import type { Party } from "../masters/types";
 import {
   getSalesDataSource,
   newIdempotencyKey,
+  salesDocumentUpdatedEventName,
   type SalesCreateInput,
   type SalesDocument,
   type SalesShare,
   type SalesVariant,
 } from "./salesDataSource";
-import { documentTypeLabel } from "./salesLogic";
+import {
+  copyLabelForType,
+  copyTypeForLabel,
+  documentTypeLabel,
+  estimateLines,
+} from "./salesLogic";
 import {
   buildConversionPayload,
   conversionSourceQuantity,
@@ -66,6 +76,7 @@ type TrackingMode = "none" | "batch" | "serial";
 type LineDraft = {
   product_id: string;
   variant_id: string;
+  manual_item: boolean;
   item_name: string;
   hsn_sac_code: string;
   tax_rate: string;
@@ -85,6 +96,7 @@ type LineDraft = {
 const emptyLine: LineDraft = {
   product_id: "",
   variant_id: "",
+  manual_item: false,
   item_name: "",
   hsn_sac_code: "",
   tax_rate: "",
@@ -100,6 +112,135 @@ const emptyLine: LineDraft = {
   expiry_date: "",
   serial_numbers: "",
 };
+
+type InvoiceSummaryRow = {
+  label: string;
+  value: string;
+  isText?: boolean;
+};
+
+type InvoiceSummaryRowCandidate = {
+  label: string;
+  value: string | null | undefined;
+  isText?: boolean;
+  showWhenZero?: boolean;
+};
+
+function invoiceSummary(document?: SalesDocument | null): {
+  rows: InvoiceSummaryRow[];
+  grandTotal: string | undefined;
+} {
+  const lines = document?.lines ?? [];
+  const lineEstimate = estimateLines(
+    lines.map((line) => ({
+      quantity: line.quantity ?? "0",
+      unit_price: line.unit_price ?? "0",
+      discount_percent: line.discount_percent ?? "0",
+    })),
+  );
+  const serverDiscountTotal = document?.totals?.discount_total;
+  const discountTotal =
+    typeof serverDiscountTotal === "string" &&
+    compareMoney(serverDiscountTotal, "0.00") !== 0
+      ? serverDiscountTotal
+      : lineEstimate.discount_total;
+  const discountRates = [
+    ...new Set(
+      lines
+        .map((line) => Number(line.discount_percent ?? "0"))
+        .filter((rate) => Number.isFinite(rate) && rate > 0)
+        .map(String),
+    ),
+  ];
+  const discountPercentage =
+    discountRates.length === 1
+      ? `${discountRates[0]}%`
+      : discountRates.length > 1
+        ? "Varies by item"
+        : undefined;
+  const taxableValue =
+    document?.totals?.taxable_value ?? document?.totals?.subtotal;
+  const estimatedLineTaxTotal = addMoney(
+    ...lines.map((line) =>
+      typeof line.tax_amount === "string"
+        ? line.tax_amount
+        : addMoney(
+            line.cgst_amount ?? "0",
+            line.sgst_amount ?? "0",
+            line.igst_amount ?? "0",
+            line.cess_amount ?? "0",
+          ),
+    ),
+  );
+  const taxComponents = [
+    document?.totals?.cgst_amount,
+    document?.totals?.sgst_amount,
+    document?.totals?.igst_amount,
+    document?.totals?.cess_amount,
+  ];
+  const hasServerTaxComponents = taxComponents.some(
+    (value) => typeof value === "string",
+  );
+  const hasLineTaxData = lines.some((line) =>
+    [
+      line.tax_amount,
+      line.cgst_amount,
+      line.sgst_amount,
+      line.igst_amount,
+      line.cess_amount,
+    ].some((value) => typeof value === "string"),
+  );
+  const hasTaxAmount =
+    typeof document?.totals?.tax_total === "string" ||
+    hasServerTaxComponents ||
+    hasLineTaxData;
+  const taxAmount =
+    typeof document?.totals?.tax_total === "string"
+      ? document.totals.tax_total
+      : hasServerTaxComponents
+        ? addMoney(
+            ...taxComponents.map((value) =>
+              typeof value === "string" ? value : "0",
+            ),
+          )
+        : estimatedLineTaxTotal;
+  const candidates: InvoiceSummaryRowCandidate[] = [
+    { label: "Subtotal before discount", value: lineEstimate.subtotal },
+    { label: "Discount", value: discountTotal },
+    ...(discountPercentage
+      ? [{ label: "Discount %", value: discountPercentage, isText: true }]
+      : []),
+    { label: "Taxable value", value: taxableValue },
+    { label: "Tax amount", value: taxAmount, showWhenZero: hasTaxAmount },
+    { label: "CGST", value: document?.totals?.cgst_amount },
+    { label: "SGST", value: document?.totals?.sgst_amount },
+    { label: "IGST", value: document?.totals?.igst_amount },
+    { label: "Cess", value: document?.totals?.cess_amount },
+    { label: "TDS", value: document?.totals?.tds_amount },
+    { label: "TCS", value: document?.totals?.tcs_amount },
+    { label: "Round-off", value: document?.totals?.round_off },
+  ];
+  const rows = candidates
+    .filter(
+      (row): row is InvoiceSummaryRowCandidate & { value: string } =>
+        typeof row.value === "string" &&
+        row.value.trim() !== "" &&
+        (row.isText === true ||
+          row.showWhenZero === true ||
+          compareMoney(row.value, "0.00") !== 0),
+    )
+    .map(({ label, value, isText }) => ({
+      label,
+      value,
+      ...(isText ? { isText } : {}),
+    }));
+
+  return {
+    rows,
+    grandTotal:
+      document?.totals?.grand_total ?? document?.totals?.total ?? undefined,
+  };
+}
 
 const noProducts: ProductListItem[] = [];
 const noVariants: Record<string, SalesVariant[]> = {};
@@ -223,6 +364,29 @@ function enrichInvoicePdfInput(
   return { ...document, seller, customer: party };
 }
 
+async function loadSalesPdfContext(
+  document: SalesDocument,
+  companyId: string,
+): Promise<{ pdfInput: Record<string, unknown>; seller: unknown }> {
+  const [company, seller, partySource, states] = await Promise.all([
+    apiRequest<unknown>("/api/v1/company", {
+      scope: "company",
+      companyId,
+    }),
+    apiRequest<unknown>("/api/v1/company/seller-settings", {
+      scope: "company",
+      companyId,
+    }),
+    getPartyDataSource(),
+    getStates(),
+  ]);
+  const party = await partySource.get(companyId, document.party_id);
+  return {
+    pdfInput: enrichInvoicePdfInput(document, company, seller, party, states),
+    seller,
+  };
+}
+
 type IconName =
   | "plus"
   | "download"
@@ -318,11 +482,12 @@ const typeTabs: Array<{ value: string; label: string }> = [
   { value: "all", label: "All types" },
   { value: "sales_invoice", label: "Invoices" },
   { value: "sales_quote", label: "Quotes" },
-  { value: "sales_order", label: "Orders" },
-  { value: "delivery_challan", label: "Challans" },
-  { value: "sales_return", label: "Returns" },
-  { value: "sales_credit_note", label: "Credit notes" },
+  { value: "sales_proforma", label: "Proforma invoices" },
+  { value: "sales_order", label: "Sales orders" },
+  { value: "sales_return", label: "Sales returns" },
+  { value: "sales_credit_note", label: "Sales credit notes" },
 ];
+const historyOnlyDocumentTypes = ["delivery_challan"];
 
 const statusFilters: Array<{ value: string; label: string }> = [
   { value: "all", label: "All" },
@@ -373,7 +538,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const requestedType = searchParams.get("document_type") ?? "sales_invoice";
   const typeParam = typeTabs.some((tab) => tab.value === requestedType)
     ? requestedType
-    : "sales_invoice";
+    : historyOnlyDocumentTypes.includes(requestedType)
+      ? "all"
+      : "sales_invoice";
   const statusParam = searchParams.get("status") ?? "all";
   const requestedAttention = searchParams.get("attention");
   const attentionFilter =
@@ -518,8 +685,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     if (value === "" || (value === "all" && key !== "document_type"))
       next.delete(key);
     else next.set(key, value);
-    if (key === "status" || key === "document_type")
-      next.delete("attention");
+    if (key === "status" || key === "document_type") next.delete("attention");
     setSearchParams(next);
     setCursor("");
     setPreviousCursors([]);
@@ -764,8 +930,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             {attentionFilter && nextCursor
               ? "Use Next to check the next page of invoices."
               : hasFilters
-              ? "Try changing the filters or clear them to see more documents."
-              : "Create your first invoice to see it here."}
+                ? "Try changing the filters or clear them to see more documents."
+                : "Create your first invoice to see it here."}
           </p>
           {hasFilters ? (
             <button
@@ -822,7 +988,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       ? "Paid"
                       : compareMoney(row.paid_amount, "0") === 0
                         ? "Unpaid"
-                        : "Partly paid"
+                        : "Partially paid"
                     : null;
                 const unexpectedAdminApproval = adminIssueMismatchIds.has(
                   row.id,
@@ -917,7 +1083,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                         >
                           {paidStatus === "Paid"
                             ? "✓"
-                            : paidStatus === "Partly paid"
+                            : paidStatus === "Partially paid"
                               ? "◐"
                               : "○"}{" "}
                           {paidStatus}
@@ -1792,6 +1958,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
     null,
   );
+  const documentRequestVersion = useRef(0);
   const requestKey = JSON.stringify([companyId, id ?? null]);
   const error = requestError?.key === requestKey ? requestError.message : "";
   const loading = settledRequestKey !== requestKey;
@@ -1799,19 +1966,49 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
+    const requestVersion = ++documentRequestVersion.current;
     void getSalesDataSource()
       .then((source) => source.get(companyId, id, controller.signal))
       .then((result) => {
-        if (!controller.signal.aborted) setDocument(result);
+        if (
+          !controller.signal.aborted &&
+          requestVersion === documentRequestVersion.current
+        )
+          setDocument(result);
       })
       .catch((caught) => {
-        if (!controller.signal.aborted)
+        if (
+          !controller.signal.aborted &&
+          requestVersion === documentRequestVersion.current
+        )
           setRequestError({ key: requestKey, message: errorText(caught) });
       })
       .finally(() => {
         if (!controller.signal.aborted) setSettledRequestKey(requestKey);
       });
     return () => controller.abort();
+  }, [companyId, id, requestKey]);
+
+  useEffect(() => {
+    const onDocumentUpdated = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          companyId: string;
+          document: SalesDocument;
+        }>
+      ).detail;
+      if (detail?.companyId !== companyId || detail.document.id !== id) return;
+      documentRequestVersion.current += 1;
+      setDocument(detail.document);
+      setRequestError(null);
+      setSettledRequestKey(requestKey);
+    };
+    window.addEventListener(salesDocumentUpdatedEventName, onDocumentUpdated);
+    return () =>
+      window.removeEventListener(
+        salesDocumentUpdatedEventName,
+        onDocumentUpdated,
+      );
   }, [companyId, id, requestKey]);
 
   if (loading)
@@ -1846,7 +2043,6 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         </div>
       </section>
     );
-  const totals = document.totals ?? {};
   const downloadable =
     document.status === "issued" && can("output.view", permissions);
   const canManage = can("sales.manage", permissions);
@@ -1857,32 +2053,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
     if (!id) return;
     try {
       setDownloadError("");
-      const seller = await apiRequest<unknown>(
-        "/api/v1/company/seller-settings",
-        { scope: "company", companyId },
-      );
-      if (document.document_type !== "sales_invoice") {
-        await printFrontendDocument(document, seller, companyId);
-        return;
-      }
-
-      const [company, partySource, states] = await Promise.all([
-        apiRequest<unknown>("/api/v1/company", {
-          scope: "company",
-          companyId,
-        }),
-        getPartyDataSource(),
-        getStates(),
-      ]);
-      const party = document.party_id
-        ? await partySource.get(companyId, document.party_id)
-        : undefined;
-      const pdfInput = enrichInvoicePdfInput(
+      const { pdfInput, seller } = await loadSalesPdfContext(
         document,
-        company,
-        seller,
-        party,
-        states,
+        companyId,
       );
       await printFrontendDocument(pdfInput, seller, companyId);
     } catch (caught) {
@@ -1891,7 +2064,14 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   };
 
   const issueDraft = async () => {
-    if (!id || !canManage || issueBusy || document.status !== "draft") return;
+    if (
+      !id ||
+      !canManage ||
+      issueBusy ||
+      document.status !== "draft" ||
+      document.document_type === "delivery_challan"
+    )
+      return;
     if (document.approval_status === "pending") {
       setIssueNotice("This invoice is pending approval.");
       return;
@@ -1950,7 +2130,13 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   };
 
   const cancelDocument = async () => {
-    if (!id || !canManage || document.status !== "issued") return;
+    if (
+      !id ||
+      !canManage ||
+      document.status !== "issued" ||
+      document.document_type === "delivery_challan"
+    )
+      return;
     setCancelBusy(true);
     setCancelError("");
     try {
@@ -1968,9 +2154,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const canCancel =
     document.status === "issued" &&
     canManage &&
-    ["sales_quote", "sales_order", "delivery_challan"].includes(
-      document.document_type,
-    );
+    ["sales_quote", "sales_order"].includes(document.document_type);
   const hasOutputActions = downloadable || canEmail;
   const showActions =
     document.status === "issued" && (hasOutputActions || canManage);
@@ -1981,14 +2165,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       ? "Pending Approval"
       : "Draft");
   const partyName = document.party?.display_name ?? document.party_id;
-  const totalEntries = Object.entries(totals).filter(
-    ([key, value]) =>
-      value !== undefined &&
-      value !== null &&
-      key !== "grand_total" &&
-      key !== "total",
-  );
-  const headlineTotal = totals.grand_total ?? totals.total;
+  const { rows: totalRows, grandTotal: headlineTotal } =
+    invoiceSummary(document);
   const paidAmount = document.paid_amount ?? "0.00";
   const invoiceBalance =
     document.balance !== undefined && document.balance !== null
@@ -2000,7 +2178,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         ? "Paid"
         : compareMoney(paidAmount, "0") === 0
           ? "Unpaid"
-          : "Partly paid"
+          : "Partially paid"
       : null;
   const canRecordReceipt =
     document.document_type === "sales_invoice" &&
@@ -2147,7 +2325,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               </div>
             </details>
           ) : null}
-          {canManage && document.status === "draft" ? (
+          {canManage &&
+          document.status === "draft" &&
+          document.document_type !== "delivery_challan" ? (
             <button
               type="button"
               className="sx-btn sx-btn-primary"
@@ -2161,7 +2341,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   : "Issue invoice"}
             </button>
           ) : null}
-          {canManage && document.status === "draft" ? (
+          {canManage &&
+          document.status === "draft" &&
+          document.document_type !== "delivery_challan" ? (
             <button
               type="button"
               className="sx-btn sx-btn-secondary"
@@ -2286,7 +2468,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                     <dd className="status-chip">
                       {invoicePaidStatus === "Paid"
                         ? "✓"
-                        : invoicePaidStatus === "Partly paid"
+                        : invoicePaidStatus === "Partially paid"
                           ? "◐"
                           : "○"}{" "}
                       {invoicePaidStatus}
@@ -2374,31 +2556,22 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           ) : null}
         </div>
         <aside className="sx-detail-side">
-          <div className="sx-card sx-totals">
-            <h2>Totals</h2>
-            {totalEntries.map(([key, value]) => (
-              <div className="sx-totals-row" key={key}>
-                <span>{key.replaceAll("_", " ")}</span>
+          <div className="sx-card sx-totals invoice-summary-card">
+            <h2>Invoice summary</h2>
+            {totalRows.map((total) => (
+              <div className="sx-totals-row" key={total.label}>
+                <span>{total.label}</span>
                 <strong>
-                  {typeof value === "string"
-                    ? formatIndianRupees(value)
-                    : String(value)}
+                  {total.isText ? total.value : formatIndianRupees(total.value)}
                 </strong>
               </div>
             ))}
             {headlineTotal !== undefined ? (
               <div className="sx-totals-grand">
-                <span>{totals.grand_total ? "Grand total" : "Total"}</span>
-                <strong>
-                  {typeof headlineTotal === "string"
-                    ? formatIndianRupees(headlineTotal)
-                    : String(headlineTotal)}
-                </strong>
+                <span>Grand total</span>
+                <strong>{formatIndianRupees(headlineTotal)}</strong>
               </div>
             ) : null}
-            <p className="sx-field-hint">
-              Amounts are calculated by the server.
-            </p>
           </div>
           {targets.length > 0 && canManage ? (
             <div className="sx-card">
@@ -2547,6 +2720,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   const documentTypeOptions = isSalesDocumentCreationType(documentType)
     ? salesDocumentCreationTypes
     : [...salesDocumentCreationTypes, documentType];
+  const listPath = `/invoices?document_type=${encodeURIComponent(documentType)}`;
   const [documentDate, setDocumentDate] = useState(
     new Date().toISOString().slice(0, 10),
   );
@@ -2647,6 +2821,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [createAction, setCreateAction] = useState<{
     signature: string;
     key: string;
@@ -2660,7 +2836,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         termsEditedRef.current = false;
       }
     }
-    if (id || documentType !== "sales_invoice") return;
+    if (id || !isSalesDocumentCreationType(documentType)) return;
     const controller = new AbortController();
     void apiRequest<unknown>("/api/v1/company/seller-settings", {
       scope: "company",
@@ -2825,11 +3001,14 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       .then((source) => source.get(companyId, id, controller.signal))
       .then((row) => {
         if (controller.signal.aborted) return;
-        if (row.status !== "draft") {
+        setSavedDocument(row);
+        if (
+          row.status !== "draft" ||
+          row.document_type === "delivery_challan"
+        ) {
           setReadOnly(true);
           return;
         }
-        setSavedDocument(row);
         setDocumentType(row.document_type);
         setDocumentDate(row.document_date);
         setDueDate(row.due_date ?? "");
@@ -2841,35 +3020,40 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         setNotes(row.notes ?? "");
         setTerms(row.terms ?? "");
         setFinancialYearId(row.financial_year_id ?? "");
+        const labelCopyType = copyTypeForLabel(row.copy_label);
         setCopyType(
-          row.copy_type ??
-            (row.copy_label === "DUPLICATE FOR TRANSPORTER"
-              ? "duplicate"
-              : row.copy_label === "TRIPLICATE FOR SUPPLIER"
-                ? "triplicate"
-                : "original"),
+          row.document_type === "sales_invoice"
+            ? (labelCopyType ?? row.copy_type ?? "original")
+            : (row.copy_type ?? labelCopyType ?? "original"),
         );
         setLines(
-          (row.lines ?? []).map((line) => ({
-            product_id: line.product_id ?? line.variant?.product_id ?? "",
-            variant_id: line.variant_id ?? "",
-            item_name:
-              line.item_name ?? line.variant?.name ?? line.description ?? "",
-            hsn_sac_code: line.hsn_sac_code ?? "",
-            tax_rate: line.tax_rate ?? "",
-            tracking_mode:
-              line.tracking_mode ?? line.variant?.tracking_mode ?? "none",
-            description: line.description ?? "",
-            quantity: line.quantity ?? "1.000",
-            unit_price: line.unit_price ?? "0.00",
-            tax_inclusive: line.tax_inclusive ?? false,
-            discount_percent: line.discount_percent ?? "0.00",
-            tax_rate_id: line.tax_rate_id ?? "",
-            cess_rate_id: line.cess_rate_id ?? "",
-            batch_number: line.batch_number ?? "",
-            expiry_date: line.expiry_date ?? "",
-            serial_numbers: (line.serial_numbers ?? []).join(", "),
-          })),
+          (row.lines ?? []).map((line) => {
+            const manualSalesOrderLine =
+              row.document_type === "sales_order" && !line.variant_id;
+            const itemName = line.item_name ?? line.variant?.name;
+            const descriptionOnlyName =
+              manualSalesOrderLine && !itemName && line.description;
+            return {
+              product_id: line.product_id ?? line.variant?.product_id ?? "",
+              variant_id: line.variant_id ?? "",
+              manual_item: manualSalesOrderLine,
+              item_name: itemName ?? line.description ?? "",
+              hsn_sac_code: line.hsn_sac_code ?? "",
+              tax_rate: line.tax_rate ?? "",
+              tracking_mode:
+                line.tracking_mode ?? line.variant?.tracking_mode ?? "none",
+              description: descriptionOnlyName ? "" : (line.description ?? ""),
+              quantity: line.quantity ?? "1.000",
+              unit_price: line.unit_price ?? "0.00",
+              tax_inclusive: line.tax_inclusive ?? false,
+              discount_percent: line.discount_percent ?? "0.00",
+              tax_rate_id: line.tax_rate_id ?? "",
+              cess_rate_id: line.cess_rate_id ?? "",
+              batch_number: line.batch_number ?? "",
+              expiry_date: line.expiry_date ?? "",
+              serial_numbers: (line.serial_numbers ?? []).join(", "),
+            };
+          }),
         );
       })
       .catch((caught) => {
@@ -2879,7 +3063,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   }, [companyId, id, setNotes, setTerms]);
 
   useEffect(() => {
-    if (documentType === "sales_invoice") return undefined;
+    if (isSalesDocumentCreationType(documentType)) return undefined;
     const controller = new AbortController();
     void getProductDataSource()
       .then(async (source) => {
@@ -2909,7 +3093,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   }, [companyId, documentType]);
 
   useEffect(() => {
-    if (documentType === "sales_invoice") return undefined;
+    if (isSalesDocumentCreationType(documentType)) return undefined;
     const uncachedProducts = selectedProducts.filter(
       (product) => !Object.hasOwn(variantsByProduct, product.id),
     );
@@ -2979,6 +3163,10 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       lines.some((line) => line.variant_id === variant.id),
   );
 
+  const usesManualLineInput = (line: LineDraft) =>
+    isSalesDocumentCreationType(documentType) ||
+    (documentType === "sales_order" && line.manual_item);
+
   const payload = (): SalesCreateInput => {
     const common = {
       financial_year_id: financialYearId,
@@ -2988,26 +3176,80 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       place_of_supply: placeOfSupply,
       supply_category: supplyCategory,
       notes: notes || undefined,
-      terms: documentType === "sales_invoice" ? terms || undefined : undefined,
+      terms: isSalesDocumentCreationType(documentType)
+        ? terms || undefined
+        : undefined,
     };
-    if (documentType === "sales_invoice") {
+    const manualLineInput = (line: LineDraft) => {
+      const taxRateId = taxRateIdForLine(line);
+      return {
+        item_name: line.item_name.trim(),
+        ...(line.hsn_sac_code.trim()
+          ? { hsn_sac_code: line.hsn_sac_code.trim() }
+          : {}),
+        quantity: line.quantity,
+        unit_price: line.unit_price,
+        tax_inclusive: line.tax_inclusive,
+        ...(line.description ? { description: line.description } : {}),
+        ...(line.discount_percent
+          ? { discount_percent: line.discount_percent }
+          : {}),
+        ...(taxRateId ? { tax_rate_id: taxRateId } : {}),
+        ...(line.cess_rate_id ? { cess_rate_id: line.cess_rate_id } : {}),
+      };
+    };
+    const catalogLineInput = (line: LineDraft) => {
+      const trackingMode =
+        variants.find((variant) => variant.id === line.variant_id)
+          ?.tracking_mode ?? line.tracking_mode;
+      const includeTrackingDetails = documentType === "sales_return";
+      return {
+        variant_id: line.variant_id,
+        quantity: line.quantity,
+        unit_price: line.unit_price,
+        tax_inclusive: line.tax_inclusive,
+        description: line.description || undefined,
+        discount_percent: line.discount_percent,
+        tax_rate_id: line.tax_rate_id || undefined,
+        cess_rate_id: line.cess_rate_id || undefined,
+        ...(includeTrackingDetails && trackingMode === "batch"
+          ? {
+              batch_number: line.batch_number.trim() || undefined,
+              expiry_date: line.expiry_date || undefined,
+            }
+          : {}),
+        ...(includeTrackingDetails && trackingMode === "serial"
+          ? { serial_numbers: parseSerialNumbers(line.serial_numbers) }
+          : {}),
+      };
+    };
+    if (isSalesDocumentCreationType(documentType)) {
+      const manualLines = lines.map(manualLineInput);
+      if (documentType === "sales_invoice")
+        return {
+          ...common,
+          document_type: documentType,
+          copy_label: copyLabelForType(copyType) ?? "ORIGINAL FOR RECIPIENT",
+          lines: manualLines,
+        };
       return {
         ...common,
         document_type: documentType,
-        copy_label: {
-          original: "ORIGINAL FOR RECIPIENT",
-          duplicate: "DUPLICATE FOR TRANSPORTER",
-          triplicate: "TRIPLICATE FOR SUPPLIER",
-        }[copyType],
-        lines: lines.map((line) => ({
-          item_name: line.item_name.trim(),
-          hsn_sac_code: line.hsn_sac_code.trim(),
-          quantity: line.quantity,
-          unit_price: line.unit_price,
-          tax_inclusive: line.tax_inclusive,
-          description: line.description || undefined,
-          tax_rate_id: taxRateIdForLine(line),
-        })),
+        copy_type: copyType,
+        lines: manualLines,
+      };
+    }
+
+    if (documentType === "sales_order") {
+      return {
+        ...common,
+        document_type: documentType,
+        copy_type: copyType,
+        warehouse_id: warehouseId || undefined,
+        reference: reference || undefined,
+        lines: lines.map((line) =>
+          line.manual_item ? manualLineInput(line) : catalogLineInput(line),
+        ),
       };
     }
 
@@ -3017,50 +3259,11 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       copy_type: copyType,
       warehouse_id: warehouseId || undefined,
       reference: reference || undefined,
-      lines: lines.map((line) => {
-        const trackingMode =
-          variants.find((variant) => variant.id === line.variant_id)
-            ?.tracking_mode ?? line.tracking_mode;
-        const includeTrackingDetails = documentType === "sales_return";
-        return {
-          variant_id: line.variant_id,
-          quantity: line.quantity,
-          unit_price: line.unit_price,
-          tax_inclusive: line.tax_inclusive,
-          description: line.description || undefined,
-          discount_percent: line.discount_percent,
-          tax_rate_id: line.tax_rate_id || undefined,
-          cess_rate_id: line.cess_rate_id || undefined,
-          ...(includeTrackingDetails && trackingMode === "batch"
-            ? {
-                batch_number: line.batch_number.trim() || undefined,
-                expiry_date: line.expiry_date || undefined,
-              }
-            : {}),
-          ...(includeTrackingDetails && trackingMode === "serial"
-            ? { serial_numbers: parseSerialNumbers(line.serial_numbers) }
-            : {}),
-        };
-      }),
+      lines: lines.map(catalogLineInput),
     };
   };
-  const savedTotalRows = [
-    { label: "Subtotal", value: savedDocument?.totals?.subtotal },
-    { label: "Discount", value: savedDocument?.totals?.discount_total },
-    { label: "Taxable value", value: savedDocument?.totals?.taxable_value },
-    { label: "CGST", value: savedDocument?.totals?.cgst_amount },
-    { label: "SGST", value: savedDocument?.totals?.sgst_amount },
-    { label: "IGST", value: savedDocument?.totals?.igst_amount },
-    { label: "Cess", value: savedDocument?.totals?.cess_amount },
-    { label: "TDS", value: savedDocument?.totals?.tds_amount },
-    { label: "TCS", value: savedDocument?.totals?.tcs_amount },
-    { label: "Round-off", value: savedDocument?.totals?.round_off },
-  ].filter(
-    (total): total is { label: string; value: string } =>
-      typeof total.value === "string",
-  );
-  const savedGrandTotal =
-    savedDocument?.totals?.grand_total ?? savedDocument?.totals?.total;
+  const { rows: savedTotalRows, grandTotal: savedGrandTotal } =
+    invoiceSummary(savedDocument);
 
   const saveDraft = async () => {
     if (busy) return;
@@ -3072,46 +3275,20 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       setBusy(false);
       return;
     }
-    if (documentType === "sales_invoice") {
-      const missingDetailsIndex = lines.findIndex(
-        (line) =>
-          !line.item_name.trim() ||
-          !line.hsn_sac_code.trim() ||
-          !taxRateIdForLine(line),
-      );
-      if (missingDetailsIndex >= 0) {
-        const line = lines[missingDetailsIndex];
-        setFieldErrors({
-          ...(!line.item_name.trim()
-            ? {
-                [`lines.${missingDetailsIndex}.item_name`]:
-                  "Enter an item name.",
-              }
-            : {}),
-          ...(!line.hsn_sac_code.trim()
-            ? {
-                [`lines.${missingDetailsIndex}.hsn_sac_code`]:
-                  "Enter an HSN/SAC code.",
-              }
-            : {}),
-          ...(!taxRateIdForLine(line)
-            ? {
-                [`lines.${missingDetailsIndex}.tax_rate_id`]:
-                  "Select a tax rate.",
-              }
-            : {}),
-        });
-        setError(
-          `Complete the item name, HSN/SAC code, and tax rate for line ${missingDetailsIndex + 1}.`,
-        );
-        setBusy(false);
-        return;
-      }
+    const missingDetailsIndex = lines.findIndex(
+      (line) => usesManualLineInput(line) && !line.item_name.trim(),
+    );
+    if (missingDetailsIndex >= 0) {
+      setFieldErrors({
+        [`lines.${missingDetailsIndex}.item_name`]: "Enter an item name.",
+      });
+      setError(`Enter an item name for line ${missingDetailsIndex + 1}.`);
+      setBusy(false);
+      return;
     }
-    const missingVariantIndex =
-      documentType === "sales_invoice"
-        ? -1
-        : lines.findIndex((line) => !line.variant_id);
+    const missingVariantIndex = lines.findIndex(
+      (line) => !usesManualLineInput(line) && !line.variant_id,
+    );
     if (missingVariantIndex >= 0) {
       setFieldErrors({
         [`lines.${missingVariantIndex}.variant_id`]: "Select a variant.",
@@ -3122,10 +3299,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       setBusy(false);
       return;
     }
-    const trackingErrors =
-      documentType === "sales_invoice"
-        ? {}
-        : validateTrackingDetails(lines, variants, documentType);
+    const trackingErrors = isSalesDocumentCreationType(documentType)
+      ? {}
+      : validateTrackingDetails(lines, variants, documentType);
     if (Object.keys(trackingErrors).length > 0) {
       setFieldErrors(trackingErrors);
       setError(
@@ -3205,6 +3381,29 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     void saveDraft();
   };
 
+  const preview = async () => {
+    if (!savedDocument || busy || previewBusy || stale) return;
+    setPreviewBusy(true);
+    setPreviewError("");
+    try {
+      const selectedCopyLabel =
+        copyLabelForType(copyType) ?? "ORIGINAL FOR RECIPIENT";
+      const { pdfInput, seller } = await loadSalesPdfContext(
+        {
+          ...savedDocument,
+          copy_type: copyType,
+          copy_label: selectedCopyLabel,
+        },
+        companyId,
+      );
+      await printFrontendDocument(pdfInput, seller, companyId);
+    } catch (caught) {
+      setPreviewError(`Could not generate invoice PDF: ${errorText(caught)}`);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   const issue = async () => {
     if (!id || busy) return;
     if (
@@ -3241,7 +3440,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     setBusy(true);
     try {
       await (await getSalesDataSource()).deleteDraft(companyId, id);
-      navigate("/invoices");
+      navigate(listPath);
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -3257,8 +3456,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
             <Icon name="info" />
           </span>
           <div className="sx-alert is-info" role="status">
-            This document is not a draft. Issued and cancelled documents are
-            read-only.
+            {savedDocument?.document_type === "delivery_challan"
+              ? "This historical delivery challan is read-only."
+              : "This document is not a draft. Issued and cancelled documents are read-only."}
           </div>
           <button
             type="button"
@@ -3275,7 +3475,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   return (
     <section className="sales-page sx sx-builder invoice-builder-page">
       <nav className="sx-breadcrumb" aria-label="Breadcrumb">
-        <Link to="/invoices">
+        <Link to={listPath}>
           <Icon name="back" />
           Invoices
         </Link>
@@ -3306,6 +3506,12 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         <div className="sx-alert is-danger" role="alert" tabIndex={-1}>
           <strong>Could not save</strong>
           <p>{error}</p>
+        </div>
+      ) : null}
+      {previewError ? (
+        <div className="sx-alert is-danger" role="alert">
+          <strong>Could not generate preview</strong>
+          <p>{previewError}</p>
         </div>
       ) : null}
       {!yearsLoading && !yearsLoadFailed && years.length === 0 ? (
@@ -3435,12 +3641,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   <span>Copy</span>
                   <select
                     value={copyType}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setCopyType(
                         event.target.value as
                           "original" | "duplicate" | "triplicate",
-                      )
-                    }
+                      );
+                      setStale(Boolean(savedDocument));
+                    }}
                   >
                     <option value="original">Original</option>
                     <option value="duplicate">Duplicate</option>
@@ -3539,7 +3746,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     }}
                   />
                 </label>
-                {documentType === "sales_invoice" ? (
+                {isSalesDocumentCreationType(documentType) ? (
                   <label className="sx-field sx-span-2">
                     <span>Terms and Conditions</span>
                     <textarea
@@ -3567,7 +3774,15 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   className="sx-btn sx-btn-secondary"
                   disabled={lines.length >= 100}
                   onClick={() =>
-                    setLines((current) => [...current, { ...emptyLine }])
+                    setLines((current) => [
+                      ...current,
+                      {
+                        ...emptyLine,
+                        manual_item:
+                          documentType === "sales_order" &&
+                          (current[current.length - 1]?.manual_item ?? false),
+                      },
+                    ])
                   }
                 >
                   <Icon name="plus" />
@@ -3575,6 +3790,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 </button>
               </div>
               {lines.map((line, index) => {
+                const manualLine = usesManualLineInput(line);
                 const productVariants = variants.filter(
                   (variant) => variant.product_id === line.product_id,
                 );
@@ -3587,7 +3803,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   <fieldset className="sx-line" key={index}>
                     <legend className="sx-sr-only">Line {index + 1}</legend>
                     <div className="sx-line-fields">
-                      {documentType !== "sales_invoice" ? (
+                      {!manualLine ? (
                         <>
                           <label className="sx-cell">
                             <span className="sx-cell-label">Product</span>
@@ -3598,6 +3814,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                 updateLine(index, {
                                   product_id: event.target.value,
                                   variant_id: "",
+                                  manual_item: false,
                                   item_name:
                                     products.find(
                                       (product) =>
@@ -3766,7 +3983,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           </small>
                         </label>
                       ) : null}
-                      {documentType === "sales_invoice" ? (
+                      {manualLine ? (
                         <>
                           <label className="sx-cell">
                             <span className="sx-cell-label">Item name</span>
@@ -3794,7 +4011,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                   hsn_sac_code: event.target.value,
                                 })
                               }
-                              required
                             />
                             {fieldErrors[`lines.${index}.hsn_sac_code`] ? (
                               <small className="sx-field-error">
@@ -3871,30 +4087,27 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           }
                         />
                       </label>
-                      {documentType !== "sales_invoice" ? (
-                        <label className="sx-cell">
-                          <span className="sx-cell-label">Discount %</span>
-                          <input
-                            inputMode="decimal"
-                            value={line.discount_percent}
-                            onChange={(event) =>
-                              updateLine(index, {
-                                discount_percent: event.target.value,
-                              })
-                            }
-                          />
-                          {fieldErrors[`lines.${index}.discount_percent`] ? (
-                            <small className="sx-field-error">
-                              {fieldErrors[`lines.${index}.discount_percent`]}
-                            </small>
-                          ) : null}
-                        </label>
-                      ) : null}
+                      <label className="sx-cell">
+                        <span className="sx-cell-label">Discount %</span>
+                        <input
+                          inputMode="decimal"
+                          value={line.discount_percent}
+                          onChange={(event) =>
+                            updateLine(index, {
+                              discount_percent: event.target.value,
+                            })
+                          }
+                        />
+                        {fieldErrors[`lines.${index}.discount_percent`] ? (
+                          <small className="sx-field-error">
+                            {fieldErrors[`lines.${index}.discount_percent`]}
+                          </small>
+                        ) : null}
+                      </label>
                       <label className="sx-cell">
                         <span className="sx-cell-label">Tax rate</span>
                         <select
                           value={taxRateIdForLine(line)}
-                          required={documentType === "sales_invoice"}
                           onChange={(event) =>
                             updateLine(index, {
                               tax_rate_id: event.target.value,
@@ -3902,8 +4115,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           }
                         >
                           <option value="">
-                            {documentType === "sales_invoice"
-                              ? "Select tax rate"
+                            {manualLine
+                              ? "Select tax rate (optional)"
                               : "Use product default"}
                           </option>
                           {line.tax_rate_id &&
@@ -3926,45 +4139,42 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           </small>
                         ) : null}
                       </label>
-                      {documentType !== "sales_invoice" ? (
-                        <label className="sx-cell">
-                          <span className="sx-cell-label">Cess rate</span>
-                          <select
-                            value={line.cess_rate_id}
-                            onChange={(event) =>
-                              updateLine(index, {
-                                cess_rate_id: event.target.value,
-                              })
-                            }
-                          >
-                            <option value="">No cess</option>
-                            {line.cess_rate_id &&
-                            !cessRates.some(
-                              (rate) => rate.id === line.cess_rate_id,
-                            ) ? (
-                              <option value={line.cess_rate_id}>
-                                Unavailable cess rate ({line.cess_rate_id})
-                              </option>
-                            ) : null}
-                            {cessRates.map((rate) => (
-                              <option key={rate.id} value={rate.id}>
-                                {rate.name} ({rate.rate}%)
-                              </option>
-                            ))}
-                          </select>
-                          {fieldErrors[`lines.${index}.cess_rate_id`] ? (
-                            <small className="sx-field-error">
-                              {fieldErrors[`lines.${index}.cess_rate_id`]}
-                            </small>
+                      <label className="sx-cell">
+                        <span className="sx-cell-label">Cess rate</span>
+                        <select
+                          value={line.cess_rate_id}
+                          onChange={(event) =>
+                            updateLine(index, {
+                              cess_rate_id: event.target.value,
+                            })
+                          }
+                        >
+                          <option value="">No cess</option>
+                          {line.cess_rate_id &&
+                          !cessRates.some(
+                            (rate) => rate.id === line.cess_rate_id,
+                          ) ? (
+                            <option value={line.cess_rate_id}>
+                              Unavailable cess rate ({line.cess_rate_id})
+                            </option>
                           ) : null}
-                          {taxRateResult?.error ? (
-                            <small className="sx-field-hint">
-                              Tax rates could not be loaded. Product defaults
-                              can still be used.
-                            </small>
-                          ) : null}
-                        </label>
-                      ) : null}
+                          {cessRates.map((rate) => (
+                            <option key={rate.id} value={rate.id}>
+                              {rate.name} ({rate.rate}%)
+                            </option>
+                          ))}
+                        </select>
+                        {fieldErrors[`lines.${index}.cess_rate_id`] ? (
+                          <small className="sx-field-error">
+                            {fieldErrors[`lines.${index}.cess_rate_id`]}
+                          </small>
+                        ) : null}
+                        {taxRateResult?.error ? (
+                          <small className="sx-field-hint">
+                            Tax rates could not be loaded.
+                          </small>
+                        ) : null}
+                      </label>
                       <div className="sx-line-actions">
                         <button
                           type="button"
@@ -4014,7 +4224,15 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   className="sx-btn sx-btn-ghost"
                   disabled={lines.length >= 100}
                   onClick={() =>
-                    setLines((current) => [...current, { ...emptyLine }])
+                    setLines((current) => [
+                      ...current,
+                      {
+                        ...emptyLine,
+                        manual_item:
+                          documentType === "sales_order" &&
+                          (current[current.length - 1]?.manual_item ?? false),
+                      },
+                    ])
                   }
                 >
                   <Icon name="plus" />
@@ -4025,15 +4243,17 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           </div>
           <aside className="sx-builder-side invoice-summary-column">
             <div className="sx-card sx-totals invoice-summary-card">
-              <h2>
-                {savedDocument ? "Calculated by the server" : "Invoice summary"}
-              </h2>
+              <h2>Invoice summary</h2>
               {savedDocument ? (
                 <>
                   {savedTotalRows.map((total) => (
                     <div className="sx-totals-row" key={total.label}>
                       <span>{total.label}</span>
-                      <strong>{formatIndianRupees(total.value)}</strong>
+                      <strong>
+                        {total.isText
+                          ? total.value
+                          : formatIndianRupees(total.value)}
+                      </strong>
                     </div>
                   ))}
                   {typeof savedGrandTotal === "string" ? (
@@ -4074,7 +4294,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
             <button
               type="button"
               className="sx-btn sx-btn-ghost"
-              onClick={() => navigate("/invoices")}
+              onClick={() => navigate(listPath)}
             >
               Cancel
             </button>
@@ -4086,6 +4306,16 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
             >
               {savedDocument ? "Save changes" : "Save draft"}
             </button>
+            {savedDocument ? (
+              <button
+                type="button"
+                className="sx-btn sx-btn-secondary"
+                disabled={busy || previewBusy || stale}
+                onClick={() => void preview()}
+              >
+                {previewBusy ? "Preparing preview…" : "Preview PDF"}
+              </button>
+            ) : null}
             {savedDocument ? (
               <button
                 type="button"

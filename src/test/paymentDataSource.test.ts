@@ -182,4 +182,25 @@ describe("RealPaymentDataSource", () => {
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(input));
   });
+
+  it("sends an idempotency key when allocating an advance", async () => {
+    const fetchMock = stubFetch(response(200, { data: { id: 21 } }));
+    const source = new RealPaymentDataSource();
+    const input = {
+      financial_year_id: "1",
+      allocation_date: "2026-11-27",
+      allocations: [{ document_id: "10", amount: "10.00" }],
+    };
+
+    await expect(
+      source.allocateAdvance("company-12", "21", input, "advance-key-0001"),
+    ).resolves.toMatchObject({ id: "21" });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/payments/21/allocations",
+    );
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
+    expect(headers.get("Idempotency-Key")).toBe("advance-key-0001");
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(input));
+  });
 });

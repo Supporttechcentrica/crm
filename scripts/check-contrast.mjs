@@ -36,7 +36,11 @@ function tokensFrom(block) {
   return new Map(
     [...block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [
       name,
-      value,
+      value
+        .trim()
+        .replace(/\s+/g, " ")
+        .replace(/\(\s/g, "(")
+        .replace(/\s+\)/g, ")"),
     ]),
   );
 }
