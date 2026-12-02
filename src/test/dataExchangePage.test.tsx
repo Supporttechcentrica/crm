@@ -41,15 +41,12 @@ function renderPage(permissions: Permission[] = fullPermissions) {
   );
 }
 
-function getSection(
-  kind: "parties" | "products",
-  operation: "export" | "import",
-) {
+function getSection(kind: "parties", operation: "export" | "import") {
   return screen.getByRole("region", { name: `${kind} ${operation}` });
 }
 
 function chooseFile(
-  kind: "parties" | "products",
+  kind: "parties",
   operation: "export" | "import",
   file: File,
 ) {
@@ -117,6 +114,17 @@ function deferred<T>() {
 }
 
 describe("Data Exchange page", () => {
+  it("only offers import and export for parties", () => {
+    renderPage();
+    expect(screen.getByRole("heading", { name: "Parties" })).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Items" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: /products/ }),
+    ).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("VITE_USE_MOCK_API", "true");
@@ -163,7 +171,7 @@ describe("Data Exchange page", () => {
           screen.getAllByText(
             "Export is unavailable without data_exchange.view permission.",
           ),
-        ).toHaveLength(2);
+        ).toHaveLength(1);
       }
       if (canImport) {
         expect(
@@ -176,7 +184,7 @@ describe("Data Exchange page", () => {
           screen.getAllByText(
             "Import is unavailable without data_exchange.manage permission.",
           ),
-        ).toHaveLength(2);
+        ).toHaveLength(1);
       }
       if (!canExport && !canImport) {
         expect(
@@ -281,7 +289,7 @@ describe("Data Exchange page", () => {
     [1024 * 1024 + 1, "1.00 MB"],
   ])("formats the selected file size %i bytes", async (size, label) => {
     const region = chooseFile(
-      "products",
+      "parties",
       "import",
       new File([new Uint8Array(size)], "large.xlsx"),
     );
@@ -290,13 +298,13 @@ describe("Data Exchange page", () => {
 
   it("shows XLSX metadata without parsing a preview", async () => {
     const region = chooseFile(
-      "products",
+      "parties",
       "import",
-      new File(["binary"], "items.xlsx", {
+      new File(["binary"], "parties.xlsx", {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       }),
     );
-    expect(await within(region).findByText("items.xlsx")).toBeVisible();
+    expect(await within(region).findByText("parties.xlsx")).toBeVisible();
     expect(within(region).getByText("6 B")).toBeVisible();
     expect(within(region).queryByRole("table")).not.toBeInTheDocument();
   });
@@ -622,51 +630,45 @@ describe("Data Exchange page", () => {
     },
   );
 
-  it.each([
-    ["parties", "2 parties imported", "/masters/parties"],
-    ["products", "3 items imported", "/masters/items"],
-  ] as const)(
-    "requires confirmation before importing %s and links to its records",
-    async (kind, message, href) => {
-      exchangeMocks.importFile.mockResolvedValue({
-        imported_count: kind === "parties" ? 2 : 3,
-      });
-      const region = chooseFile(
-        kind,
-        "import",
-        new File(["csv"], `${kind}.xlsx`),
-      );
-      fireEvent.click(
-        await within(region).findByRole("button", {
-          name: "Review and upload",
-        }),
-      );
-      const dialog = screen.getByRole("dialog", { name: "Confirm import" });
-      expect(dialog).toHaveTextContent(
-        "This creates new records only. Existing records are not updated or merged. If any row is invalid, nothing is imported.",
-      );
-      expect(exchangeMocks.importFile).not.toHaveBeenCalled();
+  it("requires confirmation before importing parties and links to party records", async () => {
+    exchangeMocks.importFile.mockResolvedValue({ imported_count: 2 });
+    const region = chooseFile(
+      "parties",
+      "import",
+      new File(["csv"], "parties.xlsx"),
+    );
+    fireEvent.click(
+      await within(region).findByRole("button", {
+        name: "Review and upload",
+      }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Confirm import" });
+    expect(dialog).toHaveTextContent(
+      "This creates new records only. Existing records are not updated or merged. If any row is invalid, nothing is imported.",
+    );
+    expect(exchangeMocks.importFile).not.toHaveBeenCalled();
 
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: "Confirm and upload" }),
-      );
-      await waitFor(() =>
-        expect(within(region).getByRole("status")).toHaveTextContent(message),
-      );
-      expect(within(region).queryByText(/imported_count/)).toBeNull();
-      expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
-      expect(
-        within(region).getByRole("link", { name: "view records" }),
-      ).toHaveAttribute("href", href);
-    },
-  );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm and upload" }),
+    );
+    await waitFor(() =>
+      expect(within(region).getByRole("status")).toHaveTextContent(
+        "2 parties imported",
+      ),
+    );
+    expect(within(region).queryByText(/imported_count/)).toBeNull();
+    expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
+    expect(
+      within(region).getByRole("link", { name: "view records" }),
+    ).toHaveAttribute("href", "/masters/parties");
+  });
 
   it("uses the import-completed fallback when the server returns no result", async () => {
     exchangeMocks.importFile.mockResolvedValue(null);
     const region = chooseFile(
-      "products",
+      "parties",
       "import",
-      new File(["xlsx"], "items.xlsx"),
+      new File(["xlsx"], "parties.xlsx"),
     );
     fireEvent.click(
       await within(region).findByRole("button", { name: "Review and upload" }),
@@ -684,9 +686,9 @@ describe("Data Exchange page", () => {
       new ApiError({ status: 413, message: "Upload too large" }),
     );
     const region = chooseFile(
-      "products",
+      "parties",
       "import",
-      new File(["xlsx"], "items.xlsx"),
+      new File(["xlsx"], "parties.xlsx"),
     );
     fireEvent.click(
       await within(region).findByRole("button", { name: "Review and upload" }),
@@ -702,7 +704,7 @@ describe("Data Exchange page", () => {
       "The server rejected the selected file because it is too large (413).",
     );
     expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
-    expect(within(region).getByText("items.xlsx")).toBeVisible();
+    expect(within(region).getByText("parties.xlsx")).toBeVisible();
   });
 
   it.each([

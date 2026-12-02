@@ -8,16 +8,6 @@ export const DATA_EXCHANGE_HEADERS = {
     "phone",
     "state_code",
   ],
-  products: [
-    "type",
-    "name",
-    "sku",
-    "description",
-    "unit_id",
-    "hsn_sac_code_id",
-    "tax_rate_id",
-    "tracking_mode",
-  ],
 } as const;
 
 export type ExchangeKind = keyof typeof DATA_EXCHANGE_HEADERS;
@@ -46,16 +36,6 @@ const sampleRows: Record<ExchangeKind, string[]> = {
     "customer@example.test",
     "0000000000",
     "XX",
-  ],
-  products: [
-    "product",
-    "Example Product",
-    "EXAMPLE-SKU-001",
-    "Example item",
-    "example-unit-id",
-    "example-hsn-code-id",
-    "example-tax-rate-id",
-    "none",
   ],
 };
 

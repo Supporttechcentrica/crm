@@ -266,9 +266,28 @@ describe("application flows", () => {
     ).toBeVisible();
   });
 
+  it("removes Items navigation and routes", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
+
+    expect(
+      screen.queryByRole("link", { name: /^Items$/ }),
+    ).not.toBeInTheDocument();
+    window.history.pushState({}, "", "/masters/items");
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Page not found",
+        level: 2,
+      }),
+    ).toBeVisible();
+  });
+
   it.each([
-    ["Items", "Items"],
-    ["Reference data", "Reference data"],
+    ["Tax rates", "Tax rates"],
     ["Data exchange", "Data exchange"],
   ])(
     "wires the %s route through the application shell",
@@ -282,6 +301,12 @@ describe("application flows", () => {
       expect(
         await screen.findAllByRole("heading", { name: title, level: 1 }),
       ).toHaveLength(1);
+      if (title === "Tax rates") {
+        await screen.findByText("GST 18%");
+        expect(
+          screen.getAllByRole("heading", { name: title, level: 1 }),
+        ).toHaveLength(1);
+      }
     },
   );
 
@@ -311,14 +336,7 @@ describe("application flows", () => {
       "/masters/data-exchange",
       "Data exchange",
       ".data-exchange-page",
-      "Export and import company parties and items.",
-      null,
-    ],
-    [
-      "/masters/items",
-      "Items",
-      ".filter-bar",
-      "Search and manage products and services.",
+      "Export and import company parties.",
       null,
     ],
     [

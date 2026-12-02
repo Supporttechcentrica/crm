@@ -89,21 +89,6 @@ const FinancialYearsPage = lazy(() =>
     default: module.FinancialYearsPage,
   })),
 );
-const ProductListPage = lazy(() =>
-  import("./features/masters/ProductPages").then((module) => ({
-    default: module.ProductListPage,
-  })),
-);
-const ProductFormPage = lazy(() =>
-  import("./features/masters/ProductPages").then((module) => ({
-    default: module.ProductFormPage,
-  })),
-);
-const ProductDetailPage = lazy(() =>
-  import("./features/masters/ProductPages").then((module) => ({
-    default: module.ProductDetailPage,
-  })),
-);
 const accountingPreviewEnabled =
   import.meta.env.DEV &&
   import.meta.env.VITE_ENABLE_ACCOUNTING_PREVIEW === "true";
@@ -1363,74 +1348,6 @@ function AppContent() {
                     companyId={companyId}
                     onCompanyUpdated={handleCompanyUpdated}
                     onCompanyCreated={handleCompanyCreated}
-                  />
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/items"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                permissionsAvailable={permissionState === "ready"}
-                anyOf={["product.view", "product.manage"]}
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  <ProductListPage
-                    permissions={effectivePermissions}
-                    companyId={companyId}
-                  />
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/items/new"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                permissionsAvailable={permissionState === "ready"}
-                required="product.manage"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  <ProductFormPage
-                    permissions={effectivePermissions}
-                    companyId={companyId}
-                  />
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/items/:id/edit"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                permissionsAvailable={permissionState === "ready"}
-                required="product.manage"
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  <ProductFormPage
-                    permissions={effectivePermissions}
-                    companyId={companyId}
-                  />
-                </Suspense>
-              </PermissionGate>
-            }
-          />
-          <Route
-            path="masters/items/:id"
-            element={
-              <PermissionGate
-                permissions={effectivePermissions}
-                permissionsAvailable={permissionState === "ready"}
-                anyOf={["product.view", "product.manage"]}
-              >
-                <Suspense fallback={<RouteLoading />}>
-                  <ProductDetailPage
-                    permissions={effectivePermissions}
-                    companyId={companyId}
                   />
                 </Suspense>
               </PermissionGate>

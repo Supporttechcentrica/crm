@@ -535,6 +535,16 @@ describe("sales screens", () => {
 
   it("renders list totals, filters, and cursor navigation", async () => {
     renderBuilder("/invoices");
+    expect(await screen.findByLabelText("Document type")).toHaveValue("all");
+    expect(screen.getByRole("button", { name: "Compact" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(mocks.list).toHaveBeenLastCalledWith(
+      "C-1",
+      expect.objectContaining({ document_type: "all" }),
+      expect.any(AbortSignal),
+    );
     expect(await screen.findByText("SI-2026-27-000001")).toBeVisible();
     expect(screen.getAllByText("₹ 1,180.00").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Issued").length).toBeGreaterThan(0);
@@ -847,7 +857,7 @@ describe("sales screens", () => {
     expect(firstSignal.aborted).toBe(true);
   });
 
-  it("aborts legacy variant lookup when the builder company changes", async () => {
+  it("keeps historical sales returns read-only without catalog lookups", async () => {
     mocks.get.mockResolvedValue({
       ...draftDocument,
       document_type: "sales_return",
@@ -877,24 +887,15 @@ describe("sales screens", () => {
         </Routes>
       </MemoryRouter>
     );
-    const { rerender } = render(renderForCompany("C-1"));
-    await waitFor(() =>
-      expect(mocks.listVariants).toHaveBeenCalledWith(
-        "C-1",
-        "product-id-1",
-        expect.any(AbortSignal),
+    render(renderForCompany("C-1"));
+    expect(
+      await screen.findByText(
+        "Sales returns are read-only. Historical return records remain available.",
       ),
-    );
-    const firstSignal = mocks.listVariants.mock.calls[0][2] as AbortSignal;
-    rerender(renderForCompany("C-2"));
-    await waitFor(() =>
-      expect(mocks.listVariants).toHaveBeenCalledWith(
-        "C-2",
-        "product-id-1",
-        expect.any(AbortSignal),
-      ),
-    );
-    expect(firstSignal.aborted).toBe(true);
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "View document" })).toBeVisible();
+    expect(mocks.listProducts).not.toHaveBeenCalled();
+    expect(mocks.listVariants).not.toHaveBeenCalled();
   });
 
   it("renders server detail totals and offers draft-only controls", async () => {
@@ -1642,26 +1643,19 @@ describe("sales screens", () => {
     },
   );
 
-  it("preserves legacy document types when editing an existing draft", async () => {
+  it("keeps legacy sales returns view-only", async () => {
     mocks.get.mockResolvedValue({
       ...draftDocument,
       document_type: "sales_return",
     });
     renderBuilder("/invoices/doc-1/edit");
-    const typeSelect = await screen.findByLabelText("Document type");
-
-    expect(typeSelect).toHaveValue("sales_return");
-    expect(typeSelect).toBeDisabled();
     expect(
-      within(typeSelect)
-        .getAllByRole("option")
-        .map((option) => option.getAttribute("value")),
-    ).toEqual([
-      "sales_invoice",
-      "sales_quote",
-      "sales_proforma",
-      "sales_return",
-    ]);
+      await screen.findByText(
+        "Sales returns are read-only. Historical return records remain available.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Document type")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View document" })).toBeVisible();
   });
 
   it.each(["sales_quote", "sales_proforma"])(
@@ -1824,6 +1818,8 @@ describe("sales screens", () => {
     );
     expect(screen.queryByLabelText("Product")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Variant")).not.toBeInTheDocument();
+    expect(mocks.listProducts).not.toHaveBeenCalled();
+    expect(mocks.listVariants).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
 
@@ -2147,7 +2143,11 @@ it("uses list response fallbacks, removes cleared filters, and defaults new docu
       name: "Clear filters",
     }),
   ).not.toBeInTheDocument();
-  const clearFiltersButton = screen.getByRole("button", {
+  expect(
+    screen.queryByRole("button", { name: "Clear filters" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Issued,/ }));
+  const clearFiltersButton = await screen.findByRole("button", {
     name: "Clear filters",
   });
   expect(clearFiltersButton).toHaveClass("invoice-clear-filters");
@@ -2458,7 +2458,7 @@ it.each([
   ["sales_quote", ["Convert to sales order"]],
   ["sales_order", ["Convert to tax invoice"]],
   ["delivery_challan", ["Convert to tax invoice"]],
-  ["sales_invoice", ["Create return", "Create credit note"]],
+  ["sales_invoice", ["Create credit note"]],
   ["sales_return", []],
   ["sales_credit_note", []],
 ])(
@@ -2682,56 +2682,6 @@ it("shows conversion 429 countdown without replaying the request", async () => {
     await screen.findByText("Retry available in 6 seconds."),
   ).toBeVisible();
   expect(mocks.convert).toHaveBeenCalledTimes(1);
-});
-
-it("validates partial return quantity and maps server line errors", async () => {
-  mocks.get.mockResolvedValue({
-    ...issuedDocument,
-    lines: [
-      {
-        id: "line-1",
-        variant_id: "variant-1",
-        variant: { name: "Notebook" },
-        quantity: "3.000",
-        remaining_quantity: "2.500",
-        unit_price: "10.00",
-      },
-    ],
-  });
-  mocks.convert.mockRejectedValueOnce(
-    new ApiError({
-      status: 422,
-      message: "Return quantity exceeds remaining amount",
-      errors: { "lines.0.quantity": ["Exceeds remaining quantity"] },
-    }),
-  );
-  renderDetail(["sales.manage"]);
-  await screen.findByText(issuedDocument.document_number ?? "");
-  fireEvent.click(screen.getByText("Actions"));
-  fireEvent.click(screen.getByRole("button", { name: "Create return" }));
-  expect(screen.getByText(/source quantity 2.500/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
-  expect(
-    await screen.findByText(
-      "Choose at least one line with a positive quantity.",
-    ),
-  ).toBeVisible();
-  fireEvent.change(screen.getByLabelText("Quantity for line 1"), {
-    target: { value: "2.5001" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
-  expect(await screen.findByText(/up to three decimals/)).toBeVisible();
-  fireEvent.change(screen.getByLabelText("Quantity for line 1"), {
-    target: { value: "1.250" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
-  expect(await screen.findByText("Exceeds remaining quantity")).toBeVisible();
-  expect(mocks.convert.mock.calls[0][2]).toEqual({
-    document_type: "sales_return",
-    document_date: issuedDocument.document_date,
-    lines: [{ variant_id: "variant-1", quantity: "1.250" }],
-  });
-  expect(screen.getByLabelText("Quantity for line 1")).toHaveValue(1.25);
 });
 
 it.each(["sales_quote", "sales_order", "delivery_challan"])(

@@ -1110,14 +1110,6 @@ const quickActions: QuickAction[] = [
     tone: "teal",
   },
   {
-    label: "Add Product",
-    description: "Add an item to the catalog",
-    to: "/masters/items/new",
-    permission: "product.manage",
-    icon: "box",
-    tone: "green",
-  },
-  {
     label: "Create Proforma Invoice",
     description: "Create a non-tax proforma",
     to: "/invoices/new?type=sales_proforma",

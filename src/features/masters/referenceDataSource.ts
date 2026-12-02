@@ -2,20 +2,12 @@ import type { ZodType } from "zod";
 import { ApiError, apiRequest } from "../../shared/api/httpClient";
 import { CompanyScopedCache } from "../../shared/api/companyCache";
 import {
-  hsnSacCodeSchema,
-  hsnSacInputSchema,
-  hsnSacPaginatorSchema,
   taxRateSchema,
   taxRateInputSchema,
   taxRatePaginatorSchema,
-  referenceUnitSchema,
-  unitInputSchema,
-  unitPaginatorSchema,
 } from "../../shared/api/masterSchemas.mjs";
 import type { z } from "zod";
 
-export type ReferenceUnit = z.infer<typeof unitPaginatorSchema>["data"][number];
-export type HsnSacCode = z.infer<typeof hsnSacPaginatorSchema>["data"][number];
 export type TaxRate = z.infer<typeof taxRatePaginatorSchema>["data"][number];
 export type ReferencePage<T> = {
   data: T[];
@@ -25,45 +17,17 @@ export type ReferencePage<T> = {
   total: number;
 };
 export type ReferencePageParams = { page: number; per_page: number };
-export type UnitInput = z.input<typeof unitInputSchema>;
-export type HsnSacInput = z.input<typeof hsnSacInputSchema>;
 export type TaxRateInput = z.input<typeof taxRateInputSchema>;
 
-type Resource = "units" | "hsn-sac-codes" | "tax-rates";
+type Resource = "tax-rates";
 type CacheEntry = { etag: string; data: unknown };
 
 export interface ReferenceDataSource {
-  listUnits(
-    companyId: string,
-    params: ReferencePageParams,
-    signal?: AbortSignal,
-  ): Promise<ReferencePage<ReferenceUnit>>;
-  listHsnSacCodes(
-    companyId: string,
-    params: ReferencePageParams,
-    signal?: AbortSignal,
-  ): Promise<ReferencePage<HsnSacCode>>;
   listTaxRates(
     companyId: string,
     params: ReferencePageParams,
     signal?: AbortSignal,
   ): Promise<ReferencePage<TaxRate>>;
-  createUnit(companyId: string, input: UnitInput): Promise<ReferenceUnit>;
-  updateUnit(
-    companyId: string,
-    id: string,
-    input: UnitInput,
-  ): Promise<ReferenceUnit>;
-  archiveUnit(companyId: string, id: string): Promise<void>;
-  restoreUnit(companyId: string, id: string): Promise<ReferenceUnit>;
-  createHsnSacCode(companyId: string, input: HsnSacInput): Promise<HsnSacCode>;
-  updateHsnSacCode(
-    companyId: string,
-    id: string,
-    input: HsnSacInput,
-  ): Promise<HsnSacCode>;
-  archiveHsnSacCode(companyId: string, id: string): Promise<void>;
-  restoreHsnSacCode(companyId: string, id: string): Promise<HsnSacCode>;
   createTaxRate(companyId: string, input: TaxRateInput): Promise<TaxRate>;
   updateTaxRate(
     companyId: string,
@@ -76,8 +40,6 @@ export interface ReferenceDataSource {
 
 const etagCache = new CompanyScopedCache();
 const resourceSchemas = {
-  units: { list: unitPaginatorSchema, item: referenceUnitSchema },
-  "hsn-sac-codes": { list: hsnSacPaginatorSchema, item: hsnSacCodeSchema },
   "tax-rates": { list: taxRatePaginatorSchema, item: taxRateSchema },
 } as const;
 
@@ -85,7 +47,7 @@ function contractError(): ApiError {
   return new ApiError({
     status: 502,
     kind: "contract",
-    message: "The server returned a malformed reference-data response.",
+    message: "The server returned a malformed tax-rate response.",
   });
 }
 
@@ -195,34 +157,6 @@ export class RealReferenceDataSource implements ReferenceDataSource {
     etagCache.clear();
   }
 
-  listUnits(
-    companyId: string,
-    params: ReferencePageParams,
-    signal?: AbortSignal,
-  ) {
-    return this.list(
-      companyId,
-      "units",
-      resourceSchemas.units.list,
-      params,
-      signal,
-    );
-  }
-
-  listHsnSacCodes(
-    companyId: string,
-    params: ReferencePageParams,
-    signal?: AbortSignal,
-  ) {
-    return this.list(
-      companyId,
-      "hsn-sac-codes",
-      resourceSchemas["hsn-sac-codes"].list,
-      params,
-      signal,
-    );
-  }
-
   listTaxRates(
     companyId: string,
     params: ReferencePageParams,
@@ -234,82 +168,6 @@ export class RealReferenceDataSource implements ReferenceDataSource {
       resourceSchemas["tax-rates"].list,
       params,
       signal,
-    );
-  }
-
-  async createUnit(companyId: string, input: UnitInput) {
-    return this.mutate(
-      companyId,
-      "units",
-      undefined,
-      "POST",
-      resourceSchemas.units.item,
-      unitInputSchema.parse(input),
-    );
-  }
-
-  async updateUnit(companyId: string, id: string, input: UnitInput) {
-    return this.mutate(
-      companyId,
-      "units",
-      id,
-      "PUT",
-      resourceSchemas.units.item,
-      unitInputSchema.parse(input),
-    );
-  }
-
-  archiveUnit(companyId: string, id: string) {
-    return this.archive(companyId, "units", id);
-  }
-
-  async restoreUnit(companyId: string, id: string) {
-    return this.mutate(
-      companyId,
-      "units",
-      id,
-      "PATCH",
-      resourceSchemas.units.item,
-      {
-        is_active: true,
-      },
-    );
-  }
-
-  async createHsnSacCode(companyId: string, input: HsnSacInput) {
-    return this.mutate(
-      companyId,
-      "hsn-sac-codes",
-      undefined,
-      "POST",
-      resourceSchemas["hsn-sac-codes"].item,
-      hsnSacInputSchema.parse(input),
-    );
-  }
-
-  async updateHsnSacCode(companyId: string, id: string, input: HsnSacInput) {
-    return this.mutate(
-      companyId,
-      "hsn-sac-codes",
-      id,
-      "PUT",
-      resourceSchemas["hsn-sac-codes"].item,
-      hsnSacInputSchema.parse(input),
-    );
-  }
-
-  archiveHsnSacCode(companyId: string, id: string) {
-    return this.archive(companyId, "hsn-sac-codes", id);
-  }
-
-  async restoreHsnSacCode(companyId: string, id: string) {
-    return this.mutate(
-      companyId,
-      "hsn-sac-codes",
-      id,
-      "PATCH",
-      resourceSchemas["hsn-sac-codes"].item,
-      { is_active: true },
     );
   }
 

@@ -279,14 +279,14 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.reference-data-form .form-grid,
+.tax-rates-form .form-grid,
 .item-form .form-grid,
 .variant-form .form-grid,
 .variant-draft {
   align-items: start;
 }
-.reference-data-form input:not([type="checkbox"]):not([type="radio"]),
-.reference-data-form select,
+.tax-rates-form input:not([type="checkbox"]):not([type="radio"]),
+.tax-rates-form select,
 .item-form input:not([type="checkbox"]):not([type="radio"]),
 .item-form select,
 .variant-form input:not([type="checkbox"]):not([type="radio"]),

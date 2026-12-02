@@ -559,7 +559,7 @@ function invoicePaymentStatus(document: SalesDocument): string {
 export function SalesListPage({ permissions, companyId, role }: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const requestedType = searchParams.get("document_type") ?? "sales_invoice";
+  const requestedType = searchParams.get("document_type") ?? "all";
   const typeParam = typeTabs.some((tab) => tab.value === requestedType)
     ? requestedType
     : historyOnlyDocumentTypes.includes(requestedType)
@@ -581,9 +581,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [previousCursors, setPreviousCursors] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(25);
-  const [density, setDensity] = useState<"comfortable" | "compact">(
-    "comfortable",
-  );
+  const [density, setDensity] = useState<"comfortable" | "compact">("compact");
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
     null,
   );
@@ -716,7 +714,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   };
 
   const hasFilters =
-    typeParam !== "sales_invoice" ||
+    typeParam !== "all" ||
     statusParam !== "all" ||
     partyParam !== "" ||
     fromDate !== "" ||
@@ -2336,7 +2334,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           ) : null}
           {canManage &&
           document.status === "draft" &&
-          document.document_type !== "delivery_challan" ? (
+          document.document_type !== "delivery_challan" &&
+          document.document_type !== "sales_return" ? (
             <button
               type="button"
               className="sx-btn sx-btn-primary"
@@ -3013,7 +3012,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         setSavedDocument(row);
         if (
           row.status !== "draft" ||
-          row.document_type === "delivery_challan"
+          row.document_type === "delivery_challan" ||
+          row.document_type === "sales_return"
         ) {
           setReadOnly(true);
           return;
@@ -3072,7 +3072,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   }, [companyId, id, setNotes, setTerms]);
 
   useEffect(() => {
-    if (isSalesDocumentCreationType(documentType)) return undefined;
+    if (documentType !== "sales_return") return undefined;
     const controller = new AbortController();
     void getProductDataSource()
       .then(async (source) => {
@@ -3102,7 +3102,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   }, [companyId, documentType]);
 
   useEffect(() => {
-    if (isSalesDocumentCreationType(documentType)) return undefined;
+    if (documentType !== "sales_return") return undefined;
     const uncachedProducts = selectedProducts.filter(
       (product) => !Object.hasOwn(variantsByProduct, product.id),
     );
@@ -3172,9 +3172,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       lines.some((line) => line.variant_id === variant.id),
   );
 
-  const usesManualLineInput = (line: LineDraft) =>
-    isSalesDocumentCreationType(documentType) ||
-    (documentType === "sales_order" && line.manual_item);
+  const usesManualLineInput = () =>
+    isSalesDocumentCreationType(documentType) || documentType === "sales_order";
 
   const payload = (): SalesCreateInput => {
     const common = {
@@ -3256,9 +3255,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         copy_type: copyType,
         warehouse_id: warehouseId || undefined,
         reference: reference || undefined,
-        lines: lines.map((line) =>
-          line.manual_item ? manualLineInput(line) : catalogLineInput(line),
-        ),
+        lines: lines.map(manualLineInput),
       };
     }
 
@@ -3285,7 +3282,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       return;
     }
     const missingDetailsIndex = lines.findIndex(
-      (line) => usesManualLineInput(line) && !line.item_name.trim(),
+      (line) => usesManualLineInput() && !line.item_name.trim(),
     );
     if (missingDetailsIndex >= 0) {
       setFieldErrors({
@@ -3296,7 +3293,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       return;
     }
     const missingVariantIndex = lines.findIndex(
-      (line) => !usesManualLineInput(line) && !line.variant_id,
+      (line) => !usesManualLineInput() && !line.variant_id,
     );
     if (missingVariantIndex >= 0) {
       setFieldErrors({
@@ -3467,7 +3464,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           <div className="sx-alert is-info" role="status">
             {savedDocument?.document_type === "delivery_challan"
               ? "This historical delivery challan is read-only."
-              : "This document is not a draft. Issued and cancelled documents are read-only."}
+              : savedDocument?.document_type === "sales_return"
+                ? "Sales returns are read-only. Historical return records remain available."
+                : "This document is not a draft. Issued and cancelled documents are read-only."}
           </div>
           <button
             type="button"
@@ -3799,7 +3798,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 </button>
               </div>
               {lines.map((line, index) => {
-                const manualLine = usesManualLineInput(line);
+                const manualLine = usesManualLineInput();
                 const productVariants = variants.filter(
                   (variant) => variant.product_id === line.product_id,
                 );

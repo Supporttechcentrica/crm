@@ -6,7 +6,9 @@ export function validSalesConversionTargets(
   canManage: boolean,
 ): string[] {
   if (!canManage || document.status !== "issued") return [];
-  return allowedConversionTargets(document.document_type);
+  return allowedConversionTargets(document.document_type).filter(
+    (target) => target !== "sales_return",
+  );
 }
 
 function quantityUnits(value: string): bigint | null {

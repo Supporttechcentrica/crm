@@ -107,16 +107,10 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         permission: "party.view",
       },
       {
-        label: "Reference data",
+        label: "Tax rates",
         to: "/masters/reference-data",
         icon: "⌘",
         anyOf: ["master.view", "master.manage"],
-      },
-      {
-        label: "Items",
-        to: "/masters/items",
-        icon: "▣",
-        anyOf: ["product.view", "product.manage"],
       },
       {
         label: "Data exchange",
@@ -183,18 +177,13 @@ const pageDetails: Record<
     group: "Masters",
   },
   "/masters/reference-data": {
-    title: "Reference data",
-    description: "Manage units, HSN/SAC codes, and company tax rates.",
+    title: "Tax rates",
+    description: "Manage company tax rates used by invoices.",
     group: "Masters",
   },
   "/masters/data-exchange": {
     title: "Data exchange",
-    description: "Export and import company parties and items.",
-    group: "Masters",
-  },
-  "/masters/items": {
-    title: "Items",
-    description: "Search and manage products and services.",
+    description: "Export and import company parties.",
     group: "Masters",
   },
   "/admin/team": {
@@ -211,11 +200,6 @@ const pageDetails: Record<
     title: "Company settings",
     description: "Review and update company business details and logo.",
     group: "Admin",
-  },
-  "/masters/items/new": {
-    title: "New item",
-    description: "Create a product or service using configured reference data.",
-    group: "Masters",
   },
   "/money/receipts": {
     title: "Receipts",
@@ -343,18 +327,12 @@ export function AppShell({
                   description: "View customer or vendor master details.",
                   group: "Masters",
                 }
-              : location.pathname.startsWith("/masters/items/")
-                ? {
-                    title: "Item",
-                    description: "View and manage an item and its variants.",
-                    group: "Masters",
-                  }
-                : {
-                    title: "Page not found",
-                    description:
-                      "We could not find this page in the finance workspace.",
-                    group: "Workspace",
-                  });
+              : {
+                  title: "Page not found",
+                  description:
+                    "We could not find this page in the finance workspace.",
+                  group: "Workspace",
+                });
   const invoiceListPage = location.pathname === "/invoices";
   const invoiceBuilderPage =
     location.pathname === "/invoices/new" ||

@@ -121,20 +121,6 @@ export type ProductInputOutput = Omit<
   variants?: ProductVariantInputOutput[];
 };
 
-export type UnitInput = {
-  code: string;
-  name: string;
-  symbol?: string | null;
-  is_active?: boolean;
-};
-
-export type HsnSacInput = {
-  code: string;
-  type: "hsn" | "sac";
-  description?: string | null;
-  is_active?: boolean;
-};
-
 export type TaxRateInput = {
   name: string;
   type: "gst" | "cess" | "tds" | "tcs";
@@ -189,23 +175,7 @@ export const productVariantInputSchema: ZodType<
 export const referenceUnitSchema: ZodType<ReferenceUnit>;
 export const hsnSacCodeSchema: ZodType<HsnSacCode>;
 export const taxRateSchema: ZodType<TaxRate>;
-export const unitInputSchema: ZodType<UnitInput, UnitInput>;
-export const hsnSacInputSchema: ZodType<HsnSacInput, HsnSacInput>;
 export const taxRateInputSchema: ZodType<TaxRateInputOutput, TaxRateInput>;
-export const unitPaginatorSchema: ZodType<{
-  data: ReferenceUnit[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-}>;
-export const hsnSacPaginatorSchema: ZodType<{
-  data: HsnSacCode[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-}>;
 export const taxRatePaginatorSchema: ZodType<{
   data: TaxRate[];
   current_page: number;
@@ -213,6 +183,4 @@ export const taxRatePaginatorSchema: ZodType<{
   per_page: number;
   total: number;
 }>;
-export const unitEnvelopeSchema: ZodType<{ data: ReferenceUnit }>;
-export const hsnSacEnvelopeSchema: ZodType<{ data: HsnSacCode }>;
 export const taxRateEnvelopeSchema: ZodType<{ data: TaxRate }>;

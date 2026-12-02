@@ -29,7 +29,7 @@ describe("real data exchange source", () => {
 
   it.each([
     ["parties", "csv"],
-    ["products", "xlsx"],
+    ["parties", "xlsx"],
   ] as const)(
     "downloads %s as %s using authenticated company scope",
     async (kind, format) => {
@@ -97,8 +97,8 @@ describe("real data exchange source", () => {
     await expect(
       source.importFile(
         "C-101",
-        "products",
-        new File(["csv"], "products.csv"),
+        "parties",
+        new File(["csv"], "parties.csv"),
         new AbortController().signal,
       ),
     ).resolves.toBeNull();
@@ -109,8 +109,8 @@ describe("real data exchange source", () => {
     await expect(
       source.importFile(
         "C-101",
-        "products",
-        new File(["csv"], "products.csv"),
+        "parties",
+        new File(["csv"], "parties.csv"),
         new AbortController().signal,
       ),
     ).rejects.toBeInstanceOf(DataExchangeContractError);

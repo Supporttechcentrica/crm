@@ -189,12 +189,10 @@ function saveText(text: string, fileName: string, type: string) {
 }
 
 function ExportControls({
-  kind,
   companyName,
   disabled,
   exportFile,
 }: {
-  kind: ExchangeKind;
   companyName: string;
   disabled: boolean;
   exportFile: (kind: ExchangeKind, format: ExchangeFormat) => Promise<Blob>;
@@ -221,8 +219,8 @@ function ExportControls({
     setError("");
     setStatus("");
     try {
-      const blob = await exportFile(kind, format);
-      const fileName = createExportFileName(kind, companyName, format);
+      const blob = await exportFile("parties", format);
+      const fileName = createExportFileName("parties", companyName, format);
       saveBlob(blob, fileName);
       setStatus(`Downloaded ${fileName}.`);
     } catch (caught) {
@@ -237,7 +235,7 @@ function ExportControls({
   };
 
   return (
-    <section className="exchange-section" aria-label={`${kind} export`}>
+    <section className="exchange-section" aria-label="parties export">
       <header className="exchange-section-heading">
         <div>
           <h3>Export</h3>
@@ -276,11 +274,9 @@ function ExportControls({
 }
 
 function ImportControls({
-  kind,
   disabled,
   importFile,
 }: {
-  kind: ExchangeKind;
   disabled: boolean;
   importFile: (
     kind: ExchangeKind,
@@ -323,7 +319,7 @@ function ImportControls({
       const format = validateImportFile(nextFile.name, nextFile.size);
       const nextParsed =
         format === "csv"
-          ? parseCsvContent(await readFileAsText(nextFile), kind)
+          ? parseCsvContent(await readFileAsText(nextFile), "parties")
           : null;
       if (sequence !== validationSequence.current) return;
       setFile(nextFile);
@@ -359,11 +355,11 @@ function ImportControls({
     setValidationErrors(null);
     setSuccess("");
     try {
-      const result = await importFile(kind, file);
+      const result = await importFile("parties", file);
       const importedCount = result?.imported_count;
       setSuccess(
         typeof importedCount === "number" && Number.isFinite(importedCount)
-          ? `${importedCount} ${kind === "parties" ? "parties" : "items"} imported`
+          ? `${importedCount} parties imported`
           : "Import completed",
       );
       setFile(null);
@@ -393,8 +389,8 @@ function ImportControls({
 
   const downloadTemplate = () =>
     saveText(
-      generateCsvTemplate(kind),
-      `${kind}-template.csv`,
+      generateCsvTemplate("parties"),
+      "parties-template.csv",
       "text/csv;charset=utf-8",
     );
 
@@ -402,7 +398,7 @@ function ImportControls({
     if (!validationErrors) return;
     saveText(
       createErrorReportCsv(validationErrors.rows),
-      `${kind}-import-errors.csv`,
+      "parties-import-errors.csv",
       "text/csv;charset=utf-8",
     );
   };
@@ -411,7 +407,7 @@ function ImportControls({
     parsed === null ? [] : maskPreviewRows(parsed.headers, parsed.rows);
 
   return (
-    <section className="exchange-section" aria-label={`${kind} import`}>
+    <section className="exchange-section" aria-label="parties import">
       <header className="exchange-section-heading">
         <div>
           <h3>Import</h3>
@@ -433,7 +429,7 @@ function ImportControls({
         role="group"
         onDragOver={(event) => event.preventDefault()}
         onDrop={onDrop}
-        aria-label={`Choose or drop a ${kind} file`}
+        aria-label="Choose or drop a parties file"
       >
         <label>
           <span>Choose a .csv or .xlsx file</span>
@@ -533,10 +529,7 @@ function ImportControls({
       )}
       {success && (
         <p role="status">
-          {success} —{" "}
-          <Link to={kind === "parties" ? "/masters/parties" : "/masters/items"}>
-            view records
-          </Link>
+          {success} — <Link to="/masters/parties">view records</Link>
         </p>
       )}
       {file && !disabled && !success && (
@@ -556,9 +549,9 @@ function ImportControls({
             className="system-dialog"
             role="dialog"
             aria-modal="true"
-            aria-labelledby={`${kind}-confirm-title`}
+            aria-labelledby="parties-confirm-title"
           >
-            <h4 id={`${kind}-confirm-title`}>Confirm import</h4>
+            <h4 id="parties-confirm-title">Confirm import</h4>
             <p>
               This creates new records only. Existing records are not updated or
               merged. If any row is invalid, nothing is imported.
@@ -620,54 +613,41 @@ export default function DataExchangePage({
         </p>
       )}
       <div className="exchange-grid">
-        {(["parties", "products"] as const).map((kind) => (
-          <article
-            className="panel exchange-card"
-            key={kind}
-            aria-labelledby={`${kind}-exchange-title`}
-          >
-            <header className="exchange-card-header">
-              <div>
-                <p className="exchange-card-eyebrow">Company records</p>
-                <h2 id={`${kind}-exchange-title`}>
-                  {kind === "parties" ? "Parties" : "Items"}
-                </h2>
-                <p className="exchange-card-description">
-                  {kind === "parties"
-                    ? "Customers and vendors, including contact details."
-                    : "Products and services with unit and tax references."}
-                </p>
-              </div>
-            </header>
-            {canExport ? (
-              <ExportControls
-                kind={kind}
-                companyName={companyName}
-                disabled={
-                  exchange.sourceLoading || Boolean(exchange.sourceError)
-                }
-                exportFile={exchange.exportFile}
-              />
-            ) : (
-              <p className="field-hint">
-                Export is unavailable without data_exchange.view permission.
+        <article
+          className="panel exchange-card"
+          aria-labelledby="parties-exchange-title"
+        >
+          <header className="exchange-card-header">
+            <div>
+              <p className="exchange-card-eyebrow">Company records</p>
+              <h2 id="parties-exchange-title">Parties</h2>
+              <p className="exchange-card-description">
+                Customers and vendors, including contact details.
               </p>
-            )}
-            {canImport ? (
-              <ImportControls
-                kind={kind}
-                disabled={
-                  exchange.sourceLoading || Boolean(exchange.sourceError)
-                }
-                importFile={exchange.importFile}
-              />
-            ) : (
-              <p className="field-hint">
-                Import is unavailable without data_exchange.manage permission.
-              </p>
-            )}
-          </article>
-        ))}
+            </div>
+          </header>
+          {canExport ? (
+            <ExportControls
+              companyName={companyName}
+              disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
+              exportFile={exchange.exportFile}
+            />
+          ) : (
+            <p className="field-hint">
+              Export is unavailable without data_exchange.view permission.
+            </p>
+          )}
+          {canImport ? (
+            <ImportControls
+              disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
+              importFile={exchange.importFile}
+            />
+          ) : (
+            <p className="field-hint">
+              Import is unavailable without data_exchange.manage permission.
+            </p>
+          )}
+        </article>
       </div>
       <p className="notice-box exchange-policy-note">
         Downloaded files are saved on this computer. Handle them according to

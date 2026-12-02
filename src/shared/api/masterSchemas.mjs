@@ -175,37 +175,6 @@ export const productInputSchema = z
 
 export const productEnvelopeSchema = z.object({ data: productSchema });
 
-export const unitInputSchema = z.object({
-  code: z.string().trim().min(1),
-  name: z.string().trim().min(1),
-  symbol: z.string().trim().nullable().optional(),
-  is_active: z.boolean().optional(),
-});
-
-export const hsnSacInputSchema = z
-  .object({
-    code: z.string().trim(),
-    type: z.enum(["hsn", "sac"]),
-    description: z.string().trim().nullable().optional(),
-    is_active: z.boolean().optional(),
-  })
-  .superRefine((value, context) => {
-    const valid =
-      value.type === "hsn"
-        ? /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/.test(value.code)
-        : /^\d{6}$/.test(value.code);
-    if (!valid) {
-      context.addIssue({
-        code: "custom",
-        path: ["code"],
-        message:
-          value.type === "hsn"
-            ? "HSN must contain 2, 4, 6, or 8 digits."
-            : "SAC must contain exactly 6 digits.",
-      });
-    }
-  });
-
 export const taxRateInputSchema = z.object({
   name: z.string().trim().min(1),
   type: z.enum(["gst", "cess", "tds", "tcs"]),
@@ -223,20 +192,10 @@ export const taxRateInputSchema = z.object({
   is_active: z.boolean().optional(),
 });
 
-export const unitPaginatorSchema = paginatorSchema.extend({
-  data: z.array(referenceUnitSchema),
-});
-
-export const hsnSacPaginatorSchema = paginatorSchema.extend({
-  data: z.array(hsnSacCodeSchema),
-});
-
 export const taxRatePaginatorSchema = paginatorSchema.extend({
   data: z.array(taxRateSchema),
 });
 
-export const unitEnvelopeSchema = z.object({ data: referenceUnitSchema });
-export const hsnSacEnvelopeSchema = z.object({ data: hsnSacCodeSchema });
 export const taxRateEnvelopeSchema = z.object({ data: taxRateSchema });
 
 export const stateSchema = z.object({

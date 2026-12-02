@@ -87,9 +87,11 @@ describe("dashboard page", () => {
     );
 
     expect(
-      (await screen.findAllByText(
-        "CGST ₹ 45.00 · SGST ₹ 45.00 · IGST ₹ 0.00 · Cess ₹ 0.00",
-      )).length,
+      (
+        await screen.findAllByText(
+          "CGST ₹ 45.00 · SGST ₹ 45.00 · IGST ₹ 0.00 · Cess ₹ 0.00",
+        )
+      ).length,
     ).toBeGreaterThan(0);
     expect(
       screen.getByRole("heading", { name: "Your finance snapshot" }),
@@ -170,10 +172,7 @@ describe("dashboard page", () => {
     ).toHaveAttribute("href", "/invoices?status=draft");
     expect(
       screen.getByRole("link", { name: /Invoices without due date/ }),
-    ).toHaveAttribute(
-      "href",
-      "/invoices?status=issued&attention=no-due-date",
-    );
+    ).toHaveAttribute("href", "/invoices?status=issued&attention=no-due-date");
   });
 
   it("renders supported cash flow buckets in the company currency and preserves zero values", async () => {
@@ -198,9 +197,7 @@ describe("dashboard page", () => {
     );
     expect(cashFlowDetails.getByText("₹ 0.00")).toBeVisible();
     expect(cashFlowDetails.getByText("₹ 125.50")).toBeVisible();
-    expect(
-      screen.getByText("INR · 2026-11-01 to 2026-11-27"),
-    ).toBeVisible();
+    expect(screen.getByText("INR · 2026-11-01 to 2026-11-27")).toBeVisible();
     expect(
       cashFlowDetails.getByRole("columnheader", { name: "Money in" }),
     ).toBeVisible();
@@ -323,13 +320,10 @@ describe("dashboard page", () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ message: "Dashboard service failed" }),
-          {
-            status: 503,
-            headers: { "content-type": "application/json" },
-          },
-        ),
+        new Response(JSON.stringify({ message: "Dashboard service failed" }), {
+          status: 503,
+          headers: { "content-type": "application/json" },
+        }),
       )
       .mockImplementation(async (_input, init) => responseWithMetrics(init));
     vi.stubGlobal("fetch", fetchMock);
@@ -385,10 +379,9 @@ describe("dashboard page", () => {
       "href",
       "/masters/parties/new",
     );
-    expect(screen.getByRole("link", { name: /Add Product/ })).toHaveAttribute(
-      "href",
-      "/masters/items/new",
-    );
+    expect(
+      screen.queryByRole("link", { name: /Add Product/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Export Data/ })).toHaveAttribute(
       "href",
       "/masters/data-exchange",

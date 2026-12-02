@@ -11,7 +11,7 @@ import {
 } from "../features/masters/dataExchangeLogic";
 
 describe("data exchange templates", () => {
-  it.each(["parties", "products"] as const)(
+  it.each(["parties"] as const)(
     "uses the documented %s columns and a fake sample row",
     (kind) => {
       const lines = generateCsvTemplate(kind).split("\r\n");
@@ -39,12 +39,12 @@ describe("CSV parsing", () => {
   });
 
   it("ignores empty lines, strips a BOM, and counts only data rows", () => {
-    const header = DATA_EXCHANGE_HEADERS.products.join(",");
+    const header = DATA_EXCHANGE_HEADERS.parties.join(",");
     const parsed = parseCsvContent(
-      `\uFEFF${header}\r\n\r\nproduct,Example,SKU,Description,unit,hsn,tax,none\r\n`,
-      "products",
+      `\uFEFF${header}\r\n\r\ncustomer,Example,Legal,27AAAAA0000A1Z5,a@example.test,1234567890,27\r\n`,
+      "parties",
     );
-    expect(parsed.headers).toEqual(DATA_EXCHANGE_HEADERS.products);
+    expect(parsed.headers).toEqual(DATA_EXCHANGE_HEADERS.parties);
     expect(parsed.rows).toHaveLength(1);
   });
 
@@ -130,17 +130,17 @@ describe("CSV parsing", () => {
 describe("file selection and preview masking", () => {
   it.each([
     ["parties.CSV", 1, "csv"],
-    ["products.XLSX", 1, "xlsx"],
-    ["products.xlsx", 2 * 1024 * 1024, "xlsx"],
+    ["records.XLSX", 1, "xlsx"],
+    ["records.xlsx", 2 * 1024 * 1024, "xlsx"],
   ] as const)("accepts %s at the size boundary", (name, size, format) => {
     expect(validateImportFile(name, size)).toBe(format);
   });
 
   it.each([
-    ["products.xls", 10, "Choose a .csv or .xlsx"],
+    ["records.xls", 10, "Choose a .csv or .xlsx"],
     ["no-extension", 10, "Choose a .csv or .xlsx"],
-    ["products.csv", 0, "file is empty"],
-    ["products.csv", 2 * 1024 * 1024 + 1, "no larger than 2 MB"],
+    ["records.csv", 0, "file is empty"],
+    ["records.csv", 2 * 1024 * 1024 + 1, "no larger than 2 MB"],
   ])("rejects %s with invalid file metadata", (name, size, message) => {
     expect(() => validateImportFile(name, size)).toThrow(message);
   });
@@ -292,10 +292,10 @@ it("creates a dated export name with a sanitised company name", () => {
   ).toBe("parties-munchen-co-finance-2025-02-03.csv");
   expect(
     createExportFileName(
-      "products",
+      "parties",
       " & ",
       "xlsx",
       new Date("2025-02-03T12:00:00Z"),
     ),
-  ).toBe("products-company-2025-02-03.xlsx");
+  ).toBe("parties-company-2025-02-03.xlsx");
 });

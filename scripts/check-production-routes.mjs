@@ -12,9 +12,8 @@ async function collectFiles(directory) {
   return files;
 }
 
-const forbiddenRoutes = ["accounting"];
+const forbiddenRoutes = ["accounting", "masters/items"];
 const requiredRoutes = [
-  "/masters/items",
   "/masters/reference-data",
   "/masters/data-exchange",
   "/admin/team",
@@ -120,5 +119,5 @@ if (
 
 process.stdout.write(
   "Production invoice route allow-list exact: invoices, invoices/new, invoices/:id/edit, invoices/:id. Legacy invoice routes redirect to the live workspace.\n" +
-    "Production routes present: /accounting/journals, /masters/items, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/company-settings. The accounting preview remains hidden; normal 404 state is present.\n",
+    "Production routes present: /accounting/journals, /masters/reference-data, /masters/data-exchange, /admin/team, /admin/financial-years, /admin/company-settings. The accounting preview remains hidden; normal 404 state is present.\n",
 );
