@@ -331,6 +331,12 @@ h1 {
   border-radius: 2px;
 }
 
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus {
+  outline: none;
+  box-shadow: none;
+}
+
 h2 {
   margin-bottom: 8px;
   font-size: 16px;
