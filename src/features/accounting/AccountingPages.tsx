@@ -399,7 +399,7 @@ function JournalsPanel({ manage }: { manage: boolean }) {
                     <span
                       className={`master-status ${journal.status === "posted" ? "is-active" : "is-archived"}`}
                     >
-                      {journal.status}
+                      {journal.status === "posted" ? "Issued" : journal.status}
                     </span>
                   </td>
                   <td>{formatIndianRupees(debitTotal)}</td>

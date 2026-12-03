@@ -41,7 +41,7 @@ type NavItem = {
 const navGroups: Array<{ label: string; items: NavItem[] }> = [
   {
     label: "Overview",
-    items: [{ label: "Dashboard", to: "/dashboard", icon: "▦" }],
+    items: [{ label: "Dashboard", to: "/dashboard", icon: "dashboard" }],
   },
   {
     label: "Sales",
@@ -49,7 +49,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       {
         label: "Invoices",
         to: "/invoices",
-        icon: "▤",
+        icon: "invoice",
         permission: "sales.view",
       },
     ],
@@ -60,7 +60,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       {
         label: "Record Payment",
         to: "/money/receipts",
-        icon: "↔",
+        icon: "receipt",
         permission: "payment.view",
       },
       ...(import.meta.env.DEV &&
@@ -69,7 +69,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
             {
               label: "Payments",
               to: "/accounting",
-              icon: "₪",
+              icon: "payments",
               permission: "accounting.view" as Permission,
             },
           ]
@@ -82,7 +82,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       {
         label: "Journal vouchers",
         to: "/accounting/journals",
-        icon: "≡",
+        icon: "journal",
         permission: "accounting.view",
       },
     ],
@@ -165,6 +165,46 @@ function NavIcon({ name }: { name: string }) {
   };
 
   const icons: Record<string, ReactNode> = {
+    dashboard: (
+      <svg {...svgProps}>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="5" rx="1.5" />
+        <rect x="14" y="12" width="7" height="9" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    ),
+    invoice: (
+      <svg {...svgProps}>
+        <path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
+        <path d="M14 3.5v4h4M8 12h8M8 16h8" />
+      </svg>
+    ),
+    receipt: (
+      <svg {...svgProps}>
+        <path d="M6 3.5h12v17l-3-1.8-3 1.8-3-1.8-3 1.8z" />
+        <path d="M9 8h6M9 11.5h6" />
+        <path d="M12 14v3m-1.5-1.5H13" />
+      </svg>
+    ),
+    payments: (
+      <svg {...svgProps}>
+        <rect x="3" y="5" width="18" height="14" rx="2.5" />
+        <path d="M3 9h18M7 14h4" />
+        <circle cx="17" cy="14" r="1.5" />
+      </svg>
+    ),
+    journal: (
+      <svg {...svgProps}>
+        <path d="M5 4.5h14v16H5a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2z" />
+        <path d="M7 4.5v16M11 9h5m-5 4h5m-5 4h4" />
+      </svg>
+    ),
+    signOut: (
+      <svg {...svgProps}>
+        <path d="M10 17l5-5-5-5m5 5H3" />
+        <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
+      </svg>
+    ),
     insights: (
       <svg {...svgProps}>
         <path d="M4 20V10m6 10V4m6 16v-7m4 7H2" />
@@ -378,14 +418,8 @@ export function AppShell({
   const location = useLocation();
   const { resolved: theme, setChoice } = useTheme();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(
-    () => sessionStorage.getItem("finance-crm:sidebar-collapsed") === "true",
-  );
+  const [collapsed, setCollapsed] = useState(false);
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-
-  useEffect(() => {
-    sessionStorage.setItem("finance-crm:sidebar-collapsed", String(collapsed));
-  }, [collapsed]);
   const page =
     pageDetails[location.pathname] ??
     (location.pathname.startsWith("/money/receipts/")
@@ -481,29 +515,27 @@ export function AppShell({
       </a>
       <aside className="sidebar">
         <div className="brand-wrap">
-          {!collapsed ? (
-            <img
-              className="brand-logo"
-              src="/centrica-one-logo.png"
-              alt="Centrica One — Smart Billing. Smarter Finance."
-            />
-          ) : (
-            <div className="brand-mark" aria-hidden="true">
-              <img src="/centrica-sidebar-symbol.png" alt="" />
-            </div>
-          )}
+          <button
+            type="button"
+            className="brand-toggle"
+            aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+            aria-expanded={!collapsed}
+            title={collapsed ? "Expand menu" : "Collapse menu"}
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            {!collapsed ? (
+              <img
+                className="brand-logo"
+                src="/centrica-one-logo.png"
+                alt=""
+              />
+            ) : (
+              <span className="brand-mark" aria-hidden="true">
+                <img src="/centrica-sidebar-symbol.png" alt="" />
+              </span>
+            )}
+          </button>
         </div>
-
-        <button
-          type="button"
-          className="ghost-button sidebar-toggle"
-          aria-label={collapsed ? "Expand sidebar" : undefined}
-          aria-expanded={!collapsed}
-          onClick={() => setCollapsed((value) => !value)}
-        >
-          <span aria-hidden="true">{collapsed ? "→" : "←"}</span>
-          {!collapsed ? <span>Collapse menu</span> : null}
-        </button>
 
         <nav aria-label="Primary navigation" className="nav">
           {navGroups
@@ -556,16 +588,20 @@ export function AppShell({
                 })}
               </div>
             ))}
-        </nav>
-
-        {!collapsed ? (
-          <footer className="sidebar-footer">
-            <strong>Centrica One</strong>
-            <span className="version-label">
-              Smart Billing. Smarter Finance.
+          <button
+            type="button"
+            className="nav-link nav-sign-out"
+            aria-label={collapsed ? "Sign out" : undefined}
+            onClick={onLogout}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              <NavIcon name="signOut" />
             </span>
-          </footer>
-        ) : null}
+            {!collapsed ? (
+              <span className="nav-link-label">Sign out</span>
+            ) : null}
+          </button>
+        </nav>
       </aside>
 
       <main className="main-content" id="main-content">

@@ -20,6 +20,9 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   getDataSource: vi.fn(),
+  getCompanySettingsDataSource: vi.fn(),
+  getCompanyProfile: vi.fn(),
+  getCompanySellerSettings: vi.fn(),
   getPartyDataSource: vi.fn(),
   getPaymentDataSource: vi.fn(),
   listPaymentMethods: vi.fn(),
@@ -32,15 +35,22 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  uploadDocument: vi.fn(),
+  listDocuments: vi.fn(),
   post: vi.fn(),
   deleteDraft: vi.fn(),
   generatePdfBlob: vi.fn(),
   downloadGeneratedPdf: vi.fn(),
+  printHtmlDocument: vi.fn(),
   uploadGeneratedPdf: vi.fn(),
 }));
 
 vi.mock("../features/accounting/journalDataSource", () => ({
   getJournalDataSource: mocks.getDataSource,
+}));
+
+vi.mock("../features/admin/companySettingsDataSource", () => ({
+  getCompanySettingsDataSource: mocks.getCompanySettingsDataSource,
 }));
 
 vi.mock("../features/masters/partyDataSource", () => ({
@@ -59,6 +69,7 @@ vi.mock("../features/sales/frontendPdf", async () => {
     ...actual,
     generateFrontendPdfBlob: mocks.generatePdfBlob,
     downloadFrontendPdf: mocks.downloadGeneratedPdf,
+    printHtmlDocument: mocks.printHtmlDocument,
   };
 });
 
@@ -164,8 +175,15 @@ const source = {
   get: mocks.get,
   create: mocks.create,
   update: mocks.update,
+  uploadDocument: mocks.uploadDocument,
+  listDocuments: mocks.listDocuments,
   post: mocks.post,
   deleteDraft: mocks.deleteDraft,
+};
+
+const companySettingsSource = {
+  getProfile: mocks.getCompanyProfile,
+  getSellerSettings: mocks.getCompanySellerSettings,
 };
 
 function entryForInput(
@@ -282,6 +300,23 @@ async function fillBalancedDraft(secondAccountValue = "account:income") {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getDataSource.mockResolvedValue(source);
+  mocks.getCompanySettingsDataSource.mockReturnValue(companySettingsSource);
+  mocks.getCompanyProfile.mockResolvedValue({
+    legal_name: "Centrica One Finance Limited",
+    trade_name: "Centrica One",
+    address: "12 Finance Street",
+    state_code: "MH",
+    postal_code: "400001",
+    gstin: "27ABCDE1234F1Z5",
+    pan: "ABCDE1234F",
+    company_code: "CO-01",
+    email: "finance@example.test",
+    phone: "+91 22 1234 5678",
+    website: "centricaone.example",
+  });
+  mocks.getCompanySellerSettings.mockResolvedValue({
+    logo_data_uri: null,
+  });
   mocks.getPartyDataSource.mockResolvedValue({ list: mocks.listParties });
   mocks.getPaymentDataSource.mockResolvedValue({
     paymentMethods: mocks.listPaymentMethods,
@@ -345,6 +380,7 @@ beforeEach(() => {
     async (_companyId: string, id: string, input: JournalUpdateInput) =>
       entryForInput(id, input),
   );
+  mocks.uploadDocument.mockResolvedValue(undefined);
   mocks.post.mockResolvedValue({
     responseStatus: 200,
     journal: {
@@ -356,10 +392,14 @@ beforeEach(() => {
     },
   });
   mocks.deleteDraft.mockResolvedValue(undefined);
+  mocks.listDocuments.mockResolvedValue([]);
   mocks.generatePdfBlob.mockResolvedValue(
     new Blob(["pdf"], { type: "application/pdf" }),
   );
-  mocks.uploadGeneratedPdf.mockResolvedValue(undefined);
+  mocks.uploadGeneratedPdf.mockResolvedValue({
+    id: "saved-1",
+    emailSent: false,
+  });
   vi.spyOn(window, "confirm").mockReturnValue(true);
   vi.spyOn(window, "print").mockImplementation(() => undefined);
 });
@@ -403,7 +443,7 @@ describe("journal voucher list and permissions", () => {
   it("updates URL-backed filters and page-number pagination", async () => {
     renderAt("/accounting/journals?page=2");
     await screen.findByText("Opening entry");
-    fireEvent.click(screen.getByRole("button", { name: "Posted" }));
+    fireEvent.click(screen.getByRole("button", { name: "Issued" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current route").textContent).toContain(
         "status=posted",
@@ -418,6 +458,30 @@ describe("journal voucher list and permissions", () => {
         "page=2",
       ),
     );
+  });
+
+  it("uses issued wording for the posted voucher status", async () => {
+    mocks.list.mockResolvedValue({
+      data: [
+        {
+          ...baseEntry,
+          status: "posted",
+          document_number: "JV-2026-27-000001",
+          posted_at: "2026-04-02T10:00:00.000Z",
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 1,
+    });
+    renderAt("/accounting/journals");
+
+    expect(await screen.findAllByText("Issued")).not.toHaveLength(0);
+    expect(
+      screen.getByRole("columnheader", { name: "Issued at" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Posted")).not.toBeInTheDocument();
   });
 
   it("renders posted metadata and applies financial-year and page-size filters", async () => {
@@ -437,7 +501,7 @@ describe("journal voucher list and permissions", () => {
     });
     renderAt("/accounting/journals?from_date=2026-04-01&to_date=2026-04-30");
     expect(await screen.findByText("JV-2026-27-000001")).toBeVisible();
-    expect(screen.getAllByText("Posted").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Issued").length).toBeGreaterThan(0);
     expect(screen.getByText("02 Apr 2026, 3:30 pm IST")).toBeVisible();
 
     fireEvent.change(screen.getByLabelText("Filter by financial year"), {
@@ -601,6 +665,17 @@ describe("journal voucher list and permissions", () => {
 });
 
 describe("journal voucher create and edit", () => {
+  it("shows a form skeleton while journal data is loading", () => {
+    mocks.getDataSource.mockReturnValue(new Promise(() => {}));
+    renderAt("/accounting/journals/new");
+
+    expect(screen.getByText("Loading journal voucher…")).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Loading journal voucher form" }),
+    ).toHaveAttribute("aria-busy", "true");
+    expect(document.querySelector(".jv-skeleton-field")).toBeInTheDocument();
+  });
+
   it("explains when no open financial year or selectable account is available", async () => {
     mocks.listAccounts.mockResolvedValueOnce({ data: [], capped: false });
     mocks.listOpenFinancialYears.mockResolvedValueOnce([]);
@@ -716,6 +791,34 @@ describe("journal voucher create and edit", () => {
     expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({
       payment_method: "bank_transfer",
     });
+  });
+
+  it("uploads a selected supporting document after saving the voucher", async () => {
+    renderAt("/accounting/journals/new");
+    await screen.findByLabelText(/^Narration/);
+    const file = new File(["voucher"], "supporting.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(screen.getByLabelText(/Attachment/), {
+      target: { files: [file] },
+    });
+    fireEvent.change(screen.getByLabelText("Attachment title"), {
+      target: { value: "Supporting schedule" },
+    });
+    await fillBalancedDraft();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() =>
+      expect(mocks.uploadDocument).toHaveBeenCalledWith(
+        "company-1",
+        "journal-created",
+        file,
+        "Supporting schedule",
+      ),
+    );
+    expect(
+      await screen.findByText("Draft and attachment saved."),
+    ).toBeVisible();
   });
 
   it("loads a saved payment method on the edit form and displays it on the voucher", async () => {
@@ -941,7 +1044,7 @@ describe("journal voucher create and edit", () => {
     await fillBalancedDraft();
     fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
     expect(window.confirm).toHaveBeenCalledWith(
-      "Posting assigns a voucher number, records the entry in the ledger and locks it. Posted vouchers cannot be edited or deleted.",
+      "Posting assigns a voucher number, records the entry in the ledger and locks it. Issued vouchers cannot be edited or deleted.",
     );
     expect(await screen.findByText("Submitted for approval")).toBeVisible();
     expect(mocks.create).toHaveBeenCalledTimes(1);
@@ -1126,7 +1229,7 @@ describe("journal voucher create and edit", () => {
     });
     renderAt("/accounting/journals/journal-1/edit");
     expect(
-      await screen.findByText("This voucher is posted and cannot be edited."),
+      await screen.findByText("This voucher is issued and cannot be edited."),
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "View voucher" })).toHaveAttribute(
       "href",
@@ -1191,21 +1294,65 @@ describe("journal voucher create and edit", () => {
 });
 
 describe("journal voucher details", () => {
-  it("downloads and uploads a journal PDF with the saved party email", async () => {
+  it("shows a detail skeleton while a voucher is loading", () => {
+    mocks.getDataSource.mockReturnValue(new Promise(() => {}));
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+
+    expect(screen.getByText("Loading journal voucher…")).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Loading journal voucher detail" }),
+    ).toHaveAttribute("aria-busy", "true");
+    expect(document.querySelector(".jv-skeleton-line")).toBeInTheDocument();
+  });
+
+  it("shows uploaded attachments but hides generated PDFs from supporting documents", async () => {
+    mocks.listDocuments.mockResolvedValueOnce([
+      {
+        id: "document-1",
+        title: "Supporting schedule",
+        file_name: "schedule.pdf",
+      },
+      {
+        id: "document-2",
+        title: "Journal Voucher PDF JV/26-27/0019",
+        file_name: "JV-2026-27-0019.pdf",
+      },
+      {
+        id: "document-3",
+        title: "Invoice PDF INV/26-27/0042",
+        file_name: "INV-2026-27-0042.pdf",
+      },
+      {
+        id: "document-4",
+        title: "Receipt PDF RCPT/26-27/0012",
+        file_name: "RCPT-2026-27-0012.pdf",
+      },
+    ]);
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+
+    expect(await screen.findByText("Supporting schedule")).toBeVisible();
+    expect(
+      screen.queryByText("Journal Voucher PDF JV/26-27/0019"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Invoice PDF INV/26-27/0042"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Receipt PDF RCPT/26-27/0012"),
+    ).not.toBeInTheDocument();
+    expect(mocks.listDocuments).toHaveBeenCalledWith(
+      "company-1",
+      "journal-1",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("downloads and uploads a journal PDF", async () => {
     mocks.get.mockResolvedValueOnce({
       ...baseEntry,
       status: "posted",
-      lines: [
-        {
-          ...baseEntry.lines[0],
-          party: {
-            id: "party-1",
-            display_name: "Acme Customer",
-            email: "buyer@example.test",
-          },
-        },
-        baseEntry.lines[1],
-      ],
+      document_number: "JV-2026-27-000001",
+      lines: [baseEntry.lines[0], baseEntry.lines[1]],
     });
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
 
@@ -1217,18 +1364,33 @@ describe("journal voucher details", () => {
     expect(mocks.generatePdfBlob).toHaveBeenCalledWith(
       expect.stringContaining("JOURNAL VOUCHER"),
     );
-    expect(mocks.downloadGeneratedPdf).toHaveBeenCalledWith(
-      expect.any(Blob),
-      "journal-voucher.pdf",
+    expect(mocks.generatePdfBlob).toHaveBeenCalledWith(
+      expect.stringContaining("Centrica One Finance Limited"),
     );
+    expect(mocks.generatePdfBlob).toHaveBeenCalledWith(
+      expect.stringContaining("27ABCDE1234F1Z5"),
+    );
+    expect(mocks.downloadGeneratedPdf).not.toHaveBeenCalled();
+    const [voucherHtml] = mocks.generatePdfBlob.mock.calls[0] as [string];
+    expect(mocks.printHtmlDocument).toHaveBeenCalledWith(voucherHtml);
     expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
       "company-1",
       expect.any(Blob),
-      "journal-voucher.pdf",
+      "JV-2026-27-000001.pdf",
       "journal_voucher",
       "journal-1",
-      "buyer@example.test",
     );
+    expect(
+      await screen.findByText(
+        "PDF uploaded; no email was sent because no recipient is available",
+      ),
+    ).toBeVisible();
+    expect(
+      screen
+        .getByRole("heading", { name: "Supporting documents" })
+        .closest("section")
+        ?.querySelector("ul"),
+    ).not.toBeInTheDocument();
   });
 
   it("prints posted vouchers and hides draft actions from view-only users", async () => {
@@ -1247,17 +1409,66 @@ describe("journal voucher details", () => {
     expect(
       screen.getByText("Amounts are as recorded by the server."),
     ).toBeVisible();
-    expect(screen.getByText("Prepared by")).toBeInTheDocument();
-    expect(screen.getByText("Authorized signature")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Print voucher" })).toBeVisible();
+    expect(screen.queryByText("Prepared by")).not.toBeInTheDocument();
+    expect(screen.queryByText("Authorized signature")).not.toBeInTheDocument();
+    expect(
+      screen
+        .getByRole("heading", { name: "Supporting documents" })
+        .closest("section"),
+    ).toHaveClass("jv-no-print");
+    expect(
+      screen
+        .getByText("Amounts are as recorded by the server.")
+        .closest("article")
+        ?.querySelector(".jv-print-issued"),
+    ).toHaveTextContent("Issued");
+    expect(screen.getByText("Powered by")).toBeInTheDocument();
+    expect(screen.getByAltText("Centrica One")).toHaveAttribute(
+      "src",
+      "/centrica-one-logo.png",
+    );
+    expect(
+      await screen.findByText("Centrica One Finance Limited"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("12 Finance Street, MH 400001"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("27ABCDE1234F1Z5")).toBeInTheDocument();
+    expect(screen.getByText("Issued by")).toBeInTheDocument();
+    expect(screen.getByText("Issued at")).toBeInTheDocument();
+    expect(screen.queryByText("Posted by")).not.toBeInTheDocument();
+    expect(screen.queryByText("Posted at")).not.toBeInTheDocument();
+    const printButton = await screen.findByRole("button", {
+      name: "Print voucher",
+    });
+    expect(printButton).toBeVisible();
+    expect(printButton).toBeEnabled();
     expect(
       screen.queryByRole("link", { name: "Edit draft" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Post voucher" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Print voucher" }));
-    expect(window.print).toHaveBeenCalledTimes(1);
+    fireEvent.click(printButton);
+    await waitFor(() =>
+      expect(mocks.printHtmlDocument).toHaveBeenCalledWith(
+        expect.stringContaining("JV-2026-27-000001"),
+      ),
+    );
+    expect(mocks.generatePdfBlob).not.toHaveBeenCalled();
+    expect(window.print).not.toHaveBeenCalled();
+  });
+
+  it("returns from an individual voucher to the journal list", async () => {
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+
+    fireEvent.click(
+      await screen.findByRole("link", { name: "Back to vouchers" }),
+    );
+
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/accounting/journals",
+    );
   });
 
   it("posts and deletes only draft vouchers for managers", async () => {
@@ -1456,8 +1667,10 @@ describe("journal voucher details", () => {
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
     expect(await screen.findByText("another-missing-account")).toBeVisible();
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
-    expect(screen.getByText("Prepared by")).toBeVisible();
-    expect(screen.getByText("Received / reviewed by")).toBeVisible();
+    expect(screen.queryByText("Prepared by")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Received / reviewed by"),
+    ).not.toBeInTheDocument();
   });
 
   it.each([

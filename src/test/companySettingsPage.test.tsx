@@ -37,7 +37,6 @@ vi.mock("../features/company/companyDataSource", () => ({
       companySettingsMocks.createCompany(...args),
   }),
 }));
-
 vi.mock("../features/payments/paymentDataSource", () => ({
   RealPaymentDataSource: class {
     depositAccounts(...args: unknown[]) {

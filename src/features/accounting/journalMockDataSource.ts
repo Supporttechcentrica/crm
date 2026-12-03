@@ -13,8 +13,10 @@ import type {
 import type {
   JournalAccount,
   JournalDetail,
+  JournalDocument,
   JournalFinancialYear,
 } from "./journalSchemas";
+import { journalDocumentFileError } from "./journalDocuments";
 
 const initialMockAccounts: JournalAccount[] = [
   {
@@ -90,6 +92,7 @@ let journals = initialJournals.map(cloneJournal);
 function cloneJournal(journal: JournalDetail): JournalDetail {
   return {
     ...journal,
+    documents: journal.documents?.map((document) => ({ ...document })),
     financial_year: journal.financial_year
       ? { ...journal.financial_year }
       : undefined,
@@ -258,7 +261,7 @@ export class MockJournalDataSource implements JournalDataSource {
     if (existing.status !== "draft") {
       throw new ApiError({
         status: 409,
-        message: "Posted vouchers cannot be changed.",
+        message: "Issued vouchers cannot be changed.",
       });
     }
     const updated = makeJournal(
@@ -272,13 +275,45 @@ export class MockJournalDataSource implements JournalDataSource {
     return cloneJournal(updated);
   }
 
+  async uploadDocument(
+    _companyId: string,
+    id: string,
+    file: File,
+    title?: string,
+  ): Promise<void> {
+    const journal = journals.find((item) => item.id === id);
+    if (!journal) throw missingJournal();
+    const fileError = journalDocumentFileError(file);
+    if (fileError) {
+      throw new ApiError({ status: 422, message: fileError });
+    }
+    const document: JournalDocument = {
+      id: `fake-journal-document-${Date.now()}`,
+      title: title?.trim() || null,
+      file_name: file.name,
+      mime_type: file.type,
+      size: file.size,
+      created_at: new Date().toISOString(),
+    };
+    journal.documents = [...(journal.documents ?? []), document];
+  }
+
+  async listDocuments(
+    _companyId: string,
+    id: string,
+  ): Promise<JournalDocument[]> {
+    const journal = journals.find((item) => item.id === id);
+    if (!journal) throw missingJournal();
+    return journal.documents?.map((document) => ({ ...document })) ?? [];
+  }
+
   async post(_companyId: string, id: string): Promise<JournalPostResult> {
     const existing = journals.find((journal) => journal.id === id);
     if (!existing) throw missingJournal();
     if (existing.status !== "draft") {
       throw new ApiError({
         status: 409,
-        message: "This voucher has already been posted.",
+        message: "This voucher has already been issued.",
       });
     }
     if (compareMoney(existing.total_debit, existing.total_credit) !== 0) {
@@ -307,7 +342,7 @@ export class MockJournalDataSource implements JournalDataSource {
     if (existing.status !== "draft") {
       throw new ApiError({
         status: 409,
-        message: "Posted vouchers cannot be deleted.",
+        message: "Issued vouchers cannot be deleted.",
       });
     }
     journals = journals.filter((journal) => journal.id !== id);

@@ -1,15 +1,18 @@
 import { z } from "zod";
-import { ApiError, apiRequest } from "../../shared/api/httpClient";
+import { ApiError, apiRequest, apiUpload } from "../../shared/api/httpClient";
 import { getFinancialYearsDataSource } from "../admin/financialYearsDataSource";
+import { journalDocumentFileError } from "./journalDocuments";
 import {
   journalAccountSchema,
   journalApprovalSchema,
   journalDetailSchema,
   journalFinancialYearSchema,
+  journalDocumentSchema,
   journalSchema,
   type JournalAccount,
   type JournalApproval,
   type JournalDetail,
+  type JournalDocument,
   type JournalEntry,
   type JournalFinancialYear,
 } from "./journalSchemas";
@@ -83,12 +86,59 @@ export interface JournalDataSource {
     id: string,
     input: JournalUpdateInput,
   ): Promise<JournalDetail>;
+  uploadDocument(
+    companyId: string,
+    id: string,
+    file: File,
+    title?: string,
+  ): Promise<void>;
+  listDocuments(
+    companyId: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<JournalDocument[]>;
   post(companyId: string, id: string): Promise<JournalPostResult>;
   deleteDraft(companyId: string, id: string): Promise<void>;
 }
 
 function contractError(message: string): ApiError {
   return new ApiError({ status: 502, kind: "contract", message });
+}
+
+function journalWritePayload(input: JournalCreateInput | JournalUpdateInput): {
+  headers: HeadersInit;
+  body: string | FormData;
+} {
+  const { file, ...fields } = input;
+  if (!file) {
+    return {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    };
+  }
+  const fileError = journalDocumentFileError(file);
+  if (fileError) throw new ApiError({ status: 422, message: fileError });
+
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    if (key === "lines" && Array.isArray(value)) {
+      value.forEach((line, index) => {
+        for (const [lineKey, lineValue] of Object.entries(line)) {
+          if (lineValue !== undefined) {
+            form.append(
+              `lines[${index}][${lineKey}]`,
+              lineValue === null ? "" : String(lineValue),
+            );
+          }
+        }
+      });
+    } else {
+      form.append(key, value === null ? "" : String(value));
+    }
+  }
+  form.append("file", file);
+  return { headers: {}, body: form };
 }
 
 function unwrap<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
@@ -329,12 +379,12 @@ export class RealJournalDataSource implements JournalDataSource {
     companyId: string,
     input: JournalCreateInput,
   ): Promise<JournalDetail> {
+    const payload = journalWritePayload(input);
     const response = await apiRequest<unknown>("/api/v1/journals", {
       scope: "company",
       companyId,
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
+      ...payload,
     });
     return unwrap(
       journalDetailSchema,
@@ -348,14 +398,14 @@ export class RealJournalDataSource implements JournalDataSource {
     id: string,
     input: JournalUpdateInput,
   ): Promise<JournalDetail> {
+    const payload = journalWritePayload(input);
     const response = await apiRequest<unknown>(
       `/api/v1/journals/${encodeURIComponent(id)}`,
       {
         scope: "company",
         companyId,
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        ...payload,
       },
     );
     return unwrap(
@@ -363,6 +413,51 @@ export class RealJournalDataSource implements JournalDataSource {
       response,
       "The server returned a malformed updated journal voucher.",
     );
+  }
+
+  async uploadDocument(
+    companyId: string,
+    id: string,
+    file: File,
+    title?: string,
+  ): Promise<void> {
+    const fileError = journalDocumentFileError(file);
+    if (fileError) {
+      throw new ApiError({ status: 422, message: fileError });
+    }
+    const form = new FormData();
+    form.append("file", file);
+    form.append("type", "journal_voucher");
+    if (title?.trim()) form.append("title", title.trim());
+    await apiUpload<unknown>(
+      `/api/v1/journals/${encodeURIComponent(id)}/documents`,
+      form,
+      { scope: "company", companyId },
+    );
+  }
+
+  async listDocuments(
+    companyId: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<JournalDocument[]> {
+    const response = await apiRequest<unknown>(
+      `/api/v1/journals/${encodeURIComponent(id)}/documents`,
+      { scope: "company", companyId, signal },
+    );
+    const value =
+      isRecord(response) && "data" in response ? response.data : response;
+    const rows =
+      Array.isArray(value) || (isRecord(value) && Array.isArray(value.data))
+        ? Array.isArray(value)
+          ? value
+          : value.data
+        : null;
+    const parsed = z.array(journalDocumentSchema).safeParse(rows);
+    if (!parsed.success) {
+      throw contractError("The server returned malformed journal documents.");
+    }
+    return parsed.data;
   }
 
   async post(companyId: string, id: string): Promise<JournalPostResult> {

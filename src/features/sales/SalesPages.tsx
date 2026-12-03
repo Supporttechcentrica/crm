@@ -65,9 +65,10 @@ import {
 } from "./salesOutputLogic";
 import {
   buildFrontendDocumentPdfHtml,
-  downloadFrontendPdf,
   generateFrontendPdfBlob,
+  pdfFilename,
   printFrontendDocument,
+  printHtmlDocument,
 } from "./frontendPdf";
 import { uploadGeneratedPdf } from "./pdfUpload";
 import "./invoice.css";
@@ -1322,6 +1323,18 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                 setPreviousCursors((current) => current.slice(0, -1));
               }}
             >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M19 12H5m0 0 6 6m-6-6 6-6" />
+              </svg>
               Previous
             </button>
             <button
@@ -1335,6 +1348,18 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               }}
             >
               Next
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M5 12h14m0 0-6-6m6 6-6 6" />
+              </svg>
             </button>
           </div>
         </footer>
@@ -2212,6 +2237,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
     if (!id || downloadBusy) return;
     setDownloadBusy(true);
     let pdfGenerated = false;
+    let uploadStarted = false;
+    const shouldUpload = document.document_type === "sales_invoice";
     try {
       setDownloadError("");
       setDownloadNotice("");
@@ -2219,30 +2246,38 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         document,
         companyId,
       );
-      if (document.document_type === "sales_invoice") {
-        const html = await buildFrontendDocumentPdfHtml(
-          pdfInput,
-          seller,
-          companyId,
-        );
+      const html = await buildFrontendDocumentPdfHtml(
+        pdfInput,
+        seller,
+        companyId,
+      );
+      if (shouldUpload) {
         const pdf = await generateFrontendPdfBlob(html);
         pdfGenerated = true;
-        downloadFrontendPdf(pdf, "invoice.pdf");
-        await uploadGeneratedPdf(
+        await printHtmlDocument(html);
+        uploadStarted = true;
+        const filename = pdfFilename(
+          document.document_number ?? document.number,
+          "invoice",
+        );
+        const upload = await uploadGeneratedPdf(
           companyId,
           pdf,
-          "invoice.pdf",
+          filename,
           "invoice",
           document.id,
-          document.party?.email,
         );
-        setDownloadNotice("Invoice PDF downloaded and uploaded.");
+        setDownloadNotice(
+          upload.emailSent
+            ? "Invoice PDF uploaded and emailed."
+            : "PDF uploaded; no email was sent because no recipient is available",
+        );
       } else {
-        await printFrontendDocument(pdfInput, seller, companyId);
+        await printHtmlDocument(html);
       }
     } catch (caught) {
       setDownloadError(
-        `Could not ${pdfGenerated ? "upload" : "generate"} invoice PDF: ${errorText(caught)}`,
+        `Could not ${uploadStarted ? "upload" : pdfGenerated ? "prepare preview" : "generate"} invoice PDF: ${errorText(caught)}`,
       );
     } finally {
       setDownloadBusy(false);
@@ -2492,7 +2527,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 (document.document_type === "sales_invoice" ||
                   document.document_type === "sales_return") ? (
                   <p className="sx-field-hint">
-                    Invoices and returns with posted journals cannot be
+                    Invoices and returns with issued journals cannot be
                     cancelled.
                     {document.document_type === "sales_invoice" ? (
                       <> Create a credit note instead.</>

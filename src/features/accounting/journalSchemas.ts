@@ -43,7 +43,6 @@ export const journalLineSchema = z
       .object({
         id: id.optional(),
         display_name: z.string().optional(),
-        email: z.string().nullable().optional(),
         type: z.enum(["customer", "vendor", "both"]).optional(),
       })
       .nullable()
@@ -55,6 +54,19 @@ const personSchema = z
   .object({
     id: id.optional(),
     name: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+export const journalDocumentSchema = z
+  .object({
+    id: id.optional(),
+    title: z.string().nullable().optional(),
+    name: z.string().nullable().optional(),
+    file_name: z.string().nullable().optional(),
+    filename: z.string().nullable().optional(),
+    mime_type: z.string().nullable().optional(),
+    size: z.number().optional(),
+    created_at: z.string().nullable().optional(),
   })
   .passthrough();
 
@@ -78,6 +90,7 @@ export const journalSchema = z
     financial_year: journalFinancialYearSchema.nullable().optional(),
     creator: personSchema.nullable().optional(),
     poster: personSchema.nullable().optional(),
+    documents: z.array(journalDocumentSchema).optional(),
     lines: z.array(journalLineSchema).optional(),
   })
   .passthrough();
@@ -102,3 +115,4 @@ export type JournalLine = z.infer<typeof journalLineSchema>;
 export type JournalEntry = z.infer<typeof journalSchema>;
 export type JournalDetail = z.infer<typeof journalDetailSchema>;
 export type JournalApproval = z.infer<typeof journalApprovalSchema>;
+export type JournalDocument = z.infer<typeof journalDocumentSchema>;

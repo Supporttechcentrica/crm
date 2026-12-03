@@ -47,11 +47,12 @@ import {
 } from "../sales/salesDataSource";
 import {
   buildReceiptPdfHtml,
-  downloadFrontendPdf,
   generateFrontendPdfBlob,
+  pdfFilename,
   printHtmlDocument,
 } from "../sales/frontendPdf";
 import { uploadGeneratedPdf } from "../sales/pdfUpload";
+import { SavedPdfDocuments } from "../sales/SavedPdfDocuments";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import "../prototypes/receipt.css";
 
@@ -97,6 +98,11 @@ function displayMethod(value: unknown): string {
     : "—";
 }
 
+function displayPaymentStatus(status: string | null | undefined): string {
+  if (status === "posted") return "Issued";
+  return status ?? "Status unavailable";
+}
+
 // Display only: shows how much of a receipt is allocated.
 function AllocationMeter(props: { allocated: string; total: string }) {
   const ratio = Number(props.allocated) / Number(props.total);
@@ -113,9 +119,7 @@ function AllocationMeter(props: { allocated: string; total: string }) {
 // Display only: avatar initials + a stable hue per customer name.
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (
-    ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?"
-  );
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }
 
 function nameHue(name: string): number {
@@ -308,7 +312,10 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
           </div>
           <div className="receipt-card receipt-list-card" aria-hidden="true">
             {[0, 1, 2, 3, 4, 5].map((item) => (
-              <span className="receipt-skeleton receipt-skeleton-row" key={item} />
+              <span
+                className="receipt-skeleton receipt-skeleton-row"
+                key={item}
+              />
             ))}
           </div>
         </>
@@ -382,7 +389,10 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                   : `${totals.advanceCount} ${totals.advanceCount === 1 ? "receipt" : "receipts"} to allocate`}
               </small>
             </article>
-            <article className="receipt-kpi receipt-kpi-meter" data-tone="neutral">
+            <article
+              className="receipt-kpi receipt-kpi-meter"
+              data-tone="neutral"
+            >
               <p className="receipt-kpi-label">Allocation progress</p>
               <strong className="receipt-kpi-value">{totals.percent}%</strong>
               <AllocationMeter
@@ -407,7 +417,11 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                 placeholder="Search number, customer or reference"
               />
             </label>
-            <div className="receipt-segment" role="group" aria-label="Allocation">
+            <div
+              className="receipt-segment"
+              role="group"
+              aria-label="Allocation"
+            >
               {(
                 [
                   ["all", "All"],
@@ -560,7 +574,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                               className="receipt-status"
                               data-status={row.payment.status}
                             >
-                              {row.payment.status}
+                              {displayPaymentStatus(row.payment.status)}
                             </span>
                           </td>
                         </tr>
@@ -605,6 +619,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
   >(null);
   const [receiptPdfError, setReceiptPdfError] = useState("");
   const [receiptPdfNotice, setReceiptPdfNotice] = useState("");
+  const [savedPdfReloadKey, setSavedPdfReloadKey] = useState(0);
   const [invoiceDetails, setInvoiceDetails] = useState<{
     key: string;
     byId: Record<string, { document?: SalesDocument; error?: string }>;
@@ -853,16 +868,23 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
     setReceiptPdfError("");
     setReceiptPdfNotice("");
     let pdfGenerated = false;
+    let uploadStarted = false;
     try {
       const settings = getCompanySettingsDataSource();
       const [company, seller] = await Promise.all([
         settings.getProfile(companyId),
         settings.getSellerSettings(companyId),
       ]);
+      const party = payment.party_id
+        ? await (
+            await getPartyDataSource()
+          ).get(companyId, String(payment.party_id))
+        : payment.party;
       const html = buildReceiptPdfHtml(
         {
           payment: {
             ...payment,
+            party,
             allocated_amount: allocatedAmount,
             unallocated_amount: unallocatedAmount,
           },
@@ -873,23 +895,38 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
       if (action === "download") {
         const pdf = await generateFrontendPdfBlob(html);
         pdfGenerated = true;
-        downloadFrontendPdf(pdf, "receipt.pdf");
-        await uploadGeneratedPdf(
+        await printHtmlDocument(html);
+        uploadStarted = true;
+        const filename = pdfFilename(
+          payment.number ?? payment.payment_number,
+          "receipt",
+        );
+        const upload = await uploadGeneratedPdf(
           companyId,
           pdf,
-          "receipt.pdf",
+          filename,
           "receipt",
           payment.id,
-          payment.party?.email,
         );
-        setReceiptPdfNotice("Receipt PDF downloaded and uploaded.");
+        setSavedPdfReloadKey((current) => current + 1);
+        setReceiptPdfNotice(
+          upload.emailSent
+            ? "Receipt PDF uploaded and emailed."
+            : "PDF uploaded; no email was sent because no recipient is available",
+        );
       } else {
         await printHtmlDocument(html);
       }
     } catch (caught) {
-      setReceiptPdfError(
-        `Could not ${action === "preview" ? "prepare receipt preview" : pdfGenerated ? "upload receipt PDF" : "generate receipt PDF"}: ${errorText(caught)}`,
-      );
+      const operation =
+        action === "preview"
+          ? "prepare receipt preview"
+          : uploadStarted
+            ? "upload receipt PDF"
+            : pdfGenerated
+              ? "prepare receipt preview"
+              : "generate receipt PDF";
+      setReceiptPdfError(`Could not ${operation}: ${errorText(caught)}`);
     } finally {
       setReceiptPdfAction(null);
     }
@@ -904,7 +941,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
           </nav>
           <h1>{payment.number ?? payment.payment_number}</h1>
           <p className="receipt-subtitle">
-            Posted receipts cannot be edited or deleted.
+            Issued receipts cannot be edited or deleted.
           </p>
         </div>
         <div className="receipt-detail-actions">
@@ -946,6 +983,16 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
       </header>
       {receiptPdfError ? <p role="alert">{receiptPdfError}</p> : null}
       {receiptPdfNotice ? <p role="status">{receiptPdfNotice}</p> : null}
+      <SavedPdfDocuments
+        companyId={companyId}
+        documentType="receipt"
+        documentId={payment.id}
+        preferredDownloadName={pdfFilename(
+          payment.number ?? payment.payment_number ?? payment.id,
+          "receipt",
+        )}
+        reloadKey={savedPdfReloadKey}
+      />
       {invoiceRefreshError ? <p role="alert">{invoiceRefreshError}</p> : null}
       {allocationBreakdownMismatch ? (
         <p role="alert">
@@ -958,7 +1005,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
       {receiptTotalsMismatch ? (
         <p role="alert">
           The received, allocated, and advance amounts do not reconcile to the
-          receipt total. Verify the posted receipt before relying on these
+          receipt total. Verify the issued receipt before relying on these
           balances.
         </p>
       ) : null}
@@ -1120,10 +1167,12 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
             ) : null}
           </section>
           <section className="receipt-card">
-            <h2>Posted journal</h2>
+            <h2>Issued journal</h2>
             <p>
               {payment.journal?.number ?? "—"} ·{" "}
-              {payment.journal?.status ?? "posted"}
+              {payment.journal?.status === "posted"
+                ? "Issued"
+                : (payment.journal?.status ?? "Issued")}
             </p>
           </section>
         </div>
@@ -1174,7 +1223,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               <dt>Status</dt>
               <dd>
                 <span className="receipt-status" data-status={payment.status}>
-                  {payment.status ?? "Status unavailable"}
+                  {displayPaymentStatus(payment.status)}
                 </span>
               </dd>
             </div>

@@ -5,11 +5,11 @@
    ========================================================================== */
 
 .journal-vouchers {
-  --jv-ink: var(--text-primary, #101828);
-  --jv-muted: var(--text-secondary, #667085);
-  --jv-line: var(--border-subtle, #e4e7ec);
-  --jv-surface: var(--surface-primary, #ffffff);
-  --jv-soft: var(--surface-muted, #f9fafb);
+  --jv-ink: var(--color-text, #101828);
+  --jv-muted: var(--color-muted, #667085);
+  --jv-line: var(--color-border, #e4e7ec);
+  --jv-surface: var(--color-surface, #ffffff);
+  --jv-soft: var(--color-surface-muted, #f9fafb);
   --jv-brand: #4338ca;
   --jv-brand-hover: #3730a3;
   --jv-ok: #067647;
@@ -18,12 +18,47 @@
   --jv-info: #175cd3;
   --jv-radius: 12px;
   --jv-shadow: 0 1px 2px rgb(16 24 40 / 0.05);
-  --jv-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --jv-mono:
+    ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
   display: grid;
   gap: 0.75rem;
   min-width: 0;
   color: var(--jv-ink);
+}
+
+:root[data-theme="dark"] .journal-vouchers {
+  --jv-ink: #f5f7fa;
+  --jv-muted: #cbd3de;
+  --jv-line: #343d4b;
+  --jv-surface: #1f2733;
+  --jv-soft: #273140;
+  --jv-brand: #6578f5;
+  --jv-brand-hover: #5368e8;
+  --jv-ok: #8ce0bf;
+  --jv-warn: #ffd08a;
+  --jv-bad: #ffaaa1;
+  --jv-info: #93d8ff;
+  --jv-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .journal-vouchers {
+    --jv-ink: #f5f7fa;
+    --jv-muted: #cbd3de;
+    --jv-line: #343d4b;
+    --jv-surface: #1f2733;
+    --jv-soft: #273140;
+    --jv-brand: #6578f5;
+    --jv-brand-hover: #5368e8;
+    --jv-ok: #8ce0bf;
+    --jv-warn: #ffd08a;
+    --jv-bad: #ffaaa1;
+    --jv-info: #93d8ff;
+    --jv-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+    color-scheme: dark;
+  }
 }
 
 /* List page: summary card + Create button share the first row */
@@ -32,7 +67,8 @@
   align-items: stretch;
 }
 
-.journal-vouchers:has(> .page-header-actions) > :not(.page-header-actions):not(.jv-stats) {
+.journal-vouchers:has(> .page-header-actions)
+  > :not(.page-header-actions):not(.jv-stats) {
   grid-column: 1 / -1;
 }
 
@@ -612,6 +648,77 @@
   animation: jv-shimmer 1.2s linear infinite;
 }
 
+.jv-loading-page {
+  align-content: start;
+}
+
+.jv-loading-heading {
+  display: grid;
+  gap: 0.45rem;
+  padding-block: 0.25rem 0.5rem;
+}
+
+.jv-loading-heading p {
+  margin: 0 0 0.2rem;
+  color: var(--jv-muted);
+  font-size: 0.82rem;
+}
+
+.jv-skeleton-title {
+  width: min(18rem, 55%);
+  height: 1.6rem;
+}
+
+.jv-skeleton-copy {
+  width: min(26rem, 75%);
+  height: 0.8rem;
+}
+
+.jv-loading-card {
+  display: grid;
+  gap: 1rem;
+}
+
+.jv-skeleton-section-title {
+  width: min(12rem, 45%);
+  height: 0.9rem;
+  margin-bottom: 0.35rem;
+}
+
+.jv-loading-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.jv-skeleton-field {
+  height: 2.5rem;
+}
+
+.jv-loading-lines {
+  display: grid;
+  gap: 0;
+  padding: 1rem;
+}
+
+.jv-skeleton-line {
+  height: 2.6rem;
+  border-bottom: 1px solid var(--jv-line);
+  border-radius: 0;
+}
+
+.jv-skeleton-line:last-child {
+  border-bottom: 0;
+}
+
+.jv-loading-total {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.jv-skeleton-total {
+  height: 2rem;
+}
+
 @keyframes jv-shimmer {
   to {
     background-position: -200% 0;
@@ -976,6 +1083,32 @@
   font-weight: 500;
 }
 
+.jv-document-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jv-document-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--jv-line);
+}
+
+.jv-document-list li:last-child {
+  border-bottom: 0;
+}
+
+.jv-document-list small,
+.jv-document-selected {
+  color: var(--jv-muted);
+}
+
 .jv-voucher-narration {
   grid-column: 1 / -1;
 }
@@ -1008,7 +1141,15 @@
   margin: 0.75rem 0 0;
 }
 
-.jv-print-signatures {
+.jv-print-issued {
+  display: none;
+}
+
+.jv-print-company {
+  display: none;
+}
+
+.jv-print-footer {
   display: none;
 }
 
@@ -1068,6 +1209,10 @@
 }
 
 @media (max-width: 760px) {
+  .jv-loading-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .jv-page-heading,
   .jv-section-heading {
     align-items: flex-start;
@@ -1111,7 +1256,8 @@
 
 @media print {
   @page {
-    margin: 16mm;
+    size: A4;
+    margin: 12mm;
   }
 
   body {
@@ -1119,8 +1265,16 @@
     background: #fff;
   }
 
+  .app-shell {
+    display: block !important;
+    min-height: 0;
+    background: #fff !important;
+  }
+
   .sidebar,
-  .topbar,
+  .app-topbar,
+  .topbar-account-popover,
+  .skip-link,
   .page-header,
   .prototype-banner,
   .jv-page-heading,
@@ -1137,14 +1291,97 @@
   .journal-vouchers {
     display: block;
     width: 100%;
+    max-width: none;
     margin: 0;
     padding: 0;
   }
 
   .jv-voucher-sheet {
+    display: flex;
+    min-height: 273mm;
+    flex-direction: column;
+    gap: 0.9rem;
     border: 0;
     padding: 0;
+    overflow: visible;
     box-shadow: none;
+  }
+
+  .jv-print-company {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 1rem;
+    padding-bottom: 0.9rem;
+    border-bottom: 1px solid #e4e7ec;
+  }
+
+  .jv-print-company-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    min-width: 0;
+  }
+
+  .jv-print-company-heading img {
+    display: block;
+    width: 96px;
+    max-height: 42px;
+    object-fit: contain;
+  }
+
+  .jv-print-company-heading h2 {
+    margin: 0;
+    color: #101828;
+    font-size: 1.05rem;
+    line-height: 1.3;
+  }
+
+  .jv-print-company-heading p {
+    margin: 0.2rem 0 0;
+    color: #475467;
+    font-size: 0.68rem;
+  }
+
+  .jv-print-company-heading .jv-print-company-address {
+    white-space: pre-line;
+  }
+
+  .jv-print-company-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem 0.7rem;
+    margin: 0;
+  }
+
+  .jv-print-company-facts > div {
+    min-width: 0;
+  }
+
+  .jv-print-company-facts dt {
+    color: #667085;
+    font-size: 0.56rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .jv-print-company-facts dd {
+    margin: 0.1rem 0 0;
+    overflow-wrap: anywhere;
+    color: #101828;
+    font-size: 0.66rem;
+  }
+
+  .jv-voucher-header {
+    align-items: center;
+    padding-bottom: 0.8rem;
+    border-bottom: 2px solid #4338ca;
+  }
+
+  .jv-voucher-header h3 {
+    color: #101828;
+    font-size: 1.45rem;
   }
 
   .jv-voucher-sheet::before {
@@ -1152,9 +1389,37 @@
   }
 
   .jv-voucher-meta {
-    background: transparent;
-    padding: 0;
-    border: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid #e4e7ec;
+    border-radius: 6px;
+    background: #f8f9fc;
+  }
+
+  .jv-voucher-meta dt,
+  .jv-voucher-audit dt {
+    color: #667085;
+    font-size: 0.62rem;
+  }
+
+  .jv-voucher-meta dd,
+  .jv-voucher-audit dd {
+    color: #101828;
+    font-size: 0.78rem;
+  }
+
+  .jv-voucher-header > .jv-status.is-posted:not(.jv-print-issued) {
+    display: none;
+  }
+
+  .jv-voucher-header > .jv-print-issued {
+    display: inline-flex;
+  }
+
+  .jv-voucher-audit {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem 1rem;
   }
 
   .jv-table-wrap {
@@ -1163,35 +1428,58 @@
     box-shadow: none;
   }
 
+  .jv-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   .jv-table th,
   .jv-table td {
-    padding: 0.4rem;
-    border-color: #aaa;
-    color: #111;
+    padding: 0.45rem 0.5rem;
+    border-color: #e4e7ec;
+    color: #101828;
     background: #fff !important;
   }
 
-  .jv-print-signatures {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2rem 3rem;
-    margin-top: 3rem;
-    break-inside: avoid;
+  .jv-table th {
+    color: #475467;
+    background: #f2f4f7 !important;
+    font-size: 0.62rem;
+    letter-spacing: 0.05em;
   }
 
-  .jv-print-signatures > div {
-    min-height: 2.7rem;
-    display: grid;
-    align-content: space-between;
-    gap: 1.5rem;
+  .jv-table tbody tr:nth-child(even) td {
+    background: #fafbfc !important;
   }
 
-  .jv-print-signatures span {
-    font-weight: 700;
+  .jv-voucher-sheet .jv-table tfoot th {
+    padding: 0.55rem 0.5rem;
+    border-top: 1px solid #4338ca;
+    background: #f5f3ff !important;
   }
 
-  .jv-signature-line {
-    border-top: 1px solid #222;
-    padding-top: 0.4rem;
+  .jv-print-footer {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: auto;
+    padding-top: 0.65rem;
+    border-top: 1px solid #e4e7ec;
+    color: #667085;
+    font-size: 0.68rem;
+  }
+
+  .jv-print-footer img {
+    display: block;
+    width: 112px;
+    height: auto;
+    object-fit: contain;
+  }
+
+  .jv-print-footer-document {
+    margin-left: auto;
+    color: #667085;
+    font-family: var(--jv-mono);
+    font-size: 0.65rem;
   }
 }

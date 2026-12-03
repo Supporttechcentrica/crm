@@ -132,7 +132,16 @@ const result = await apiRequest<{ imported_count: number }>(
 );
 ```
 
-When downloading an invoice, receipt, or journal voucher, the generated PDF is submitted to `POST /api/v1/documents/pdf-upload` as company-scoped multipart form data. Send `file` (the PDF, using `invoice.pdf`, `receipt.pdf`, or `journal-voucher.pdf`), `document_type` (`invoice`, `receipt`, or `journal_voucher`), `document_id`, and `email` (the saved email address of the document's party). The browser-generated PDF blob is also used for the local download, so the uploaded file matches the downloaded file. The request uses the normal authenticated company headers; do not set `Content-Type` manually.
+When downloading an invoice, receipt, or journal voucher, the generated PDF is submitted to `POST /api/v1/documents/pdf-upload` as company-scoped multipart form data. Send `file` (the PDF, using `invoice.pdf`, `receipt.pdf`, or `journal-voucher.pdf`), `document_type` (`invoice`, `receipt`, or `journal_voucher`), and `document_id`. The browser-generated PDF blob is also used for the local download, so the uploaded file matches the downloaded file. The request uses the normal authenticated company headers; do not set `Content-Type` manually. A successful response includes `data.id` and `data.email_sent`. If `email_sent` is false, report “PDF uploaded; no email was sent because no recipient is available”; this is a successful upload. The backend emails the uploaded PDF when the party has a saved recipient. An optional `email` field may be sent only as a recipient fallback when the party has no saved email.
+
+List saved PDFs using the corresponding company-scoped route:
+
+- Sales invoice: `GET /api/v1/invoices/{id}/documents`
+- Purchase invoice: `GET /api/v1/purchases/documents/{id}/documents`
+- Receipt: `GET /api/v1/payments/{id}/documents`
+- Journal voucher: `GET /api/v1/journals/{id}/documents`
+
+Download a listed file with `GET /api/v1/documents/{documentId}/download`.
 
 `apiRequest` is for JSON responses. It returns `undefined` for `204` and `304`; on a `304`, keep the existing cached value rather than replacing it. For PDF, CSV, XLSX, or XML downloads, read a `Blob` instead of calling `response.json()`:
 
@@ -706,7 +715,9 @@ Use `GET /accounts/{account}/ledger?financial_year_id={id}&from_date=2026-04-01&
 
 ### Draft and posted journals
 
-Routes: `GET/POST /journals`; `GET/PUT/PATCH/DELETE /journals/{journal}`; `POST /journals/{journal}/post`. List filters include `financial_year_id`, `status` (`draft` or `posted`), `from_date`, `to_date`, and `per_page`.
+Routes: `GET/POST /journals`; `GET/PUT/PATCH/DELETE /journals/{journal}`; `POST /journals/{journal}/post`; `GET/POST /journals/{journal}/documents`. List filters include `financial_year_id`, `status` (`draft` or `posted`), `from_date`, `to_date`, and `per_page`.
+
+Journal list and detail responses may include `documents`. List attachments with `GET /journals/{journal}/documents`. Upload a supporting file with company-scoped multipart form data to `POST /journals/{journal}/documents`, using `file`, `type=journal_voucher`, and optional `title`. PDF, JPEG, and PNG files up to 10 MB are accepted; do not set `Content-Type` manually. Journal create/update also accepts optional `file`, `document`, or `document_title` fields.
 
 Journal list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, `end_date`, and additive `legal_entity_id`/`legal_entity` identity fields. The nested entity includes `id`, `legal_name`, `trade_name`, and `gstin`. Display the financial-year name or date range from that object, not `financial_year_id`.
 

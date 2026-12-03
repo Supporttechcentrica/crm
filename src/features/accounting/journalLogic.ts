@@ -36,6 +36,9 @@ export type JournalCreateInput = {
     debit: string;
     credit: string;
   }>;
+  file?: File;
+  document?: string;
+  document_title?: string;
 };
 
 export type JournalUpdateInput = Omit<

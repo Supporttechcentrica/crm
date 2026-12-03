@@ -6,11 +6,13 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getPayment: vi.fn(),
+  listPayments: vi.fn(),
   getInvoice: vi.fn(),
+  getParty: vi.fn(),
   getCompanyProfile: vi.fn(),
   getSellerSettings: vi.fn(),
   buildReceiptPdfHtml: vi.fn(),
@@ -23,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../features/payments/paymentDataSource", () => ({
   getPaymentDataSource: async () => ({
     get: (...args: unknown[]) => mocks.getPayment(...args),
+    list: (...args: unknown[]) => mocks.listPayments(...args),
   }),
 }));
 
@@ -33,6 +36,12 @@ vi.mock("../features/sales/salesDataSource", () => ({
   publishSalesDocumentUpdated: vi.fn(),
 }));
 
+vi.mock("../features/masters/partyDataSource", () => ({
+  getPartyDataSource: async () => ({
+    get: (...args: unknown[]) => mocks.getParty(...args),
+  }),
+}));
+
 vi.mock("../features/admin/companySettingsDataSource", () => ({
   getCompanySettingsDataSource: () => ({
     getProfile: (...args: unknown[]) => mocks.getCompanyProfile(...args),
@@ -41,6 +50,8 @@ vi.mock("../features/admin/companySettingsDataSource", () => ({
 }));
 
 vi.mock("../features/sales/frontendPdf", () => ({
+  pdfFilename: (value: unknown, fallback: string) =>
+    `${typeof value === "string" && value.trim() ? value.trim() : fallback}.pdf`,
   buildReceiptPdfHtml: (...args: unknown[]) =>
     mocks.buildReceiptPdfHtml(...args),
   generateFrontendPdfBlob: (...args: unknown[]) =>
@@ -54,7 +65,14 @@ vi.mock("../features/sales/pdfUpload", () => ({
   uploadGeneratedPdf: (...args: unknown[]) => mocks.uploadGeneratedPdf(...args),
 }));
 
-import { ReceiptDetailPage } from "../features/payments/ReceiptsPages";
+vi.mock("../features/sales/SavedPdfDocuments", () => ({
+  SavedPdfDocuments: () => null,
+}));
+
+import {
+  ReceiptDetailPage,
+  ReceiptsListPage,
+} from "../features/payments/ReceiptsPages";
 
 const permissions = ["payment.manage", "output.view"] as const;
 
@@ -65,7 +83,6 @@ function receipt(overrides: Record<string, unknown> = {}) {
     direction: "receipt",
     payment_date: "2026-12-01",
     party_id: "customer-1",
-    party: { email: "buyer@example.test" },
     amount: "18000.00",
     allocated_amount: "18000.00",
     unallocated_amount: "0.00",
@@ -99,9 +116,19 @@ function renderReceipt() {
   );
 }
 
+function renderReceiptList() {
+  render(
+    <MemoryRouter>
+      <ReceiptsListPage companyId="company-1" permissions={[...permissions]} />
+    </MemoryRouter>,
+  );
+}
+
 beforeEach(() => {
   mocks.getPayment.mockReset();
+  mocks.listPayments.mockReset();
   mocks.getInvoice.mockReset();
+  mocks.getParty.mockReset();
   mocks.getCompanyProfile.mockReset();
   mocks.getSellerSettings.mockReset();
   mocks.buildReceiptPdfHtml.mockReset();
@@ -110,6 +137,28 @@ beforeEach(() => {
   mocks.downloadGeneratedPdf.mockReset();
   mocks.uploadGeneratedPdf.mockReset();
   mocks.getPayment.mockResolvedValue(receipt());
+  mocks.listPayments.mockResolvedValue({ data: [receipt()] });
+  mocks.getParty.mockResolvedValue({
+    id: "customer-1",
+    type: "customer",
+    display_name: "Example Customer",
+    legal_name: "Example Customer LLP",
+    gstin: "22ABCDE1234F1Z5",
+    email: "customer@example.test",
+    phone: "+91 98765 43210",
+    state_code: "MH",
+    is_active: true,
+    addresses: [
+      {
+        type: "billing",
+        address_line1: "12 Billing Street",
+        city: "Mumbai",
+        state_code: "MH",
+        postal_code: "400001",
+        country: "India",
+      },
+    ],
+  });
   mocks.getInvoice.mockResolvedValue({
     id: "invoice-1",
     document_type: "sales_invoice",
@@ -127,10 +176,46 @@ beforeEach(() => {
   mocks.generatePdfBlob.mockResolvedValue(
     new Blob(["pdf"], { type: "application/pdf" }),
   );
-  mocks.uploadGeneratedPdf.mockResolvedValue(undefined);
+  mocks.uploadGeneratedPdf.mockResolvedValue({
+    id: "saved-1",
+    emailSent: false,
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("receipt detail invoice allocations", () => {
+  it("shows issued instead of posted in payment records", async () => {
+    renderReceiptList();
+
+    expect(
+      await screen.findByText("Issued", { selector: ".receipt-status" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("posted", { selector: ".receipt-status" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a linked posted journal as issued", async () => {
+    mocks.getPayment.mockResolvedValue(
+      receipt({
+        journal: {
+          id: "journal-1",
+          number: "JV-2026-27-000001",
+          status: "posted",
+        },
+      }),
+    );
+    renderReceipt();
+
+    expect(
+      await screen.findByRole("heading", { name: "Issued journal" }),
+    ).toBeVisible();
+    expect(screen.getByText("JV-2026-27-000001 · Issued")).toBeVisible();
+  });
+
   it("links allocated invoices and shows their current totals and balance", async () => {
     mocks.getPayment.mockResolvedValue(
       receipt({
@@ -243,6 +328,7 @@ describe("receipt detail invoice allocations", () => {
   });
 
   it("previews and downloads a printable receipt PDF", async () => {
+    const openWindow = vi.spyOn(window, "open");
     renderReceipt();
 
     fireEvent.click(
@@ -253,6 +339,10 @@ describe("receipt detail invoice allocations", () => {
         {
           payment: expect.objectContaining({
             id: "receipt-1",
+            party: expect.objectContaining({
+              legal_name: "Example Customer LLP",
+              email: "customer@example.test",
+            }),
             allocated_amount: "18000.00",
             unallocated_amount: "0.00",
           }),
@@ -266,18 +356,20 @@ describe("receipt detail invoice allocations", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
     await waitFor(() => expect(mocks.uploadGeneratedPdf).toHaveBeenCalled());
     expect(mocks.generatePdfBlob).toHaveBeenCalledWith("<html></html>");
-    expect(mocks.downloadGeneratedPdf).toHaveBeenCalledWith(
-      expect.any(Blob),
-      "receipt.pdf",
-    );
+    expect(mocks.downloadGeneratedPdf).not.toHaveBeenCalled();
     expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
       "company-1",
       expect.any(Blob),
-      "receipt.pdf",
+      "RC-001.pdf",
       "receipt",
       "receipt-1",
-      "buyer@example.test",
     );
-    expect(mocks.printHtmlDocument).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByText(
+        "PDF uploaded; no email was sent because no recipient is available",
+      ),
+    ).toBeVisible();
+    expect(mocks.printHtmlDocument).toHaveBeenCalledTimes(2);
+    expect(openWindow).not.toHaveBeenCalled();
   });
 });

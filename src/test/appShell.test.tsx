@@ -29,6 +29,23 @@ describe("ui foundations", () => {
     );
   });
 
+  it("highlights Invoices in the sidebar on the invoice list", () => {
+    render(
+      <MemoryRouter initialEntries={["/invoices"]}>
+        <AppShell
+          userName="Finance Admin"
+          onLogout={vi.fn()}
+          permissions={["sales.view"]}
+        />
+      </MemoryRouter>,
+    );
+
+    const invoicesLink = screen.getByRole("link", { name: "Invoices" });
+    expect(invoicesLink).toHaveAttribute("aria-current", "page");
+    expect(invoicesLink).toHaveClass("active");
+    expect(invoicesLink.querySelector(".nav-icon svg")).toBeInTheDocument();
+  });
+
   it("shows Financial years navigation only with a year permission", () => {
     const renderShell = (
       permissions: Array<"financial_year.view" | "financial_year.manage">,
@@ -97,6 +114,22 @@ describe("ui foundations", () => {
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
 
+  it("shows a sign-out action as part of the primary navigation", () => {
+    const onLogout = vi.fn();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppShell userName="Finance Admin" onLogout={onLogout} />
+      </MemoryRouter>,
+    );
+
+    const signOutButton = screen.getByRole("button", { name: "Sign out" });
+    expect(
+      container.querySelector('nav[aria-label="Primary navigation"]'),
+    ).toContainElement(signOutButton);
+    fireEvent.click(signOutButton);
+    expect(onLogout).toHaveBeenCalledOnce();
+  });
+
   it("uses a unique navigation icon for every visible item and marks the active route", () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/masters/customers"]}>
@@ -118,11 +151,16 @@ describe("ui foundations", () => {
       </MemoryRouter>,
     );
 
-    const icons = Array.from(
+    const iconElements = Array.from(
       container.querySelectorAll("[data-nav-icon]"),
-      (element) => element.getAttribute("data-nav-icon"),
+    );
+    const icons = iconElements.map((element) =>
+      element.getAttribute("data-nav-icon"),
     );
     expect(new Set(icons).size).toBe(icons.length);
+    expect(
+      iconElements.every((element) => element.querySelector("svg")),
+    ).toBe(true);
 
     const customersLink = screen.getByRole("link", { name: "Customers" });
     expect(customersLink).toHaveAttribute("aria-current", "page");
@@ -265,28 +303,38 @@ describe("ui foundations", () => {
     fireEvent.keyDown(dashboardLink, { key: "Tab" });
     expect(dashboardLink).toHaveFocus();
 
-    fireEvent.click(screen.getByRole("button", { name: "Collapse menu" }));
+    expect(screen.queryByText("Workspace")).not.toBeInTheDocument();
+    const collapseMenu = screen.getByRole("button", { name: "Collapse menu" });
+    expect(collapseMenu).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(collapseMenu);
     expect(document.querySelector(".app-shell")).toHaveClass("is-collapsed");
     expect(document.querySelector(".brand-mark img")).toHaveAttribute(
       "src",
       "/centrica-sidebar-symbol.png",
     );
-    expect(sessionStorage.getItem("finance-crm:sidebar-collapsed")).toBe(
-      "true",
-    );
-    const expandButton = screen.getByRole("button", {
-      name: "Expand sidebar",
-    });
-    expect(expandButton).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Expand menu" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.getByRole("navigation", { name: "Primary navigation" }),
+    ).toBeVisible();
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
       "aria-label",
       "Dashboard",
     );
-    fireEvent.click(expandButton);
+    expect(
+      screen
+        .getByRole("link", { name: "Dashboard" })
+        .querySelector(".nav-icon svg"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Expand menu" }));
     expect(document.querySelector(".app-shell")).not.toHaveClass(
       "is-collapsed",
     );
+    expect(
+      screen.getByRole("button", { name: "Collapse menu" }),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 
   it("renders party detail routes with the masters page title", () => {

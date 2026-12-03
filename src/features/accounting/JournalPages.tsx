@@ -18,6 +18,11 @@ import { ApiError } from "../../shared/api/httpClient";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { compareMoney, formatIndianRupees } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
+import {
+  getCompanySettingsDataSource,
+  type CompanyProfile,
+  type CompanySellerSettings,
+} from "../admin/companySettingsDataSource";
 import { getPartyDataSource } from "../masters/partyDataSource";
 import type { Party } from "../masters/types";
 import {
@@ -48,11 +53,17 @@ import {
   type JournalPostResult,
 } from "./journalDataSource";
 import {
+  isGeneratedPdfDocument,
+  journalDocumentFileError,
+} from "./journalDocuments";
+import {
   buildJournalVoucherPdfHtml,
   downloadFrontendPdf,
   generateFrontendPdfBlob,
+  pdfFilename,
+  printHtmlDocument,
 } from "../sales/frontendPdf";
-import { uploadGeneratedPdf } from "../sales/pdfUpload";
+import { downloadSavedDocument, uploadGeneratedPdf } from "../sales/pdfUpload";
 import type {
   JournalAccount,
   JournalApproval,
@@ -202,9 +213,83 @@ function statusChip(status: "draft" | "posted") {
   return (
     <span className={`jv-status is-${status}`}>
       <span aria-hidden="true">{status === "posted" ? "●" : "○"}</span>
-      {status === "posted" ? "Posted" : "Draft"}
+      {status === "posted" ? "Issued" : "Draft"}
     </span>
   );
+}
+
+function JournalPageSkeleton({ variant }: { variant: "form" | "detail" }) {
+  const isDetail = variant === "detail";
+  return (
+    <section
+      className={`journal-vouchers jv-loading-page is-${variant}`}
+      aria-busy="true"
+      aria-label={`Loading journal voucher ${variant}`}
+    >
+      <div className="jv-loading-heading">
+        <p role="status">Loading journal voucher…</p>
+        <span className="jv-skeleton jv-skeleton-title" aria-hidden="true" />
+        <span className="jv-skeleton jv-skeleton-copy" aria-hidden="true" />
+      </div>
+      <div className="jv-card jv-loading-card">
+        <span
+          className="jv-skeleton jv-skeleton-section-title"
+          aria-hidden="true"
+        />
+        <div className="jv-loading-fields">
+          {Array.from({ length: isDetail ? 4 : 5 }, (_, index) => (
+            <span
+              key={index}
+              className="jv-skeleton jv-skeleton-field"
+              aria-hidden="true"
+            />
+          ))}
+        </div>
+      </div>
+      <div className="jv-table-wrap jv-loading-lines">
+        <span
+          className="jv-skeleton jv-skeleton-section-title"
+          aria-hidden="true"
+        />
+        {Array.from({ length: isDetail ? 4 : 5 }, (_, index) => (
+          <span
+            key={index}
+            className="jv-skeleton jv-skeleton-line"
+            aria-hidden="true"
+          />
+        ))}
+      </div>
+      {isDetail ? null : (
+        <div className="jv-card jv-loading-card jv-loading-total">
+          <span className="jv-skeleton jv-skeleton-total" aria-hidden="true" />
+          <span className="jv-skeleton jv-skeleton-total" aria-hidden="true" />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function companyAddressText(profile: CompanyProfile): string {
+  const region = [profile.state_code, profile.postal_code]
+    .filter(Boolean)
+    .join(" ");
+  return [profile.address?.trim(), region].filter(Boolean).join(", ");
+}
+
+function companySellerForPdf(
+  profile: CompanyProfile,
+  settings: CompanySellerSettings,
+) {
+  return {
+    ...settings,
+    ...profile,
+    company_name: profile.legal_name,
+    address: {
+      address_line1: profile.address ?? "",
+      state_code: profile.state_code,
+      postal_code: profile.postal_code,
+    },
+  };
 }
 
 function requestIdText(requestId?: string) {
@@ -393,7 +478,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
     : 0;
   const draftOnPage =
     page?.data.filter((entry) => entry.status === "draft").length ?? 0;
-  const postedOnPage =
+  const issuedOnPage =
     page?.data.filter((entry) => entry.status === "posted").length ?? 0;
 
   const retryList = () => {
@@ -440,8 +525,8 @@ export function JournalListPage({ companyId, permissions }: Props) {
           <small>Matching current filters</small>
         </div>
         <div className="jv-stat is-ok">
-          <span>Posted</span>
-          <strong>{loading ? "…" : postedOnPage}</strong>
+          <span>Issued</span>
+          <strong>{loading ? "…" : issuedOnPage}</strong>
           <small>On this page</small>
         </div>
         <div className="jv-stat is-warn">
@@ -473,7 +558,11 @@ export function JournalListPage({ companyId, permissions }: Props) {
                 aria-pressed={status === value}
                 onClick={() => update("status", value === "all" ? "" : value)}
               >
-                {value === "all" ? "All" : value === "draft" ? "Draft" : "Posted"}
+                {value === "all"
+                  ? "All"
+                  : value === "draft"
+                    ? "Draft"
+                    : "Issued"}
               </button>
             ))}
           </div>
@@ -557,7 +646,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
               </th>
               <th scope="col">Status</th>
               <th scope="col">Created by</th>
-              <th scope="col">Posted at</th>
+              <th scope="col">Issued at</th>
             </tr>
           </thead>
           <tbody>
@@ -665,9 +754,7 @@ function JournalListRow({
       onKeyDown={handleKeyDown}
     >
       <td>
-        <span
-          className={`jv-docno${entry.document_number ? "" : " is-draft"}`}
-        >
+        <span className={`jv-docno${entry.document_number ? "" : " is-draft"}`}>
           {entry.document_number ?? "Draft"}
         </span>
       </td>
@@ -851,6 +938,9 @@ export function JournalFormPage({
   const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(true);
   const [paymentMethodsError, setPaymentMethodsError] = useState("");
   const [record, setRecord] = useState<JournalDetail | null>(null);
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentTitle, setAttachmentTitle] = useState("");
+  const [attachmentError, setAttachmentError] = useState("");
   const [parties, setParties] = useState<Party[]>([]);
   const [partiesLoading, setPartiesLoading] = useState(true);
   const [partyLoadError, setPartyLoadError] = useState("");
@@ -878,7 +968,10 @@ export function JournalFormPage({
   const retry = useRetryCountdown();
   const retryStart = retry.start;
   const signature = draftSignature(draft);
-  const dirty = Boolean(savedSignature) && signature !== savedSignature;
+  const dirty =
+    (Boolean(savedSignature) && signature !== savedSignature) ||
+    Boolean(attachmentFile) ||
+    Boolean(attachmentTitle.trim());
   const selectedYear = useMemo(
     () =>
       years.find((year) => year.id === draft.financial_year_id) ??
@@ -1163,6 +1256,13 @@ export function JournalFormPage({
         focusErrors();
         return null;
       }
+      if (attachmentFile) {
+        const fileError = journalDocumentFileError(attachmentFile);
+        if (fileError) {
+          setAttachmentError(fileError);
+          return null;
+        }
+      }
       if (!source) return null;
       setError(null);
       setErrors({});
@@ -1178,8 +1278,41 @@ export function JournalFormPage({
         const nextDraft = journalToDraft(result);
         setDraft(nextDraft);
         setSavedSignature(draftSignature(nextDraft));
-        setSavedMessage("Draft saved.");
         setCreateUncertain(false);
+        if (attachmentFile) {
+          try {
+            await source.uploadDocument(
+              companyId,
+              result.id,
+              attachmentFile,
+              attachmentTitle,
+            );
+            setAttachmentFile(null);
+            setAttachmentTitle("");
+            setAttachmentError("");
+            setSavedMessage("Draft and attachment saved.");
+          } catch (caught) {
+            const uploadError = pageError(caught);
+            setError({
+              ...uploadError,
+              message: `Draft saved, but attachment upload failed: ${uploadError.message}`,
+            });
+            setAttachmentError(uploadError.message);
+            if (caught instanceof ApiError && caught.status === 429) {
+              retryStart(caught.retryAfterSeconds ?? 0);
+            }
+            if (!currentId) {
+              navigate(
+                `/accounting/journals/${encodeURIComponent(result.id)}/edit`,
+                { replace: true },
+              );
+            }
+            focusErrors();
+            return null;
+          }
+        } else {
+          setSavedMessage("Draft saved.");
+        }
         if (!currentId && navigateAfterCreate) {
           navigate(
             `/accounting/journals/${encodeURIComponent(result.id)}/edit`,
@@ -1226,6 +1359,8 @@ export function JournalFormPage({
       navigate,
       retryStart,
       paymentMethods,
+      attachmentFile,
+      attachmentTitle,
     ],
   );
 
@@ -1261,7 +1396,7 @@ export function JournalFormPage({
     }
     if (
       !window.confirm(
-        "Posting assigns a voucher number, records the entry in the ledger and locks it. Posted vouchers cannot be edited or deleted.",
+        "Posting assigns a voucher number, records the entry in the ledger and locks it. Issued vouchers cannot be edited or deleted.",
       )
     ) {
       return;
@@ -1281,7 +1416,7 @@ export function JournalFormPage({
         );
       } else {
         setApproval(null);
-        setSavedMessage("Voucher posted.");
+        setSavedMessage("Voucher issued.");
         navigate(`/accounting/journals/${encodeURIComponent(entry.id)}`, {
           replace: true,
         });
@@ -1346,11 +1481,7 @@ export function JournalFormPage({
     );
   }
   if (loading || lookupsLoading || paymentMethodsLoading) {
-    return (
-      <section className="journal-vouchers" aria-busy="true">
-        <p role="status">Loading journal voucher…</p>
-      </section>
-    );
+    return <JournalPageSkeleton variant="form" />;
   }
   if (error?.status === 404) {
     return (
@@ -1367,7 +1498,7 @@ export function JournalFormPage({
     return (
       <section className="journal-vouchers">
         <div className="jv-alert is-warning" role="status">
-          This voucher is posted and cannot be edited.
+          This voucher is issued and cannot be edited.
         </div>
         <Link to={`/accounting/journals/${encodeURIComponent(record.id)}`}>
           View voucher
@@ -1642,6 +1773,63 @@ export function JournalFormPage({
               <FieldError id="jv-error-narration" message={errors.narration} />
             </label>
           </div>
+        </div>
+
+        <div className="jv-card">
+          <div className="jv-section-heading">
+            <div>
+              <h3>Supporting document</h3>
+              <p>Optional. PDF, JPEG, or PNG, up to 10 MB.</p>
+            </div>
+          </div>
+          <label htmlFor="jv-document-file">
+            Attachment
+            <input
+              id="jv-document-file"
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0] ?? null;
+                const fileError = file ? journalDocumentFileError(file) : null;
+                setAttachmentFile(fileError ? null : file);
+                setAttachmentError(fileError ?? "");
+                if (fileError) event.currentTarget.value = "";
+                setError(null);
+              }}
+              disabled={readOnly || busy}
+              aria-describedby="jv-document-help jv-document-error"
+            />
+            <small id="jv-document-help">
+              Files are uploaded to this journal voucher when you save.
+            </small>
+            <small
+              id="jv-document-error"
+              className="jv-field-error"
+              role={attachmentError ? "alert" : undefined}
+            >
+              {attachmentError}
+            </small>
+          </label>
+          {attachmentFile ? (
+            <label htmlFor="jv-document-title">
+              Attachment title
+              <input
+                id="jv-document-title"
+                value={attachmentTitle}
+                maxLength={255}
+                onChange={(event) =>
+                  setAttachmentTitle(event.currentTarget.value)
+                }
+                disabled={readOnly || busy}
+              />
+            </label>
+          ) : null}
+          {attachmentFile ? (
+            <p className="jv-document-selected">
+              Selected file: {attachmentFile.name} (
+              {Math.ceil(attachmentFile.size / 1024)} KB)
+            </p>
+          ) : null}
         </div>
 
         <div className="jv-card">
@@ -2196,16 +2384,35 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const [entry, setEntry] = useState<JournalDetail | null>(null);
+  const [documents, setDocuments] = useState<JournalDetail["documents"]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(true);
+  const [documentsError, setDocumentsError] = useState("");
+  const [companyDetails, setCompanyDetails] = useState<{
+    companyId: string;
+    profile?: CompanyProfile;
+    sellerSettings?: CompanySellerSettings;
+    error?: string;
+  } | null>(null);
   const [approval, setApproval] = useState<JournalApproval | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<PageError | null>(null);
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
   const [pdfError, setPdfError] = useState("");
   const [pdfNotice, setPdfNotice] = useState("");
+  const [downloadingDocumentId, setDownloadingDocumentId] = useState<
+    string | null
+  >(null);
   const [attempt, setAttempt] = useState(0);
   const retry = useRetryCountdown();
   const retryStart = retry.start;
+  const currentCompanyDetails =
+    companyDetails?.companyId === companyId ? companyDetails : null;
+  const companyProfile = currentCompanyDetails?.profile ?? null;
+  const sellerSettings = currentCompanyDetails?.sellerSettings ?? null;
+  const companyDetailsLoading = canView && !currentCompanyDetails;
+  const companyDetailsError = currentCompanyDetails?.error ?? "";
 
   const load = useCallback(
     (signal?: AbortSignal) => {
@@ -2213,7 +2420,29 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
       return source
         .get(companyId, id, signal)
         .then((result) => {
-          if (!signal?.aborted) setEntry(result);
+          if (signal?.aborted) return;
+          setEntry(result);
+          setDocumentsLoading(true);
+          setDocumentsError("");
+          void source
+            .listDocuments(companyId, id, signal)
+            .then((loadedDocuments) => {
+              if (!signal?.aborted) {
+                setDocuments(
+                  loadedDocuments.filter(
+                    (document) => !isGeneratedPdfDocument(document.title),
+                  ),
+                );
+              }
+            })
+            .catch((caught: unknown) => {
+              if (!signal?.aborted) {
+                setDocumentsError(pageError(caught).message);
+              }
+            })
+            .finally(() => {
+              if (!signal?.aborted) setDocumentsLoading(false);
+            });
         })
         .catch((caught: unknown) => {
           if (!signal?.aborted) {
@@ -2236,6 +2465,31 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     return () => controller.abort();
   }, [load, attempt]);
 
+  useEffect(() => {
+    if (!canView) return;
+
+    const controller = new AbortController();
+    const settings = getCompanySettingsDataSource();
+    void Promise.all([
+      settings.getProfile(companyId, controller.signal),
+      settings.getSellerSettings(companyId, controller.signal),
+    ])
+      .then(([profile, seller]) => {
+        if (controller.signal.aborted) return;
+        setCompanyDetails({ companyId, profile, sellerSettings: seller });
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) {
+          setCompanyDetails({
+            companyId,
+            error: pageError(caught).message,
+          });
+        }
+      });
+
+    return () => controller.abort();
+  }, [companyId, canView]);
+
   const totalsBalanced = useMemo(() => {
     if (!entry) return false;
     try {
@@ -2252,7 +2506,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     if (!totalsBalanced) return;
     if (
       !window.confirm(
-        "Posting assigns a voucher number, records the entry in the ledger and locks it. Posted vouchers cannot be edited or deleted.",
+        "Posting assigns a voucher number, records the entry in the ledger and locks it. Issued vouchers cannot be edited or deleted.",
       )
     ) {
       return;
@@ -2305,25 +2559,80 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     }
   };
 
+  const getVoucherPdfHtml = () => {
+    if (!entry || !companyProfile || !sellerSettings) return null;
+    return buildJournalVoucherPdfHtml(
+      entry,
+      companySellerForPdf(companyProfile, sellerSettings),
+      companyId,
+    );
+  };
+
+  const printVoucher = async () => {
+    if (
+      !entry ||
+      pdfBusy ||
+      printBusy ||
+      companyDetailsLoading ||
+      !companyProfile ||
+      !sellerSettings
+    ) {
+      return;
+    }
+    setPrintBusy(true);
+    setPdfError("");
+    setPdfNotice("");
+    try {
+      const html = getVoucherPdfHtml();
+      if (!html) {
+        throw new Error("Could not prepare the journal voucher for printing.");
+      }
+      await printHtmlDocument(html);
+    } catch (caught) {
+      setPdfError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not prepare the journal voucher for printing.",
+      );
+    } finally {
+      setPrintBusy(false);
+    }
+  };
+
   const downloadAndUploadVoucher = async () => {
-    if (!entry || pdfBusy) return;
+    if (
+      !entry ||
+      pdfBusy ||
+      printBusy ||
+      companyDetailsLoading ||
+      !companyProfile ||
+      !sellerSettings
+    ) {
+      return;
+    }
     setPdfBusy(true);
     setPdfError("");
     setPdfNotice("");
     try {
-      const email = entry.lines.find((line) => line.party?.email)?.party?.email;
-      const html = buildJournalVoucherPdfHtml(entry, {}, companyId);
+      const html = getVoucherPdfHtml();
+      if (!html) {
+        throw new Error("Could not prepare the journal voucher PDF.");
+      }
       const pdf = await generateFrontendPdfBlob(html);
-      downloadFrontendPdf(pdf, "journal-voucher.pdf");
-      await uploadGeneratedPdf(
+      await printHtmlDocument(html);
+      const filename = pdfFilename(entry.document_number, "journal-voucher");
+      const upload = await uploadGeneratedPdf(
         companyId,
         pdf,
-        "journal-voucher.pdf",
+        filename,
         "journal_voucher",
         entry.id,
-        email,
       );
-      setPdfNotice("Journal voucher PDF downloaded and uploaded.");
+      setPdfNotice(
+        upload.emailSent
+          ? "Journal voucher PDF uploaded and emailed."
+          : "PDF uploaded; no email was sent because no recipient is available",
+      );
     } catch (caught) {
       setPdfError(
         caught instanceof Error
@@ -2332,6 +2641,32 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
       );
     } finally {
       setPdfBusy(false);
+    }
+  };
+
+  const downloadAttachment = async (
+    document: NonNullable<JournalDetail["documents"]>[number],
+  ) => {
+    if (!document.id || downloadingDocumentId) return;
+    setDownloadingDocumentId(document.id);
+    setDocumentsError("");
+    try {
+      const pdf = await downloadSavedDocument(companyId, document.id);
+      const originalName =
+        document.file_name ??
+        document.filename ??
+        document.name ??
+        "journal-voucher.pdf";
+      const filename =
+        document.mime_type === "application/pdf" ||
+        originalName.toLowerCase().endsWith(".pdf")
+          ? pdfFilename(entry?.document_number, "journal-voucher")
+          : originalName;
+      downloadFrontendPdf(pdf, filename);
+    } catch (caught) {
+      setDocumentsError(pageError(caught).message);
+    } finally {
+      setDownloadingDocumentId(null);
     }
   };
 
@@ -2354,11 +2689,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     );
   }
   if (loading) {
-    return (
-      <section className="journal-vouchers" aria-busy="true">
-        <p role="status">Loading journal voucher…</p>
-      </section>
-    );
+    return <JournalPageSkeleton variant="detail" />;
   }
   if (error) {
     return (
@@ -2396,6 +2727,9 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           {statusChip(entry.status)}
         </div>
         <div className="jv-detail-actions">
+          <Link className="secondary-button" to="/accounting/journals">
+            Back to vouchers
+          </Link>
           {entry.status === "draft" && canManage && !approval ? (
             <>
               <Link
@@ -2425,19 +2759,46 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           <button
             type="button"
             className="secondary-button jv-no-print"
-            onClick={() => window.print()}
+            onClick={() => void printVoucher()}
+            disabled={
+              printBusy ||
+              pdfBusy ||
+              companyDetailsLoading ||
+              !companyProfile ||
+              !sellerSettings
+            }
           >
-            Print voucher
+            {printBusy
+              ? "Preparing PDF…"
+              : companyDetailsLoading
+                ? "Loading company details…"
+                : "Print voucher"}
           </button>
           <button
             type="button"
             className="secondary-button jv-no-print"
             onClick={() => void downloadAndUploadVoucher()}
-            disabled={pdfBusy}
+            disabled={
+              pdfBusy ||
+              printBusy ||
+              companyDetailsLoading ||
+              !companyProfile ||
+              !sellerSettings
+            }
           >
-            {pdfBusy ? "Preparing PDF…" : "Download PDF"}
+            {pdfBusy
+              ? "Preparing PDF…"
+              : companyDetailsLoading
+                ? "Loading company details…"
+                : "Download PDF"}
           </button>
         </div>
+        {companyDetailsError ? (
+          <div className="jv-alert is-error" role="alert">
+            Could not load company details for the voucher:{" "}
+            {companyDetailsError}
+          </div>
+        ) : null}
       </div>
       {pdfError ? (
         <div className="jv-alert is-error" role="alert">
@@ -2467,12 +2828,78 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
       {retry.remaining ? retryNotice(retry) : null}
 
       <article className="jv-voucher-sheet">
+        {companyProfile ? (
+          <section className="jv-print-company" aria-label="Company details">
+            <div className="jv-print-company-heading">
+              {sellerSettings?.logo_data_uri ? (
+                <img
+                  src={sellerSettings.logo_data_uri}
+                  alt=""
+                  aria-hidden="true"
+                />
+              ) : null}
+              <div>
+                <h2>{companyProfile.legal_name}</h2>
+                {companyProfile.trade_name &&
+                companyProfile.trade_name !== companyProfile.legal_name ? (
+                  <p>Trading as {companyProfile.trade_name}</p>
+                ) : null}
+                {companyAddressText(companyProfile) ? (
+                  <p className="jv-print-company-address">
+                    {companyAddressText(companyProfile)}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <dl className="jv-print-company-facts">
+              {companyProfile.gstin ? (
+                <div>
+                  <dt>GSTIN</dt>
+                  <dd>{companyProfile.gstin}</dd>
+                </div>
+              ) : null}
+              {companyProfile.pan ? (
+                <div>
+                  <dt>PAN</dt>
+                  <dd>{companyProfile.pan}</dd>
+                </div>
+              ) : null}
+              {companyProfile.company_code ? (
+                <div>
+                  <dt>Company code</dt>
+                  <dd>{companyProfile.company_code}</dd>
+                </div>
+              ) : null}
+              {companyProfile.email ? (
+                <div>
+                  <dt>Email</dt>
+                  <dd>{companyProfile.email}</dd>
+                </div>
+              ) : null}
+              {companyProfile.phone ? (
+                <div>
+                  <dt>Phone</dt>
+                  <dd>{companyProfile.phone}</dd>
+                </div>
+              ) : null}
+              {companyProfile.website ? (
+                <div>
+                  <dt>Website</dt>
+                  <dd>{companyProfile.website}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </section>
+        ) : null}
         <header className="jv-voucher-header">
           <div>
             <p className="jv-eyebrow">Journal voucher</p>
             <h3>{entry.document_number ?? "Draft"}</h3>
           </div>
           {statusChip(entry.status)}
+          {entry.status === "posted" ? (
+            <span className="jv-status is-posted jv-print-issued">Issued</span>
+          ) : null}
         </header>
         <dl className="jv-voucher-meta">
           <div>
@@ -2559,11 +2986,11 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           {entry.status === "posted" ? (
             <>
               <div>
-                <dt>Posted by</dt>
+                <dt>Issued by</dt>
                 <dd>{entry.poster?.name ?? "—"}</dd>
               </div>
               <div>
-                <dt>Posted at</dt>
+                <dt>Issued at</dt>
                 <dd>{fullDateTime(entry.posted_at)}</dd>
               </div>
             </>
@@ -2572,19 +2999,66 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
         <p className="jv-server-authority">
           Amounts are as recorded by the server.
         </p>
-        <div className="jv-print-signatures">
-          <div>
-            <span>Prepared by</span>
-            <strong>{entry.creator?.name ?? " "}</strong>
-          </div>
-          <div>
-            <span>Posted by</span>
-            <strong>{entry.poster?.name ?? " "}</strong>
-          </div>
-          <div className="jv-signature-line">Authorized signature</div>
-          <div className="jv-signature-line">Received / reviewed by</div>
-        </div>
+        <footer className="jv-print-footer">
+          <span>Powered by</span>
+          <img src="/centrica-one-logo.png" alt="Centrica One" />
+          <span className="jv-print-footer-document">
+            {entry.document_number ?? "Draft"}
+          </span>
+        </footer>
       </article>
+      <section
+        className="jv-card jv-no-print"
+        aria-labelledby="jv-documents-heading"
+      >
+        <div className="jv-section-heading">
+          <div>
+            <h3 id="jv-documents-heading">Supporting documents</h3>
+            <p>Files attached to this journal voucher.</p>
+          </div>
+        </div>
+        {documentsLoading ? (
+          <p role="status">Loading attachments…</p>
+        ) : documentsError ? (
+          <div className="jv-alert is-error" role="alert">
+            Could not load journal attachments: {documentsError}
+          </div>
+        ) : documents?.length ? (
+          <ul className="jv-document-list">
+            {documents.map((document, index) => (
+              <li
+                key={
+                  document.id ?? `${document.file_name ?? "document"}-${index}`
+                }
+              >
+                <span>
+                  {document.title?.trim() ||
+                    document.file_name ||
+                    document.filename ||
+                    document.name ||
+                    `Attachment ${index + 1}`}
+                </span>
+                {document.size !== undefined ? (
+                  <small>{Math.ceil(document.size / 1024)} KB</small>
+                ) : null}
+                {document.id ? (
+                  <button
+                    type="button"
+                    onClick={() => void downloadAttachment(document)}
+                    disabled={downloadingDocumentId !== null}
+                  >
+                    {downloadingDocumentId === document.id
+                      ? "Downloading…"
+                      : "Download"}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No supporting documents attached.</p>
+        )}
+      </section>
     </section>
   );
 }

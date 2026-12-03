@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
   sellerSettings: vi.fn(),
   generatePdfBlob: vi.fn(),
   downloadGeneratedPdf: vi.fn(),
+  printHtmlDocument: vi.fn(),
   uploadGeneratedPdf: vi.fn(),
   keyCounter: 0,
 }));
@@ -119,11 +120,16 @@ vi.mock("../features/sales/frontendPdf", async () => {
     ...actual,
     generateFrontendPdfBlob: mocks.generatePdfBlob,
     downloadFrontendPdf: mocks.downloadGeneratedPdf,
+    printHtmlDocument: mocks.printHtmlDocument,
   };
 });
 
 vi.mock("../features/sales/pdfUpload", () => ({
   uploadGeneratedPdf: mocks.uploadGeneratedPdf,
+}));
+
+vi.mock("../features/sales/SavedPdfDocuments", () => ({
+  SavedPdfDocuments: () => <section>Saved PDFs</section>,
 }));
 
 const issuedDocument: SalesDocument = {
@@ -281,6 +287,7 @@ beforeEach(() => {
     mocks.sellerSettings,
     mocks.generatePdfBlob,
     mocks.downloadGeneratedPdf,
+    mocks.printHtmlDocument,
     mocks.uploadGeneratedPdf,
   ].forEach((mock) => mock.mockReset());
   mocks.keyCounter = 0;
@@ -464,7 +471,11 @@ beforeEach(() => {
   mocks.generatePdfBlob.mockResolvedValue(
     new Blob(["pdf"], { type: "application/pdf" }),
   );
-  mocks.uploadGeneratedPdf.mockResolvedValue(undefined);
+  mocks.printHtmlDocument.mockResolvedValue(undefined);
+  mocks.uploadGeneratedPdf.mockResolvedValue({
+    id: "saved-1",
+    emailSent: false,
+  });
   mocks.shares.mockResolvedValue({
     data: [],
     next_cursor: null,
@@ -1238,10 +1249,6 @@ describe("sales screens", () => {
       ...issuedDocument,
       reference: "Order ref",
       notes: "Delivery note",
-      party: {
-        ...issuedDocument.party!,
-        email: "buyer@example.test",
-      },
       lines: [
         {
           id: "line-1",
@@ -1286,18 +1293,20 @@ describe("sales screens", () => {
     const [invoiceHtml] = mocks.generatePdfBlob.mock.calls[0] as [string];
     expect(invoiceHtml).toContain("Example Company");
     expect(invoiceHtml).toContain("Mumbai, MAHARASHTRA, 400001");
-    expect(mocks.downloadGeneratedPdf).toHaveBeenCalledWith(
-      expect.any(Blob),
-      "invoice.pdf",
-    );
+    expect(mocks.downloadGeneratedPdf).not.toHaveBeenCalled();
+    expect(mocks.printHtmlDocument).toHaveBeenCalledWith(invoiceHtml);
     expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
       "C-1",
       expect.any(Blob),
-      "invoice.pdf",
+      "SI-2026-27-000001.pdf",
       "invoice",
       "doc-1",
-      "buyer@example.test",
     );
+    expect(
+      await screen.findByText(
+        "PDF uploaded; no email was sent because no recipient is available",
+      ),
+    ).toBeVisible();
     expect(mocks.downloadPdf).not.toHaveBeenCalled();
   });
 
@@ -1406,6 +1415,7 @@ describe("sales screens", () => {
     });
     renderDetail(["sales.view"]);
 
+    expect(screen.queryByText("Saved PDFs")).not.toBeInTheDocument();
     const heading = await screen.findByText("Invoice summary");
     const summary = heading.closest(".invoice-summary-card");
     expect(summary).not.toBeNull();

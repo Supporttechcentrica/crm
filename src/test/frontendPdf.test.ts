@@ -5,15 +5,30 @@ import {
   buildFrontendDocumentPdfHtml,
   buildJournalVoucherPdfHtml,
   generateFrontendPdfBlob,
+  pdfFilename,
   printFrontendDocument,
 } from "../features/sales/frontendPdf";
 
 const pdfOutput = vi.hoisted(() => vi.fn());
+const pdfConfig = vi.hoisted(() => vi.fn());
+const pdfSource = vi.hoisted(() => vi.fn());
+const pdfStylesDuringGeneration = vi.hoisted(() => vi.fn());
 vi.mock("html2pdf.js", () => ({
   default: () => ({
-    set: () => ({
-      from: () => ({ outputPdf: pdfOutput }),
-    }),
+    set: (config: unknown) => {
+      pdfConfig(config);
+      return {
+        from: (source: HTMLElement) => {
+          pdfSource(source);
+          pdfStylesDuringGeneration(
+            Array.from(document.head.querySelectorAll("style"))
+              .map((style) => style.textContent)
+              .join("\n"),
+          );
+          return { outputPdf: pdfOutput };
+        },
+      };
+    },
   }),
 }));
 
@@ -100,6 +115,45 @@ const invoice = {
 };
 
 describe("frontend GST document PDFs", () => {
+  it("uses document numbers as safe PDF filenames", () => {
+    expect(pdfFilename("INV-1TC/2026-27/065", "invoice")).toBe(
+      "INV-1TC_2026-27_065.pdf",
+    );
+    expect(pdfFilename("INV\u0000/2026-27", "invoice")).toBe(
+      "INV__2026-27.pdf",
+    );
+    expect(pdfFilename("  ", "receipt")).toBe("receipt.pdf");
+  });
+
+  it("renders parsed markup with scoped styles and page margins", async () => {
+    pdfOutput.mockResolvedValueOnce(
+      new Blob(["pdf"], { type: "application/pdf" }),
+    );
+    pdfConfig.mockClear();
+    pdfSource.mockClear();
+    pdfStylesDuringGeneration.mockClear();
+    const html = `<html><head><style>
+      @page { size: A4; margin: 15mm 15mm 20mm; }
+      body { margin: 0; }
+      .paid-stamp { width: 48px; height: 48px; }
+    </style></head><body><svg class="paid-stamp"></svg></body></html>`;
+
+    await expect(generateFrontendPdfBlob(html)).resolves.toMatchObject({
+      type: "application/pdf",
+      size: 3,
+    });
+
+    const source = pdfSource.mock.calls[0]?.[0] as HTMLElement;
+    expect(source.querySelector("svg.paid-stamp")).not.toBeNull();
+    expect(source.querySelector("html, head, body")).toBeNull();
+    expect(pdfConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ margin: [15, 15, 20, 15] }),
+    );
+    expect(pdfStylesDuringGeneration).toHaveBeenCalledWith(
+      expect.stringContaining(`#${source.id} .paid-stamp`),
+    );
+  });
+
   it("returns the generated PDF blob and rejects an empty result", async () => {
     pdfOutput.mockResolvedValueOnce(
       new Blob(["pdf"], { type: "application/pdf" }),
@@ -127,7 +181,33 @@ describe("frontend GST document PDFs", () => {
             number: "RC-001",
             payment_date: "2026-12-01",
             party_id: "party-1",
-            party: { display_name: "Example Customer" },
+            party: {
+              display_name: "Example Customer",
+              legal_name: "Example Customer LLP",
+              gstin: "22ABCDE1234F1Z5",
+              email: "accounts@example.test",
+              phone: "+91 98765 43210",
+              state_code: "MH",
+              addresses: [
+                {
+                  type: "billing",
+                  address_line1: "12 Billing Street",
+                  address_line2: "Suite 4",
+                  city: "Mumbai",
+                  state_code: "MH",
+                  postal_code: "400001",
+                  country: "India",
+                },
+                {
+                  type: "shipping",
+                  address_line1: "8 Warehouse Road",
+                  city: "Pune",
+                  state_code: "MH",
+                  postal_code: "411001",
+                  country: "India",
+                },
+              ],
+            },
             payment_method: "bank_transfer",
             reference: "<unsafe>",
             amount: "18000.00",
@@ -143,14 +223,55 @@ describe("frontend GST document PDFs", () => {
             ],
           },
         },
-        { legal_name: "Example Company", gstin: "22ABCDE1234F1Z5" },
+        {
+          legal_name: "Example Company Private Limited",
+          trade_name: "Example Company",
+          address: "12 Finance Street",
+          state_code: "MH",
+          postal_code: "400001",
+          gstin: "22ABCDE1234F1Z5",
+          pan: "ABCDE1234F",
+          company_code: "EX-01",
+          email: "accounts@example.test",
+          phone: "+91 22 1234 5678",
+          website: "www.example.test",
+        },
         "company-1",
       );
 
       expect(html).toContain("PAYMENT RECEIPT");
       expect(html).toContain("RC-001");
-      expect(html).toContain("Example Company");
+      expect(html).toContain("Example Company Private Limited");
+      expect(html).toContain("Trading as Example Company");
+      expect(html).toContain("12 Finance Street");
+      expect(html).toContain("MH 400001");
+      expect(html).toContain("22ABCDE1234F1Z5");
+      expect(html).toContain("ABCDE1234F");
+      expect(html).toContain("EX-01");
+      expect(html).toContain("accounts@example.test");
+      expect(html).toContain("+91 22 1234 5678");
+      expect(html).toContain("www.example.test");
+      expect(html).toContain('aria-label="Paid stamp"');
+      expect(html).toContain(">PAID</text>");
+      const metaHeading = html.match(
+        /<div class="meta-heading">([\s\S]*?)<\/div>/,
+      )?.[1];
+      expect(metaHeading).not.toContain('class="paid-stamp"');
+      expect(html).toMatch(
+        /<div class="total-row grand"><span>Amount received<\/span><strong>₹ 18,000\.00<svg class="paid-stamp"/,
+      );
+      expect(html).toContain(
+        'Powered by <img class="powered-logo" src="/centrica-one-logo.png" alt="Centrica One">',
+      );
       expect(html).toContain("Example Customer");
+      expect(html).toContain("Example Customer LLP");
+      expect(html).toContain("accounts@example.test");
+      expect(html).toContain("+91 98765 43210");
+      expect(html).toContain("22ABCDE1234F1Z5");
+      expect(html).toContain("12 Billing Street");
+      expect(html).toContain("Suite 4");
+      expect(html).toContain("8 Warehouse Road");
+      expect(html).toContain("India");
       expect(html).toContain("INV-001");
       expect(html).toContain("₹ 15,000.00");
       expect(html).toContain("₹ 18,000.00");
@@ -180,6 +301,7 @@ describe("frontend GST document PDFs", () => {
       );
       expect(html).toContain("₹ 500.00");
       expect(html).toContain("Receipt receipt-2");
+      expect(html).not.toContain('aria-label="Paid stamp"');
     });
   });
 
@@ -210,6 +332,7 @@ describe("frontend GST document PDFs", () => {
     );
 
     expect(html).toContain("TAX INVOICE");
+    expect(html).toContain("<title>INV-1TC_2026-27_065</title>");
     expect(html).toContain("ORIGINAL FOR RECIPIENT");
     expect(html).toContain("22-CHHATTISGARH");
     expect(html).toContain("IGST 18.0%");
@@ -233,9 +356,12 @@ describe("frontend GST document PDFs", () => {
     expect(html).not.toContain("/storage/signatures/");
     expect(html).toContain("Full terms from seller settings.");
     expect(html).toContain('class="inv-watermark"');
-    expect(html).toMatch(
-      /class="inv-watermark"[^>]*>Techcentrica Retail<\/div>/,
+    expect(html).toMatch(/class="inv-watermark"[^>]*>CENTRICA ONE<\/div>/);
+    const watermarkFontSize = Number(
+      /class="inv-watermark" style="font-size:([\d.]+)px"/.exec(html)?.[1],
     );
+    expect(watermarkFontSize).toBeGreaterThan(115);
+    expect(html).toContain("white-space: nowrap; font-weight: 900;");
     expect(html).toContain("font: 600 13px/18px var(--inv-font)");
     expect(html).toContain("margin-top: 6.7px");
     expect(html).toContain("left: 95px");
@@ -767,22 +893,59 @@ describe("frontend GST document PDFs", () => {
         document: {
           document_type: "journal_voucher",
           document_number: "JV-1TC/2026-27/001",
+          entry_date: "2026-04-02",
+          financial_year: { name: "2026-27" },
+          reference: "REF-1",
+          narration: "Opening entry",
+          status: "posted",
           lines: [
             {
+              line_number: 1,
               account_name: "Accounts Receivable",
+              description: "Customer balance",
               debit: "16500.00",
               credit: "0.00",
             },
-            { account_name: "Sales", debit: "0.00", credit: "16500.00" },
+            {
+              line_number: 2,
+              account_name: "Sales",
+              description: "Sales entry",
+              debit: "0.00",
+              credit: "16500.00",
+            },
           ],
         },
       },
-      {},
+      {
+        legal_name: "Centrica One Finance Limited",
+        trade_name: "Centrica One",
+        address: {
+          address_line1: "12 Finance Street",
+          state_code: "MH",
+          postal_code: "400001",
+        },
+        gstin: "27ABCDE1234F1Z5",
+        pan: "ABCDE1234F",
+        email: "finance@example.test",
+        phone: "+91 22 1234 5678",
+      },
       "C-1",
     );
     expect(balanced).toContain("JOURNAL VOUCHER");
-    expect(balanced).toContain("<th>Account</th><th>Debit</th><th>Credit</th>");
-    expect(balanced).not.toContain("Narration");
+    expect(balanced).toContain("Centrica One Finance Limited");
+    expect(balanced).toContain("12 Finance Street");
+    expect(balanced).toContain("27ABCDE1234F1Z5");
+    expect(balanced).toContain("Opening entry");
+    expect(balanced).toContain("Issued by");
+    expect(balanced).toContain("Issued at");
+    expect(balanced).not.toContain("Posted by");
+    expect(balanced).not.toContain("Posted at");
+    expect(balanced).toContain("<th>Account</th>");
+    expect(balanced).toContain(
+      "Powered by</span><strong>CENTRICA ONE</strong>",
+    );
+    expect(balanced).not.toContain("Prepared by");
+    expect(balanced).not.toContain("Authorized signature");
 
     expect(() =>
       buildJournalVoucherPdfHtml(

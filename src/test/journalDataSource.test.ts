@@ -7,6 +7,7 @@ import {
   MockJournalDataSource,
   resetJournalMockData,
 } from "../features/accounting/journalMockDataSource";
+import { journalDocumentFileError } from "../features/accounting/journalDocuments";
 import type {
   JournalCreateInput,
   JournalUpdateInput,
@@ -442,6 +443,99 @@ describe("RealJournalDataSource", () => {
     expect(JSON.parse(String(init?.body))).toEqual(updateInput);
     expect(JSON.parse(String(init?.body))).not.toHaveProperty(
       "financial_year_id",
+    );
+  });
+
+  it("sends optional journal files and document metadata as multipart data", async () => {
+    const fetchMock = stubFetch(() => response(201, { data: detail }));
+    const file = new File(["voucher"], "supporting.pdf", {
+      type: "application/pdf",
+    });
+    await new RealJournalDataSource().create("company-1", {
+      ...createInput,
+      file,
+      document: "document-ref",
+      document_title: "Supporting schedule",
+    });
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(parsedUrl(url).pathname).toBe("/api/v1/journals");
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).has("Content-Type")).toBe(false);
+    const form = init?.body as FormData;
+    expect(form.get("file")).toBe(file);
+    expect(form.get("document")).toBe("document-ref");
+    expect(form.get("document_title")).toBe("Supporting schedule");
+    expect(form.get("financial_year_id")).toBe("fy-1");
+    expect(form.get("lines[0][account_id]")).toBe("11");
+    expect(form.get("lines[1][credit]")).toBe("100.00");
+  });
+
+  it("uploads and lists journal documents through the company-scoped endpoint", async () => {
+    const file = new File(["voucher"], "supporting.png", {
+      type: "image/png",
+    });
+    const fetchMock = stubFetch((_input, init) => {
+      if (init?.method === "POST") return response(201, { data: [] });
+      return response(200, {
+        data: [{ id: 8, title: "Evidence", file_name: "supporting.png" }],
+      });
+    });
+    const source = new RealJournalDataSource();
+    await source.uploadDocument("company-1", "journal/7", file, "Evidence");
+    expect(await source.listDocuments("company-1", "journal/7")).toMatchObject([
+      { id: "8", title: "Evidence", file_name: "supporting.png" },
+    ]);
+
+    const [uploadUrl, uploadInit] = fetchMock.mock.calls[0]!;
+    expect(parsedUrl(uploadUrl).pathname).toBe(
+      "/api/v1/journals/journal%2F7/documents",
+    );
+    expect(uploadInit?.method).toBe("POST");
+    const headers = new Headers(uploadInit?.headers);
+    expect(headers.get("X-Company-ID")).toBe("company-1");
+    expect(headers.has("Content-Type")).toBe(false);
+    expect((uploadInit?.body as FormData).get("file")).toBe(file);
+    expect((uploadInit?.body as FormData).get("type")).toBe("journal_voucher");
+    expect((uploadInit?.body as FormData).get("title")).toBe("Evidence");
+
+    const [listUrl, listInit] = fetchMock.mock.calls[1]!;
+    expect(parsedUrl(listUrl).pathname).toBe(
+      "/api/v1/journals/journal%2F7/documents",
+    );
+    expect(listInit?.method).toBeUndefined();
+  });
+
+  it("rejects unsupported journal attachment files before sending a request", async () => {
+    const fetchMock = stubFetch(() => response(200, { data: [] }));
+    const file = new File(["not an image"], "payload.exe", {
+      type: "application/octet-stream",
+    });
+    await expect(
+      new RealJournalDataSource().uploadDocument(
+        "company-1",
+        "journal-7",
+        file,
+      ),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: "Choose a PDF, JPEG, or PNG file.",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts files at the 10 MB limit and rejects larger files", () => {
+    const maxFile = new File([new Uint8Array(10 * 1024 * 1024)], "file.pdf", {
+      type: "application/pdf",
+    });
+    const oversizedFile = new File(
+      [new Uint8Array(10 * 1024 * 1024 + 1)],
+      "file.pdf",
+      { type: "application/pdf" },
+    );
+    expect(journalDocumentFileError(maxFile)).toBeNull();
+    expect(journalDocumentFileError(oversizedFile)).toBe(
+      "Choose a PDF, JPEG, or PNG file no larger than 10 MB.",
     );
   });
 

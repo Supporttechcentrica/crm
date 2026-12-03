@@ -86,6 +86,20 @@ describe("Phase 3 accounting", () => {
     expect(screen.getAllByText("Cash").length).toBeGreaterThan(0);
   });
 
+  it("shows issued instead of posted for journal status", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AccountingPage
+          permissions={["accounting.view", "accounting.manage"]}
+        />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("tab", { name: "Journals" }));
+    expect(await screen.findByText("Issued")).toBeInTheDocument();
+    expect(screen.queryByText("posted")).not.toBeInTheDocument();
+  });
+
   it("creates a draft, checks balance, and uses decimal-safe totals", async () => {
     const user = userEvent.setup();
     render(

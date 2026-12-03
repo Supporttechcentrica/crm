@@ -85,9 +85,15 @@ describe("journal response schemas", () => {
   });
 
   it("accepts list resources without lines and detailed resources with lines", () => {
-    const listRow = journalSchema.parse(journal);
+    const listRow = journalSchema.parse({
+      ...journal,
+      documents: [{ id: 8, title: "Evidence", file_name: "evidence.pdf" }],
+    });
     expect(listRow.id).toBe("21");
     expect(listRow.total_credit).toBe("100");
+    expect(listRow.documents).toMatchObject([
+      { id: "8", title: "Evidence", file_name: "evidence.pdf" },
+    ]);
     expect(
       journalSchema.safeParse({ ...journal, status: "pending" }).success,
     ).toBe(false);

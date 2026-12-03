@@ -400,25 +400,6 @@ small,
   max-width: 220px;
 }
 
-.brand-mark {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 auto;
-  place-items: center;
-  padding: 2px;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 4px 12px -4px rgb(0 0 0 / 0.35);
-}
-
-.brand-mark img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
 .login-panel h1 {
   margin-bottom: 8px;
 }
@@ -572,6 +553,7 @@ button:disabled {
   min-height: 100vh;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   background: var(--color-canvas);
+  transition: grid-template-columns 0.18s ease;
 }
 
 .app-shell.is-collapsed {
@@ -598,6 +580,7 @@ button:disabled {
     color-mix(in srgb, var(--brand) 10%, var(--color-nav)) 100%
   );
   box-shadow: 6px 0 24px -12px color-mix(in srgb, var(--brand) 35%, transparent);
+  transition: width 0.18s ease;
 }
 
 .main-content {
@@ -610,25 +593,56 @@ button:disabled {
 }
 
 .brand-wrap {
-  min-height: 40px;
-  margin: 0 4px 14px;
+  min-height: 36px;
+  margin: 0 4px 12px;
 }
 
-.sidebar-footer small {
-  display: block;
-  color: var(--color-muted);
-  font-size: 11px;
-}
-
-.sidebar-toggle {
+.brand-toggle {
+  display: flex;
   width: 100%;
-  min-height: 30px;
+  align-items: center;
   justify-content: flex-start;
-  gap: 8px;
-  margin: 0 0 8px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--color-muted);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.brand-toggle:hover {
+  background: var(--color-nav-hover);
+}
+
+.app-shell.is-collapsed .brand-wrap {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 24px;
+}
+
+.app-shell.is-collapsed .brand-toggle {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+}
+
+.brand-mark {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .nav {
@@ -636,12 +650,16 @@ button:disabled {
   min-height: 0;
   flex: 1 1 0;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--brand) 45%, transparent) transparent;
+}
+
+.app-shell.is-collapsed .nav {
+  padding-top: 32px;
 }
 
 .nav::-webkit-scrollbar {
@@ -669,25 +687,25 @@ button:disabled {
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .nav-group-label {
-  padding: 0 12px 4px;
+  padding: 0 10px 3px;
   color: var(--color-nav-label);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 
 .nav-link {
   position: relative;
   display: flex;
-  min-height: 32px;
+  min-height: 30px;
   align-items: center;
-  gap: 10px;
-  padding: 4px 10px;
+  gap: 9px;
+  padding: 3px 10px;
   border-radius: 9px;
   color: var(--color-muted);
   font-weight: 550;
@@ -744,28 +762,6 @@ button:disabled {
   stroke-width: 1.8;
 }
 
-.app-shell.is-collapsed .brand-wrap {
-  width: 100%;
-  min-height: 44px;
-  justify-content: center;
-  margin: 0 0 10px;
-}
-
-.app-shell.is-collapsed .brand-mark {
-  width: 44px;
-  height: 44px;
-}
-
-.app-shell.is-collapsed .sidebar-toggle {
-  width: 44px;
-  min-height: 44px;
-  justify-content: center;
-  margin: 0 auto 10px;
-  padding: 0;
-  border-radius: 8px;
-  font-size: 16px;
-}
-
 .app-shell.is-collapsed .nav-group {
   width: 100%;
   align-items: center;
@@ -781,15 +777,28 @@ button:disabled {
 }
 
 .app-shell.is-collapsed .nav-icon {
-  width: 22px;
-  flex-basis: 22px;
+  width: 24px;
+  flex-basis: 24px;
   font-size: 16px;
+}
+
+.app-shell.is-collapsed .nav-icon svg {
+  width: 24px;
+  height: 24px;
 }
 
 .app-shell.is-collapsed .nav-link.active::before {
   inset: 8px auto 8px 0;
   display: block;
   width: 2px;
+}
+
+.app-shell.is-collapsed .nav-sign-out {
+  width: 44px;
+  margin: auto auto 0;
+  border-top: 0;
+  justify-content: center;
+  padding: 0;
 }
 
 .nav-link-label {
@@ -811,24 +820,46 @@ button:disabled {
   line-height: 1.5;
 }
 
-.sidebar-footer {
-  display: none;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 4px 0;
-  border-top: 1px solid var(--color-nav-border);
-  color: var(--color-text);
-  font-size: 12px;
-}
-
-.sidebar-footer .version-label {
-  color: var(--color-muted);
-  font-size: 11px;
-}
-
-.sidebar-footer .sign-out {
+.nav-sign-out {
+  width: 100%;
+  min-height: 38px;
+  margin-top: 6px;
   justify-content: flex-start;
-  padding-inline: 8px;
+  border: 0;
+  border-top: 1px solid var(--color-nav-border);
+  border-radius: 0;
+  padding: 10px 10px 3px;
+  color: var(--color-muted);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.app-shell.is-collapsed .nav-group {
+  width: auto;
+  align-items: stretch;
+}
+
+.app-shell.is-collapsed .nav-link {
+  width: auto;
+  min-width: 42px;
+  min-height: 40px;
+  margin-inline: 0;
+  padding: 0 8px;
+}
+
+.app-shell.is-collapsed .nav-icon {
+  width: 24px;
+  flex-basis: 24px;
+}
+
+.app-shell.is-collapsed .nav-sign-out {
+  width: auto;
+  margin: 0;
+  border-top: 0;
+  border-left: 1px solid var(--color-nav-border);
+  padding: 3px 8px;
 }
 
 .main-content {
@@ -1555,9 +1586,6 @@ button:disabled {
     --sidebar-width: 220px;
   }
 
-  .app-shell.is-collapsed {
-    --sidebar-width: 72px;
-  }
 }
 
 @media (max-width: 760px) {
@@ -1565,8 +1593,7 @@ button:disabled {
     --page-gutter: 16px;
   }
 
-  .app-shell,
-  .app-shell.is-collapsed {
+  .app-shell {
     display: block;
   }
 
@@ -1586,9 +1613,7 @@ button:disabled {
     margin-bottom: 8px;
   }
 
-  .sidebar-toggle,
-  .nav-group-label,
-  .sidebar-footer {
+  .nav-group-label {
     display: none;
   }
 
@@ -1606,6 +1631,14 @@ button:disabled {
     min-width: 42px;
     justify-content: center;
     padding-inline: 8px;
+  }
+
+  .nav-sign-out {
+    width: auto;
+    margin-top: 0;
+    border-top: 0;
+    border-left: 1px solid var(--color-nav-border);
+    padding: 3px 8px;
   }
 
   .nav-link-label {
