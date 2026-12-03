@@ -501,9 +501,21 @@ export function PartyListPage({
   };
 
   return (
-    <section className="masters-page">
-      {manage ? (
-        <div className="masters-page-toolbar">
+    <section className="masters-page party-list-page">
+      <div className="party-list-summary">
+        <div>
+          <span className="party-list-eyebrow">
+            {partyType
+              ? `${partyType === "customer" ? "Customer" : "Vendor"} master`
+              : "Party master"}
+          </span>
+          <strong>
+            {loading
+              ? "Loading records…"
+              : `${total} ${partyType ? (total === 1 ? partyType : `${partyType}s`) : total === 1 ? "party" : "parties"}`}
+          </strong>
+        </div>
+        {manage ? (
           <button
             type="button"
             className="primary-button"
@@ -515,22 +527,29 @@ export function PartyListPage({
               )
             }
           >
+            <span aria-hidden="true">+</span>
             {partyType ? `New ${partyType}` : "New party"}
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       <MockModeBanner />
-      <div className="filter-bar" aria-label="Party filters">
+      <div className="panel party-list-toolbar" aria-label="Party filters">
         <label className="search-field">
           <span>Search by display name</span>
-          <input
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Enter at least 2 characters"
-          />
+          <span className="party-search-control">
+            <span className="party-search-icon" aria-hidden="true">
+              ⌕
+            </span>
+            <input
+              aria-label="Search by display name"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search name, GSTIN or legal name"
+            />
+          </span>
         </label>
         {!partyType ? (
           <fieldset className="segmented-field">
@@ -716,12 +735,23 @@ export function PartyListPage({
                       </span>
                     </td>
                     <td>
-                      <Link
-                        className="secondary-button"
-                        to={`/masters/parties/${party.id}`}
-                      >
-                        View
-                      </Link>
+                      <div className="party-row-actions">
+                        <Link
+                          className="secondary-button"
+                          to={`/masters/parties/${party.id}`}
+                        >
+                          View
+                        </Link>
+                        {manage ? (
+                          <Link
+                            className="party-row-edit"
+                            to={`/masters/parties/${party.id}/edit`}
+                            aria-label={`Edit ${party.display_name}`}
+                          >
+                            Edit
+                          </Link>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1008,9 +1038,31 @@ export function PartyFormPage({
         </div>
       ) : null}
       <form className="panel master-form party-form" onSubmit={submit}>
-        <div className="party-form-meta">
-          <p className="party-required-note">
+        <div className="party-form-intro">
+          <div>
+            <span className="party-form-kicker">
+              {id
+                ? "Edit record"
+                : defaultType
+                  ? `New ${defaultType}`
+                  : "New party"}
+            </span>
+            <h2>
+              {id
+                ? displayName || "Party details"
+                : defaultType === "vendor"
+                  ? "Vendor information"
+                  : "Customer information"}
+            </h2>
+          </div>
+          <span className="party-required-note">
             <strong aria-hidden="true">*</strong> Required fields
+          </span>
+        </div>
+        <div className="party-form-meta">
+          <p>
+            Complete the identity, tax and address details used across invoices
+            and records.
           </p>
         </div>
         <section
@@ -1493,6 +1545,7 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
       </header>
       <MockModeBanner />
       <div className="panel detail-grid">
+        <h2 className="party-contact-summary-title">Contact & registration</h2>
         <dl>
           <dt>Legal name</dt>
           <dd>{party.legal_name ?? "—"}</dd>

@@ -105,6 +105,35 @@ beforeEach(() => {
 });
 
 describe("Party page edge states", () => {
+  it("renders enterprise sections for customer and vendor creation", async () => {
+    for (const partyType of ["customer", "vendor"] as const) {
+      const view = render(
+        <MemoryRouter initialEntries={[`/masters/${partyType}s/new`]}>
+          <PartyFormPage
+            permissions={["party.view", "party.manage"]}
+            companyId="C-101"
+            defaultType={partyType}
+          />
+        </MemoryRouter>,
+      );
+
+      expect(
+        await screen.findByRole("heading", {
+          name:
+            partyType === "customer"
+              ? "Customer information"
+              : "Vendor information",
+        }),
+      ).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Identity" })).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Contact" })).toBeVisible();
+      expect(
+        screen.getByRole("heading", { name: "Tax registration" }),
+      ).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Addresses" })).toBeVisible();
+      view.unmount();
+    }
+  });
   it.each([
     ["customer", "customer"],
     ["vendor", "vendor"],

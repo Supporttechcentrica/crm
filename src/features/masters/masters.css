@@ -21,6 +21,76 @@
   justify-content: flex-end;
   margin-bottom: 16px;
 }
+.party-list-page {
+  display: grid;
+  gap: 14px;
+}
+.party-list-summary {
+  display: flex;
+  min-height: 64px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0 2px;
+}
+.party-list-summary > div {
+  display: grid;
+  gap: 3px;
+}
+.party-list-summary strong {
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.party-list-eyebrow,
+.party-form-kicker {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.party-list-summary .primary-button {
+  min-height: 40px;
+  gap: 8px;
+}
+.party-list-summary .primary-button > span {
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1;
+}
+.party-list-toolbar {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) auto 150px 100px;
+  align-items: end;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+.party-list-toolbar .search-field {
+  max-width: 620px;
+}
+.party-search-control {
+  position: relative;
+  display: block;
+}
+.party-search-icon {
+  position: absolute;
+  z-index: 1;
+  left: 12px;
+  top: 50%;
+  color: var(--color-muted);
+  transform: translateY(-50%);
+  font-size: 15px;
+  pointer-events: none;
+}
+.party-list-toolbar input {
+  padding-left: 36px;
+  background: var(--color-canvas);
+}
 .filter-bar {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) auto 150px 100px;
@@ -53,10 +123,29 @@
   width: min(100%, 1080px);
   margin-inline: auto;
 }
+.party-form-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 28px 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+.party-form-intro h2 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
 .party-form-meta {
   display: flex;
-  justify-content: flex-end;
-  padding-top: 16px;
+  justify-content: flex-start;
+  padding: 12px 28px 0;
+}
+.party-form-meta p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
 }
 .party-required-note {
   flex: 0 0 auto;
@@ -378,6 +467,26 @@
 .gstin-copy-button:hover {
   background: var(--color-accent-tint);
 }
+.party-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.party-row-edit {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--color-accent-strong);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.party-row-edit:hover {
+  background: var(--color-accent-tint);
+}
 .party-filter-chips {
   flex-wrap: wrap;
   margin: -4px 0 12px;
@@ -479,7 +588,11 @@
   border-top: 1px solid var(--color-border);
   backdrop-filter: blur(8px);
   margin-top: 0;
-  padding: 20px 0;
+  justify-content: flex-end;
+  padding: 14px 28px;
+}
+.party-form-actions .secondary-button {
+  margin-right: auto;
 }
 .party-form-actions button {
   min-height: 42px;
@@ -502,15 +615,28 @@
 }
 .detail-grid dl {
   display: grid;
-  grid-template-columns: 140px 1fr;
-  gap: 12px;
+  grid-template-columns: 120px minmax(0, 1fr) 120px minmax(0, 1fr);
+  gap: 0 28px;
   margin: 0;
+  padding: 4px 20px;
+}
+.party-contact-summary-title {
+  margin: 0;
+  padding: 16px 20px 10px;
+  font-size: 14px;
+}
+.detail-grid dt,
+.detail-grid dd {
+  min-height: 44px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
 }
 .detail-grid dt {
   color: var(--color-muted);
 }
 .detail-grid dd {
   margin: 0;
+  font-weight: 550;
 }
 .placeholder-panel,
 .empty-state,
@@ -562,6 +688,12 @@
   .filter-bar {
     grid-template-columns: 1fr 1fr;
   }
+  .party-list-toolbar {
+    grid-template-columns: minmax(220px, 1fr) 150px 100px;
+  }
+  .party-list-toolbar .segmented-field {
+    grid-column: 1 / -1;
+  }
   .address-grid {
     grid-template-columns: 1fr;
   }
@@ -581,6 +713,18 @@
   .filter-bar,
   .form-grid {
     grid-template-columns: 1fr;
+  }
+  .party-list-toolbar {
+    grid-template-columns: 1fr;
+  }
+  .party-list-summary {
+    align-items: center;
+  }
+  .party-list-summary .primary-button {
+    min-width: 44px;
+  }
+  .detail-grid dl {
+    grid-template-columns: 100px minmax(0, 1fr);
   }
   .party-form {
     padding-inline: 16px;
