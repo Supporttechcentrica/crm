@@ -9,6 +9,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { useTheme } from "../../shared/theme";
+import { ThemeControl } from "../../shared/ThemeControl";
 import { AppTopbar, type TopbarCompany } from "./topbar";
 
 export { DashboardPage } from "./DashboardPage";
@@ -92,7 +93,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       {
         label: "Insights",
         to: "/prototypes/executive",
-        icon: "▥",
+        icon: "insights",
         prototype: true,
       },
     ],
@@ -103,25 +104,25 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       {
         label: "Customers",
         to: "/masters/customers",
-        icon: "◉",
+        icon: "customers",
         permission: "party.view",
       },
       {
         label: "Vendors",
         to: "/masters/vendors",
-        icon: "◉",
+        icon: "vendors",
         permission: "party.view",
       },
       {
         label: "Tax rates",
         to: "/masters/reference-data",
-        icon: "⌘",
+        icon: "tax",
         anyOf: ["master.view", "master.manage"],
       },
       {
         label: "Import and export",
         to: "/masters/data-exchange",
-        icon: "⇅",
+        icon: "exchange",
         anyOf: ["data_exchange.view", "data_exchange.manage"],
       },
     ],
@@ -132,24 +133,96 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       {
         label: "Team",
         to: "/admin/team",
-        icon: "♙",
+        icon: "team",
         permission: "members.view",
       },
       {
         label: "Financial years",
         to: "/admin/financial-years",
-        icon: "▣",
+        icon: "calendar",
         anyOf: ["financial_year.view", "financial_year.manage"],
       },
       {
         label: "Company settings",
         to: "/admin/company-settings",
         anyOf: ["company.view", "company.manage"],
-        icon: "⚙",
+        icon: "company",
       },
     ],
   },
 ];
+
+function NavIcon({ name }: { name: string }) {
+  const svgProps = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+    focusable: false,
+  };
+
+  const icons: Record<string, ReactNode> = {
+    insights: (
+      <svg {...svgProps}>
+        <path d="M4 20V10m6 10V4m6 16v-7m4 7H2" />
+      </svg>
+    ),
+    customers: (
+      <svg {...svgProps}>
+        <path d="M16 20v-1.5A3.5 3.5 0 0 0 12.5 15h-5A3.5 3.5 0 0 0 4 18.5V20" />
+        <circle cx="10" cy="8" r="3.5" />
+        <path d="M17 11a3 3 0 0 0 0-6m3 15v-1.5A3.5 3.5 0 0 0 17.5 15H17" />
+      </svg>
+    ),
+    vendors: (
+      <svg {...svgProps}>
+        <path d="M3 6h11v11H3zM14 10h4l3 3v4h-7z" />
+        <circle cx="7" cy="18" r="2" />
+        <circle cx="18" cy="18" r="2" />
+      </svg>
+    ),
+    tax: (
+      <svg {...svgProps}>
+        <path d="M6 18 18 6" />
+        <circle cx="7" cy="7" r="2.5" />
+        <circle cx="17" cy="17" r="2.5" />
+      </svg>
+    ),
+    exchange: (
+      <svg {...svgProps}>
+        <path d="m7 7-4 4 4 4M3 11h14M17 17l4-4-4-4m4 4H7" />
+      </svg>
+    ),
+    team: (
+      <svg {...svgProps}>
+        <path d="M12 3 19 6v5c0 4.5-2.8 8-7 10-4.2-2-7-5.5-7-10V6z" />
+        <path d="M12 8v8m-4-4h8" />
+      </svg>
+    ),
+    calendar: (
+      <svg {...svgProps}>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M8 3v4m8-4v4M3 10h18" />
+      </svg>
+    ),
+    company: (
+      <svg {...svgProps}>
+        <path d="M4 21V7l8-4 8 4v14M9 21v-6h6v6M7 10h2m6 0h2M7 13h2m6 0h2" />
+      </svg>
+    ),
+  };
+
+  return icons[name] ? (
+    <span data-nav-icon={name}>{icons[name]}</span>
+  ) : (
+    <span data-nav-icon={name} aria-hidden="true">
+      {name}
+    </span>
+  );
+}
 
 const pageDetails: Record<
   string,
@@ -468,7 +541,7 @@ export function AppShell({
                       onKeyDown={(event) => onNavKeyDown(event, index)}
                     >
                       <span className="nav-icon" aria-hidden="true">
-                        {item.icon}
+                        <NavIcon name={item.icon} />
                       </span>
                       {!collapsed ? (
                         <span className="nav-link-label">{item.label}</span>
@@ -526,6 +599,10 @@ export function AppShell({
               </small>
             ) : null}
             <SessionTimeRemaining expiresAt={expiresAt} />
+            <div className="account-theme-row">
+              <span>Theme</span>
+              <ThemeControl compact />
+            </div>
             <small className="about-label">
               Centrica One · Smart Billing. Smarter Finance.
             </small>

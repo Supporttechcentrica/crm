@@ -97,6 +97,37 @@ describe("ui foundations", () => {
     expect(screen.getByText("Workspace content")).toBeVisible();
   });
 
+  it("uses a unique navigation icon for every visible item and marks the active route", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/masters/customers"]}>
+        <AppShell
+          userName="Finance Admin"
+          onLogout={vi.fn()}
+          permissions={[
+            "party.view",
+            "master.view",
+            "data_exchange.view",
+            "members.view",
+            "financial_year.view",
+            "company.view",
+            "sales.view",
+            "payment.view",
+            "accounting.view",
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    const icons = Array.from(
+      container.querySelectorAll("[data-nav-icon]"),
+      (element) => element.getAttribute("data-nav-icon"),
+    );
+    expect(new Set(icons).size).toBe(icons.length);
+
+    const customersLink = screen.getByRole("link", { name: "Customers" });
+    expect(customersLink).toHaveAttribute("aria-current", "page");
+  });
+
   it.each([
     ["/invoices/new?type=sales_invoice", "Create invoice", "Sales"],
     ["/invoices/doc-1", "Invoice", "Sales"],

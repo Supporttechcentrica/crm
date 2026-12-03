@@ -69,6 +69,7 @@
   /* Brand purple (matches the dashboard banner) and its navigation tints */
   --brand: #7a3cff;
   --brand-ink: #5b25d6;
+  --color-nav-label: #4e1fbd;
   --color-nav: color-mix(in srgb, var(--brand) 14%, var(--color-surface));
   --color-nav-border: color-mix(in srgb, var(--brand) 28%, var(--color-border));
   --color-nav-hover: color-mix(in srgb, var(--brand) 12%, var(--color-nav));
@@ -92,6 +93,7 @@
   --color-accent-tint: #283465;
   --color-on-accent: #121821;
   --brand-ink: #cdbbff;
+  --color-nav-label: #e0d7ff;
   --color-nav: color-mix(in srgb, var(--brand) 22%, var(--color-surface));
   --color-nav-border: color-mix(in srgb, var(--brand) 34%, var(--color-border));
   --color-nav-hover: color-mix(in srgb, var(--brand) 20%, var(--color-nav));
@@ -126,6 +128,7 @@
     --color-accent-tint: #283465;
     --color-on-accent: #121821;
     --brand-ink: #cdbbff;
+    --color-nav-label: #e0d7ff;
     --color-nav: color-mix(in srgb, var(--brand) 22%, var(--color-surface));
     --color-nav-border: color-mix(
       in srgb,
@@ -598,6 +601,11 @@ button:disabled {
 }
 
 .main-content {
+  min-width: 0;
+  width: 100%;
+  max-width: calc(var(--content-max) + (var(--page-gutter) * 2));
+  justify-self: start;
+  box-sizing: border-box;
   grid-column: 2;
 }
 
@@ -653,6 +661,10 @@ button:disabled {
   background: color-mix(in srgb, var(--brand) 65%, transparent);
 }
 
+.nav:focus-within::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--brand) 55%, transparent);
+}
+
 .nav-group {
   display: flex;
   flex-shrink: 0;
@@ -662,8 +674,7 @@ button:disabled {
 
 .nav-group-label {
   padding: 0 12px 4px;
-  color: var(--brand-ink);
-  opacity: 0.8;
+  color: var(--color-nav-label);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -727,6 +738,12 @@ button:disabled {
   font-size: 18px;
 }
 
+.nav-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+}
+
 .app-shell.is-collapsed .brand-wrap {
   width: 100%;
   min-height: 44px;
@@ -770,7 +787,9 @@ button:disabled {
 }
 
 .app-shell.is-collapsed .nav-link.active::before {
-  display: none;
+  inset: 8px auto 8px 0;
+  display: block;
+  width: 2px;
 }
 
 .nav-link-label {

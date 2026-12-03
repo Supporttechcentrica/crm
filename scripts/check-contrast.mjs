@@ -85,6 +85,7 @@ const requiredPairs = [
   ["--color-text", "--color-surface"],
   ["--color-muted", "--color-canvas"],
   ["--color-muted", "--color-surface"],
+  ["--color-nav-label", "--color-surface"],
   ["--color-accent-strong", "--color-canvas"],
   ["--color-on-accent", "--color-accent-strong"],
   ["--color-success", "--color-success-tint"],

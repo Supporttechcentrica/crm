@@ -308,6 +308,16 @@ button.topbar-user:hover {
   font-size: 12px;
 }
 
+.account-theme-row {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
 .topbar-account-popover .ghost-button {
   width: 100%;
   justify-content: flex-start;
