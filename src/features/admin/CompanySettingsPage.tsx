@@ -233,6 +233,9 @@ export function CompanySettingsPage({
   const states = currentLoad?.states ?? [];
   const stateError = currentLoad?.stateError ?? "";
   const [form, setForm] = useState<ProfileForm>(emptyProfile);
+  const profileDirty =
+    profile !== null &&
+    JSON.stringify(form) !== JSON.stringify(toProfileForm(profile));
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsForm>(
     emptyPaymentDetailsForm,
   );
@@ -777,7 +780,7 @@ export function CompanySettingsPage({
           >
             <div className="company-settings-section-heading">
               <div>
-                <h2>Business details</h2>
+                <h2>Business identity</h2>
                 <p>These details appear on invoices and company records.</p>
               </div>
             </div>
@@ -874,6 +877,12 @@ export function CompanySettingsPage({
                       }
                     />
                   )}
+                  {key === "gstin" ? (
+                    <small className="field-hint">
+                      Format check only. This does not confirm registration with
+                      GSTN.
+                    </small>
+                  ) : null}
                   {profileFieldErrors[key] ? (
                     <small
                       className="field-error"
@@ -911,6 +920,9 @@ export function CompanySettingsPage({
             ) : null}
             {canManage ? (
               <div className="form-actions">
+                <span className="company-dirty-indicator">
+                  {profileDirty ? "Unsaved changes" : "No unsaved changes"}
+                </span>
                 <button
                   type="submit"
                   className="primary-button"

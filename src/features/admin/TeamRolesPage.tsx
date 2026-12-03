@@ -162,6 +162,15 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
     };
   }, [companyId]);
 
+  useEffect(() => {
+    if (!dialog) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) setDialog(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [dialog, busy]);
+
   if (!canView) return <NoViewPermission />;
 
   const mutate = async () => {
@@ -297,6 +306,11 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                             <button
                               type="button"
                               disabled={protectedRow}
+                              title={
+                                protectedRow
+                                  ? "Your own account and the owner cannot be changed here."
+                                  : undefined
+                              }
                               aria-label={`Change role for ${member.name}`}
                               onClick={() => openRoleDialog(member)}
                             >
@@ -305,6 +319,11 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                             <button
                               type="button"
                               disabled={protectedRow}
+                              title={
+                                protectedRow
+                                  ? "Your own account and the owner cannot be removed."
+                                  : undefined
+                              }
                               aria-label={`Remove ${member.name}`}
                               onClick={() => {
                                 setMutationError(null);
@@ -316,6 +335,11 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                             <button
                               type="button"
                               disabled={protectedRow}
+                              title={
+                                protectedRow
+                                  ? "Your own account and the owner cannot reset a password here."
+                                  : undefined
+                              }
                               aria-label={`Reset password for ${member.name}`}
                               onClick={() => {
                                 setMutationError(null);

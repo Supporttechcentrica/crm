@@ -1,6 +1,17 @@
 .team-table {
   min-width: 760px;
 }
+.team-table th,
+.team-table td {
+  height: 44px;
+  padding: 8px 12px;
+}
+.team-table tbody tr {
+  transition: background-color 120ms ease;
+}
+.team-table tbody tr:hover {
+  background: var(--color-surface-muted);
+}
 .team-you-marker {
   margin-left: 8px;
   border-radius: 999px;

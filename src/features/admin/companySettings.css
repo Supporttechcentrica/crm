@@ -122,7 +122,25 @@
 .company-payment-form input:disabled,
 .company-logo-form input:disabled,
 .deposit-account-create input:disabled {
-  opacity: 0.72;
+  opacity: 1;
+  border-style: dashed;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+}
+.company-settings-form > .form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-inline: -20px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
+  backdrop-filter: blur(8px);
+}
+.company-dirty-indicator {
+  margin-right: auto;
+  color: var(--color-muted);
+  font-size: 12px;
 }
 
 .company-settings-form .field-error {
