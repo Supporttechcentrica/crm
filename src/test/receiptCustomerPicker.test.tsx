@@ -93,6 +93,14 @@ afterEach(() => {
 });
 
 describe("receipt customer picker", () => {
+  it("labels the receipt creation page Create receipt", () => {
+    renderReceiptForm();
+
+    expect(
+      screen.getByRole("heading", { name: "Create receipt", level: 1 }),
+    ).toBeVisible();
+  });
+
   it("shows customer and customer/vendor records in the dropdown and loads more on demand", async () => {
     mocks.listParties.mockImplementation(
       async (_companyId: string, params: { type: string; page: number }) => {

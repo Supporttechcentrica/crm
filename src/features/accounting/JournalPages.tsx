@@ -47,6 +47,12 @@ import {
   type JournalPage,
   type JournalPostResult,
 } from "./journalDataSource";
+import {
+  buildJournalVoucherPdfHtml,
+  downloadFrontendPdf,
+  generateFrontendPdfBlob,
+} from "../sales/frontendPdf";
+import { uploadGeneratedPdf } from "../sales/pdfUpload";
 import type {
   JournalAccount,
   JournalApproval,
@@ -398,7 +404,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
       {canManage ? (
         <div className="page-header-actions">
           <Link className="primary-button" to="/accounting/journals/new">
-            New voucher
+            Create voucher
           </Link>
         </div>
       ) : null}
@@ -534,7 +540,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
                         className="primary-button"
                         to="/accounting/journals/new"
                       >
-                        New voucher
+                        Create voucher
                       </Link>
                     ) : null}
                   </div>
@@ -1299,7 +1305,9 @@ export function JournalFormPage({
       <DraftNavigationGuard dirty={dirty} />
       <div className="jv-page-heading">
         <div>
-          <h2>{currentId ? "Edit journal voucher" : "New journal voucher"}</h2>
+          <h2>
+            {currentId ? "Edit journal voucher" : "Create journal voucher"}
+          </h2>
           <p>Save a draft first; posting is a separate, irreversible action.</p>
         </div>
         <Link className="secondary-button" to="/accounting/journals">
@@ -2090,6 +2098,9 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<PageError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const [pdfNotice, setPdfNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
   const retry = useRetryCountdown();
   const retryStart = retry.start;
@@ -2192,6 +2203,36 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     }
   };
 
+  const downloadAndUploadVoucher = async () => {
+    if (!entry || pdfBusy) return;
+    setPdfBusy(true);
+    setPdfError("");
+    setPdfNotice("");
+    try {
+      const email = entry.lines.find((line) => line.party?.email)?.party?.email;
+      const html = buildJournalVoucherPdfHtml(entry, {}, companyId);
+      const pdf = await generateFrontendPdfBlob(html);
+      downloadFrontendPdf(pdf, "journal-voucher.pdf");
+      await uploadGeneratedPdf(
+        companyId,
+        pdf,
+        "journal-voucher.pdf",
+        "journal_voucher",
+        entry.id,
+        email,
+      );
+      setPdfNotice("Journal voucher PDF downloaded and uploaded.");
+    } catch (caught) {
+      setPdfError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not generate or upload journal voucher PDF.",
+      );
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   if (!canView) {
     return (
       <section className="journal-vouchers">
@@ -2286,8 +2327,26 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           >
             Print voucher
           </button>
+          <button
+            type="button"
+            className="secondary-button jv-no-print"
+            onClick={() => void downloadAndUploadVoucher()}
+            disabled={pdfBusy}
+          >
+            {pdfBusy ? "Preparing PDF…" : "Download PDF"}
+          </button>
         </div>
       </div>
+      {pdfError ? (
+        <div className="jv-alert is-error" role="alert">
+          {pdfError}
+        </div>
+      ) : null}
+      {pdfNotice ? (
+        <div className="jv-alert is-info" role="status">
+          {pdfNotice}
+        </div>
+      ) : null}
       {approval?.status === "pending" ? (
         <div className="jv-alert is-info" role="status">
           <strong>Submitted for approval</strong>

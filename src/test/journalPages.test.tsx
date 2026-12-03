@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   post: vi.fn(),
   deleteDraft: vi.fn(),
+  generatePdfBlob: vi.fn(),
+  downloadGeneratedPdf: vi.fn(),
+  uploadGeneratedPdf: vi.fn(),
 }));
 
 vi.mock("../features/accounting/journalDataSource", () => ({
@@ -46,6 +49,21 @@ vi.mock("../features/masters/partyDataSource", () => ({
 
 vi.mock("../features/payments/paymentDataSource", () => ({
   getPaymentDataSource: mocks.getPaymentDataSource,
+}));
+
+vi.mock("../features/sales/frontendPdf", async () => {
+  const actual = await vi.importActual<
+    typeof import("../features/sales/frontendPdf")
+  >("../features/sales/frontendPdf");
+  return {
+    ...actual,
+    generateFrontendPdfBlob: mocks.generatePdfBlob,
+    downloadFrontendPdf: mocks.downloadGeneratedPdf,
+  };
+});
+
+vi.mock("../features/sales/pdfUpload", () => ({
+  uploadGeneratedPdf: mocks.uploadGeneratedPdf,
 }));
 
 const financialYear: JournalFinancialYear = {
@@ -338,6 +356,10 @@ beforeEach(() => {
     },
   });
   mocks.deleteDraft.mockResolvedValue(undefined);
+  mocks.generatePdfBlob.mockResolvedValue(
+    new Blob(["pdf"], { type: "application/pdf" }),
+  );
+  mocks.uploadGeneratedPdf.mockResolvedValue(undefined);
   vi.spyOn(window, "confirm").mockReturnValue(true);
   vi.spyOn(window, "print").mockImplementation(() => undefined);
 });
@@ -375,7 +397,7 @@ describe("journal voucher list and permissions", () => {
       }),
       expect.any(AbortSignal),
     );
-    expect(screen.getByRole("link", { name: "New voucher" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Create voucher" })).toBeVisible();
   });
 
   it("updates URL-backed filters and page-number pagination", async () => {
@@ -470,7 +492,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals", ["accounting.view"]);
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.queryByRole("link", { name: "New voucher" }),
+      screen.queryByRole("link", { name: "Create voucher" }),
     ).not.toBeInTheDocument();
   });
 
@@ -485,7 +507,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals");
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.getAllByRole("link", { name: "New voucher" }).length,
+      screen.getAllByRole("link", { name: "Create voucher" }).length,
     ).toBeGreaterThan(0);
   });
 
@@ -583,6 +605,9 @@ describe("journal voucher create and edit", () => {
     mocks.listAccounts.mockResolvedValueOnce({ data: [], capped: false });
     mocks.listOpenFinancialYears.mockResolvedValueOnce([]);
     renderAt("/accounting/journals/new");
+    expect(
+      await screen.findByRole("heading", { name: "Create journal voucher" }),
+    ).toBeVisible();
     expect(
       await screen.findByText(/No open financial year is available/),
     ).toBeVisible();
@@ -1166,6 +1191,46 @@ describe("journal voucher create and edit", () => {
 });
 
 describe("journal voucher details", () => {
+  it("downloads and uploads a journal PDF with the saved party email", async () => {
+    mocks.get.mockResolvedValueOnce({
+      ...baseEntry,
+      status: "posted",
+      lines: [
+        {
+          ...baseEntry.lines[0],
+          party: {
+            id: "party-1",
+            display_name: "Acme Customer",
+            email: "buyer@example.test",
+          },
+        },
+        baseEntry.lines[1],
+      ],
+    });
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download PDF" }),
+    );
+
+    await waitFor(() => expect(mocks.uploadGeneratedPdf).toHaveBeenCalled());
+    expect(mocks.generatePdfBlob).toHaveBeenCalledWith(
+      expect.stringContaining("JOURNAL VOUCHER"),
+    );
+    expect(mocks.downloadGeneratedPdf).toHaveBeenCalledWith(
+      expect.any(Blob),
+      "journal-voucher.pdf",
+    );
+    expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
+      "company-1",
+      expect.any(Blob),
+      "journal-voucher.pdf",
+      "journal_voucher",
+      "journal-1",
+      "buyer@example.test",
+    );
+  });
+
   it("prints posted vouchers and hides draft actions from view-only users", async () => {
     mocks.get.mockResolvedValueOnce({
       ...baseEntry,

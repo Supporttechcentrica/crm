@@ -144,19 +144,19 @@ test("keeps timestamps formatted and trading status chips within the allowed voc
   await signIn(page);
 
   const routes = [
-    ["/dashboard", "Dashboard"],
-    ["/invoices", "Invoices"],
-    ["/invoices/new", "New invoice"],
-    ["/money/receipts", "Record Payment"],
-    ["/prototypes/executive", "Insights"],
-    ["/_design", "Design system"],
-    ["/members", "Company members"],
-    ["/audit", "Audit trail"],
+    ["/dashboard", "Dashboard", "Dashboard"],
+    ["/invoices", "Invoices", "Invoices"],
+    ["/invoices/new", "Create invoice", "Create tax invoice"],
+    ["/money/receipts", "Record Payment", "Record Payment"],
+    ["/prototypes/executive", "Insights", "Insights"],
+    ["/_design", "Design system", "Design system"],
+    ["/members", "Company members", "Company members"],
+    ["/audit", "Audit trail", "Audit trail"],
   ] as const;
-  for (const [route, title] of routes) {
+  for (const [route, title, heading] of routes) {
     await page.goto(route);
     await expect(
-      page.getByRole("heading", { name: title, level: 1 }),
+      page.getByRole("heading", { name: heading, level: 1 }),
     ).toBeVisible();
     await expect(page).toHaveTitle(`${title} | Centrica One`);
     await expect(page.locator("main h1")).toBeFocused();

@@ -98,10 +98,11 @@ describe("ui foundations", () => {
   });
 
   it.each([
-    ["/invoices/new?type=sales_invoice", "New invoice"],
-    ["/invoices/doc-1", "Invoice"],
-    ["/invoices/doc-1/edit", "Edit invoice"],
-  ])("shows sales shell metadata for %s", (path, title) => {
+    ["/invoices/new?type=sales_invoice", "Create invoice", "Sales"],
+    ["/invoices/doc-1", "Invoice", "Sales"],
+    ["/invoices/doc-1/edit", "Edit invoice", "Sales"],
+    ["/money/receipts/new", "Create receipt", "Money"],
+  ])("shows shell metadata for %s", (path, title, group) => {
     render(
       <MemoryRouter initialEntries={[path]}>
         <AppShell userName="Finance Admin" onLogout={vi.fn()} />
@@ -110,7 +111,7 @@ describe("ui foundations", () => {
 
     expect(
       screen.getByRole("navigation", { name: "Breadcrumbs" }),
-    ).toHaveTextContent(`Sales/${title}`);
+    ).toHaveTextContent(`${group}/${title}`);
     expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
   });
 
@@ -118,7 +119,7 @@ describe("ui foundations", () => {
     render(
       <MemoryRouter initialEntries={["/invoices/new?type=sales_invoice"]}>
         <AppShell userName="Finance Admin" onLogout={vi.fn()}>
-          <h1>New sales invoice</h1>
+          <h1>Create sales invoice</h1>
         </AppShell>
       </MemoryRouter>,
     );

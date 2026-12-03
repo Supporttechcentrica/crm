@@ -1427,6 +1427,32 @@ export async function printFrontendDocument(
   await printHtmlDocument(html);
 }
 
+export async function generateFrontendPdfBlob(html: string): Promise<Blob> {
+  const { default: html2pdf } = await import("html2pdf.js");
+  const blob = await html2pdf()
+    .set({
+      margin: 0,
+      image: { type: "jpeg", quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+    })
+    .from(html)
+    .outputPdf("blob");
+  if (!(blob instanceof Blob) || blob.size === 0) {
+    throw new Error("The generated PDF is empty.");
+  }
+  return blob;
+}
+
+export function downloadFrontendPdf(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function printHtmlDocument(html: string): Promise<void> {
   const frame = window.document.createElement("iframe");
   frame.style.position = "fixed";

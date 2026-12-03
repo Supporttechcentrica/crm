@@ -7,6 +7,7 @@ export const paymentPartySchema = z
   .object({
     id: id.optional(),
     display_name: z.string().optional(),
+    email: z.string().nullable().optional(),
     gstin: z.string().nullable().optional(),
     state_code: z.string().nullable().optional(),
   })

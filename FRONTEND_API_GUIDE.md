@@ -132,6 +132,8 @@ const result = await apiRequest<{ imported_count: number }>(
 );
 ```
 
+When downloading an invoice, receipt, or journal voucher, the generated PDF is submitted to `POST /api/v1/documents/pdf-upload` as company-scoped multipart form data. Send `file` (the PDF, using `invoice.pdf`, `receipt.pdf`, or `journal-voucher.pdf`), `document_type` (`invoice`, `receipt`, or `journal_voucher`), `document_id`, and `email` (the saved email address of the document's party). The browser-generated PDF blob is also used for the local download, so the uploaded file matches the downloaded file. The request uses the normal authenticated company headers; do not set `Content-Type` manually.
+
 `apiRequest` is for JSON responses. It returns `undefined` for `204` and `304`; on a `304`, keep the existing cached value rather than replacing it. For PDF, CSV, XLSX, or XML downloads, read a `Blob` instead of calling `response.json()`:
 
 ```ts

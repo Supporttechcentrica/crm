@@ -171,8 +171,82 @@
   font-size: 11px;
 }
 .party-address-grid {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 0;
+  gap: 12px;
+  margin-top: 12px;
+}
+.party-detail-section {
+  margin-top: 16px;
+}
+.party-detail-section h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.party-detail-section-heading {
+  margin-bottom: 12px;
+}
+.party-detail-section-heading p {
+  margin: 5px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.party-advance-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+.party-advance-section h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.party-address-card,
+.party-metric {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  padding: 16px;
+}
+.party-address-card h3,
+.party-metric h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.party-address-card > p {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+}
+.party-address-card address {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+.party-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.party-metric strong {
+  display: block;
+  margin-top: 10px;
+  font-size: clamp(18px, 2vw, 23px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.party-metric p,
+.party-detail-note {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.party-detail-note.is-error {
+  color: var(--color-danger);
 }
 .party-form .checkbox-label {
   min-height: 44px;

@@ -17,6 +17,7 @@ import {
   addMoney,
   compareMoney,
   formatIndianRupees,
+  subtractMoney,
 } from "../../shared/lib/money";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
@@ -62,7 +63,13 @@ import {
   isValidWhatsAppUrl,
   maskOutputRecipient,
 } from "./salesOutputLogic";
-import { printFrontendDocument } from "./frontendPdf";
+import {
+  buildFrontendDocumentPdfHtml,
+  downloadFrontendPdf,
+  generateFrontendPdfBlob,
+  printFrontendDocument,
+} from "./frontendPdf";
+import { uploadGeneratedPdf } from "./pdfUpload";
 import "./invoice.css";
 import "./sales.css";
 import "./sales-redesign.css";
@@ -535,7 +542,7 @@ function StatusChip({
 function invoicePaymentStatus(document: SalesDocument): string {
   if (document.document_type !== "sales_invoice") return "Not applicable";
 
-  const total = document.totals?.grand_total ?? document.totals?.total;
+  const total = invoiceTotal(document);
   const balance = document.balance;
   const paidAmount = document.paid_amount;
   const hasTotal = total !== undefined && total !== null;
@@ -554,6 +561,61 @@ function invoicePaymentStatus(document: SalesDocument): string {
     return compareMoney(paidAmount, total) >= 0 ? "Paid" : "Partially paid";
   }
   return "Unavailable";
+}
+
+function invoiceTotal(document: SalesDocument): string | undefined {
+  const total = document.totals?.grand_total ?? document.totals?.total;
+  return typeof total === "string" ? total : undefined;
+}
+
+function invoicePaidAmount(document: SalesDocument): string | undefined {
+  if (document.paid_amount !== undefined && document.paid_amount !== null)
+    return document.paid_amount;
+  const total = invoiceTotal(document);
+  const balance = document.balance;
+  if (total === undefined || balance === undefined || balance === null)
+    return undefined;
+  return compareMoney(balance, total) >= 0
+    ? "0.00"
+    : subtractMoney(total, balance);
+}
+
+function invoiceBalance(document: SalesDocument): string | undefined {
+  const balance = document.balance;
+  if (balance === undefined || balance === null) return undefined;
+  return compareMoney(balance, "0.00") > 0 ? balance : "0.00";
+}
+
+function sumKnownMoney(values: Array<string | undefined>): string | undefined {
+  if (values.some((value) => value === undefined)) return undefined;
+  return addMoney(
+    ...values.filter((value): value is string => value !== undefined),
+  );
+}
+
+function invoicePageSummary(
+  rows: SalesDocument[],
+  asOfDate: string,
+): {
+  count: number;
+  total: string | undefined;
+  paid: string | undefined;
+  outstanding: string | undefined;
+  overdue: string | undefined;
+} {
+  const invoices = rows.filter(
+    (row) => row.document_type === "sales_invoice" && row.status === "issued",
+  );
+  const overdueInvoices = invoices.filter(
+    (row) => typeof row.due_date === "string" && row.due_date < asOfDate,
+  );
+  return {
+    count: invoices.length,
+    total: sumKnownMoney(invoices.map(invoiceTotal)),
+    paid: sumKnownMoney(invoices.map(invoicePaidAmount)),
+    outstanding: sumKnownMoney(invoices.map(invoiceBalance)),
+    overdue: sumKnownMoney(overdueInvoices.map(invoiceBalance)),
+  };
 }
 
 export function SalesListPage({ permissions, companyId, role }: Props) {
@@ -781,6 +843,15 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     ? typeParam
     : "sales_invoice";
   const ready = !loading && !error;
+  const invoiceOverview = invoicePageSummary(
+    visibleRows,
+    new Date().toISOString().slice(0, 10),
+  );
+  const showInvoiceOverview =
+    ready &&
+    invoiceOverview.count > 0 &&
+    (typeParam === "all" || typeParam === "sales_invoice") &&
+    (statusParam === "all" || statusParam === "issued");
   const statusCounts = {
     all: rows.length,
     draft: rows.filter((row) => row.status === "draft").length,
@@ -876,6 +947,74 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         </div>
       </div>
 
+      {showInvoiceOverview ? (
+        <section
+          className="invoice-overview"
+          aria-labelledby="invoice-overview-title"
+        >
+          <header className="invoice-overview-header">
+            <div>
+              <h2 id="invoice-overview-title">Invoice overview</h2>
+              <p>
+                {invoiceOverview.count} issued invoice
+                {invoiceOverview.count === 1 ? "" : "s"} on this page
+              </p>
+            </div>
+            <span>Page summary</span>
+          </header>
+          <div className="invoice-overview-grid">
+            {[
+              {
+                label: "Invoice value",
+                value: invoiceOverview.total,
+                detail: "Issued this page",
+                icon: "▤",
+                tone: "total",
+              },
+              {
+                label: "Paid amount",
+                value: invoiceOverview.paid,
+                detail: "Payments recorded",
+                icon: "✓",
+                tone: "paid",
+              },
+              {
+                label: "Outstanding",
+                value: invoiceOverview.outstanding,
+                detail: "Balance still due",
+                icon: "◷",
+                tone: "outstanding",
+              },
+              {
+                label: "Overdue",
+                value: invoiceOverview.overdue,
+                detail: "Past due balance",
+                icon: "!",
+                tone: "overdue",
+              },
+            ].map((card) => (
+              <article
+                className={`invoice-overview-card is-${card.tone}`}
+                key={card.label}
+              >
+                <div className="invoice-overview-copy">
+                  <span>{card.label}</span>
+                  <strong>
+                    {card.value === undefined
+                      ? "—"
+                      : formatIndianRupees(card.value)}
+                  </strong>
+                  <small>{card.detail}</small>
+                </div>
+                <span className="invoice-overview-icon" aria-hidden="true">
+                  {card.icon}
+                </span>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <div className="invoice-list-meta">
         <p aria-live="polite">
           {visibleRows.length}{" "}
@@ -970,7 +1109,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               className="primary-button"
               onClick={() => navigate(`/invoices/new?type=${newDocumentType}`)}
             >
-              New invoice
+              Create invoice
             </button>
           ) : null}
         </div>
@@ -989,6 +1128,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   Amount
                 </th>
                 <th scope="col" className="is-numeric">
+                  Paid amount
+                </th>
+                <th scope="col" className="is-numeric">
                   Balance
                 </th>
                 <th scope="col">Status</th>
@@ -1002,6 +1144,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   row.party?.display_name ?? `Customer ${row.party_id}`;
                 const amount =
                   row.totals?.grand_total ?? row.totals?.total ?? "—";
+                const paidAmount = invoicePaidAmount(row);
                 const paidStatus = invoicePaymentStatus(row);
                 const unexpectedAdminApproval = adminIssueMismatchIds.has(
                   row.id,
@@ -1052,8 +1195,10 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                         </span>
                       </div>
                     </td>
-                    <td>{formatDisplayDate(row.document_date)}</td>
-                    <td>
+                    <td className="invoice-date">
+                      {formatDisplayDate(row.document_date)}
+                    </td>
+                    <td className="invoice-date">
                       {overdue ? (
                         <span className="invoice-overdue">
                           Overdue · {formatDisplayDate(row.due_date ?? "")}
@@ -1068,6 +1213,11 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       {typeof amount === "string"
                         ? formatIndianRupees(amount)
                         : "—"}
+                    </td>
+                    <td className="invoice-amount">
+                      {paidAmount === undefined
+                        ? "—"
+                        : formatIndianRupees(paidAmount)}
                     </td>
                     <td className="invoice-amount">
                       {row.balance !== undefined && row.balance !== null
@@ -1957,6 +2107,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const [issueError, setIssueError] = useState("");
   const [issueNotice, setIssueNotice] = useState("");
   const [downloadError, setDownloadError] = useState("");
+  const [downloadNotice, setDownloadNotice] = useState("");
+  const [downloadBusy, setDownloadBusy] = useState(false);
   const [adminIssueMismatch, setAdminIssueMismatch] = useState(false);
   const [requestError, setRequestError] = useState<{
     key: string;
@@ -2057,16 +2209,43 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const targets = validSalesConversionTargets(document, canManage);
 
   const download = async () => {
-    if (!id) return;
+    if (!id || downloadBusy) return;
+    setDownloadBusy(true);
+    let pdfGenerated = false;
     try {
       setDownloadError("");
+      setDownloadNotice("");
       const { pdfInput, seller } = await loadSalesPdfContext(
         document,
         companyId,
       );
-      await printFrontendDocument(pdfInput, seller, companyId);
+      if (document.document_type === "sales_invoice") {
+        const html = await buildFrontendDocumentPdfHtml(
+          pdfInput,
+          seller,
+          companyId,
+        );
+        const pdf = await generateFrontendPdfBlob(html);
+        pdfGenerated = true;
+        downloadFrontendPdf(pdf, "invoice.pdf");
+        await uploadGeneratedPdf(
+          companyId,
+          pdf,
+          "invoice.pdf",
+          "invoice",
+          document.id,
+          document.party?.email,
+        );
+        setDownloadNotice("Invoice PDF downloaded and uploaded.");
+      } else {
+        await printFrontendDocument(pdfInput, seller, companyId);
+      }
     } catch (caught) {
-      setDownloadError(`Could not generate invoice PDF: ${errorText(caught)}`);
+      setDownloadError(
+        `Could not ${pdfGenerated ? "upload" : "generate"} invoice PDF: ${errorText(caught)}`,
+      );
+    } finally {
+      setDownloadBusy(false);
     }
   };
 
@@ -2230,10 +2409,11 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   <button
                     type="button"
                     className="sx-menu-item"
+                    disabled={downloadBusy}
                     onClick={() => void download()}
                   >
                     <Icon name="download" />
-                    Download PDF
+                    {downloadBusy ? "Preparing PDF…" : "Download PDF"}
                   </button>
                 ) : null}
                 {canEmail ? (
@@ -2371,7 +2551,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 )
               }
             >
-              Record receipt
+              Create receipt
             </button>
           ) : null}
         </div>
@@ -2394,6 +2574,11 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       {downloadError ? (
         <p className="sx-alert is-danger" role="alert">
           {downloadError}
+        </p>
+      ) : null}
+      {downloadNotice ? (
+        <p className="sx-alert" role="status">
+          {downloadNotice}
         </p>
       ) : null}
       <div className="sx-detail-layout">
@@ -3492,7 +3677,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         <div className="sx-title-block">
           <div className="sx-title-row">
             <h1 tabIndex={-1}>
-              {id ? "Edit" : "New"}{" "}
+              {id ? "Edit" : "Create"}{" "}
               {documentTypeLabel(documentType).toLowerCase()}
             </h1>
             {savedDocument ? (

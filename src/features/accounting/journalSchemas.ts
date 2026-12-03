@@ -43,6 +43,7 @@ export const journalLineSchema = z
       .object({
         id: id.optional(),
         display_name: z.string().optional(),
+        email: z.string().nullable().optional(),
         type: z.enum(["customer", "vendor", "both"]).optional(),
       })
       .nullable()

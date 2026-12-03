@@ -358,7 +358,7 @@ function JournalsPanel({ manage }: { manage: boolean }) {
             className="primary-button"
             onClick={() => setNewOpen(true)}
           >
-            New draft journal
+            Create draft journal
           </button>
         </div>
       ) : null}
@@ -429,7 +429,7 @@ function JournalsPanel({ manage }: { manage: boolean }) {
             aria-modal="true"
             aria-labelledby="journal-title"
           >
-            <h2 id="journal-title">New draft journal</h2>
+            <h2 id="journal-title">Create draft journal</h2>
             <form onSubmit={createDraft}>
               <div className="form-grid">
                 <label>

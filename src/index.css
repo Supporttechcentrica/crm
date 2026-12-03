@@ -403,7 +403,7 @@ small,
   height: 36px;
   flex: 0 0 auto;
   place-items: center;
-  padding: 3px;
+  padding: 2px;
   border-radius: 8px;
   background: #fff;
   box-shadow: 0 4px 12px -4px rgb(0 0 0 / 0.35);
@@ -724,7 +724,7 @@ button:disabled {
   width: 20px;
   flex: 0 0 20px;
   place-items: center;
-  font-size: 16px;
+  font-size: 18px;
 }
 
 .app-shell.is-collapsed .brand-wrap {
@@ -746,7 +746,7 @@ button:disabled {
   margin: 0 auto 10px;
   padding: 0;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .app-shell.is-collapsed .nav-group {

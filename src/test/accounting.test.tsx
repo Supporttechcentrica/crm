@@ -96,7 +96,12 @@ describe("Phase 3 accounting", () => {
       </MemoryRouter>,
     );
     await user.click(screen.getByRole("tab", { name: "Journals" }));
-    await user.click(screen.getByRole("button", { name: "New draft journal" }));
+    await user.click(
+      screen.getByRole("button", { name: "Create draft journal" }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Create draft journal" }),
+    ).toBeVisible();
     await user.type(screen.getByLabelText("Debit amount"), "50.00");
     await user.type(screen.getByLabelText("Credit amount"), "50.00");
     expect(

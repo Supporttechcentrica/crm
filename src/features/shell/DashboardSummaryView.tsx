@@ -1095,7 +1095,7 @@ type QuickAction = {
 const quickActions: QuickAction[] = [
   {
     label: "Create Invoice",
-    description: "Generate a new invoice",
+    description: "Create an invoice",
     to: "/invoices/new?type=sales_invoice",
     permission: "sales.manage",
     icon: "document",

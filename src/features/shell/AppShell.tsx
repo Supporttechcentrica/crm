@@ -167,7 +167,7 @@ const pageDetails: Record<
     group: "Sales",
   },
   "/invoices/new": {
-    title: "New invoice",
+    title: "Create invoice",
     description:
       "Create a tax invoice, quotation, or proforma invoice. Other sales documents use conversion flows.",
     group: "Sales",
@@ -233,9 +233,8 @@ const pageDetails: Record<
     group: "Money",
   },
   "/money/receipts/new": {
-    title: "Record Payment",
-    description:
-      "Record customer money and allocate it to outstanding invoices.",
+    title: "Create receipt",
+    description: "Create a receipt and allocate it to outstanding invoices.",
     group: "Money",
   },
   "/accounting/journals": {
@@ -564,7 +563,7 @@ export function AppShell({
             {invoiceListPage ? (
               <div className="page-header-actions">
                 <NavLink className="primary-button" to="/invoices/new">
-                  New invoice
+                  Create invoice
                 </NavLink>
               </div>
             ) : null}

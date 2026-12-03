@@ -11,6 +11,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
 import type { Permission } from "../shared/permissions";
+import { formatIndianRupees } from "../shared/lib/money";
 import {
   SalesBuilderPage,
   SalesDetailPage,
@@ -44,6 +45,9 @@ const mocks = vi.hoisted(() => ({
   states: vi.fn(),
   listTaxRates: vi.fn(),
   sellerSettings: vi.fn(),
+  generatePdfBlob: vi.fn(),
+  downloadGeneratedPdf: vi.fn(),
+  uploadGeneratedPdf: vi.fn(),
   keyCounter: 0,
 }));
 
@@ -105,6 +109,21 @@ vi.mock("../features/masters/referenceDataSource", () => ({
   getReferenceDataSource: vi.fn(async () => ({
     listTaxRates: mocks.listTaxRates,
   })),
+}));
+
+vi.mock("../features/sales/frontendPdf", async () => {
+  const actual = await vi.importActual<
+    typeof import("../features/sales/frontendPdf")
+  >("../features/sales/frontendPdf");
+  return {
+    ...actual,
+    generateFrontendPdfBlob: mocks.generatePdfBlob,
+    downloadFrontendPdf: mocks.downloadGeneratedPdf,
+  };
+});
+
+vi.mock("../features/sales/pdfUpload", () => ({
+  uploadGeneratedPdf: mocks.uploadGeneratedPdf,
 }));
 
 const issuedDocument: SalesDocument = {
@@ -260,6 +279,9 @@ beforeEach(() => {
     mocks.states,
     mocks.listTaxRates,
     mocks.sellerSettings,
+    mocks.generatePdfBlob,
+    mocks.downloadGeneratedPdf,
+    mocks.uploadGeneratedPdf,
   ].forEach((mock) => mock.mockReset());
   mocks.keyCounter = 0;
   mocks.list.mockResolvedValue({
@@ -439,6 +461,10 @@ beforeEach(() => {
   mocks.downloadPdf.mockResolvedValue(
     new Blob(["pdf"], { type: "application/pdf" }),
   );
+  mocks.generatePdfBlob.mockResolvedValue(
+    new Blob(["pdf"], { type: "application/pdf" }),
+  );
+  mocks.uploadGeneratedPdf.mockResolvedValue(undefined);
   mocks.shares.mockResolvedValue({
     data: [],
     next_cursor: null,
@@ -489,7 +515,6 @@ describe("sales screens", () => {
           ...issuedDocument,
           id: "partial",
           document_number: "INV-PARTIAL",
-          paid_amount: "500.00",
           balance: "680.00",
         },
         {
@@ -520,6 +545,9 @@ describe("sales screens", () => {
     expect(
       within(table).getByRole("columnheader", { name: "Payment status" }),
     ).toBeVisible();
+    expect(
+      within(table).getByRole("columnheader", { name: "Paid amount" }),
+    ).toBeVisible();
     for (const [number, paymentStatus] of [
       ["INV-UNPAID", "Unpaid"],
       ["INV-PARTIAL", "Partially paid"],
@@ -531,6 +559,66 @@ describe("sales screens", () => {
       expect(within(row).getByText("Issued")).toBeVisible();
       expect(within(row).getByText(paymentStatus)).toBeVisible();
     }
+
+    for (const [number, paidAmount] of [
+      ["INV-UNPAID", "0.00"],
+      ["INV-PARTIAL", "500.00"],
+      ["INV-PAID", "1180.00"],
+      ["INV-UNAVAILABLE", "—"],
+    ]) {
+      const row = within(table).getByRole("row", { name: new RegExp(number) });
+      expect(within(row).getAllByRole("cell")[5]).toHaveTextContent(
+        paidAmount === "—" ? "—" : formatIndianRupees(paidAmount),
+      );
+    }
+  });
+
+  it("summarizes issued invoice value, payments, outstanding, and overdue", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [
+        {
+          ...issuedDocument,
+          id: "summary-paid",
+          paid_amount: "1180.00",
+          balance: "0.00",
+          due_date: "2999-01-01",
+        },
+        {
+          ...issuedDocument,
+          id: "summary-partial",
+          balance: "680.00",
+          due_date: "2999-01-01",
+        },
+        {
+          ...issuedDocument,
+          id: "summary-overdue",
+          balance: "200.00",
+          due_date: "2000-01-01",
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    renderBuilder("/invoices");
+
+    const overview = await screen.findByRole("region", {
+      name: "Invoice overview",
+    });
+    expect(
+      within(overview).getByText("3 issued invoices on this page"),
+    ).toBeVisible();
+    expect(
+      within(overview).getByText(formatIndianRupees("3540.00")),
+    ).toBeVisible();
+    expect(
+      within(overview).getByText(formatIndianRupees("2660.00")),
+    ).toBeVisible();
+    expect(
+      within(overview).getByText(formatIndianRupees("880.00")),
+    ).toBeVisible();
+    expect(
+      within(overview).getByText(formatIndianRupees("200.00")),
+    ).toBeVisible();
   });
 
   it("renders list totals, filters, and cursor navigation", async () => {
@@ -1050,7 +1138,7 @@ describe("sales screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No matching documents")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "New invoice" }),
+      screen.queryByRole("button", { name: "Create invoice" }),
     ).not.toBeInTheDocument();
   });
 
@@ -1150,6 +1238,10 @@ describe("sales screens", () => {
       ...issuedDocument,
       reference: "Order ref",
       notes: "Delivery note",
+      party: {
+        ...issuedDocument.party!,
+        email: "buyer@example.test",
+      },
       lines: [
         {
           id: "line-1",
@@ -1168,24 +1260,6 @@ describe("sales screens", () => {
           line_total: "1180.00",
         },
       ],
-    });
-    const previewPrint = vi.fn();
-    const previewWrite = vi.fn();
-    const open = vi.fn(
-      () =>
-        ({
-          document: {
-            open: vi.fn(),
-            write: previewWrite,
-            close: vi.fn(),
-          },
-          focus: vi.fn(),
-          print: previewPrint,
-        }) as unknown as Window,
-    );
-    Object.defineProperty(window, "open", {
-      configurable: true,
-      value: open,
     });
     render(
       <MemoryRouter initialEntries={["/invoices/doc-1"]}>
@@ -1208,16 +1282,21 @@ describe("sales screens", () => {
     expect(screen.getByText("Order ref")).toBeVisible();
     expect(screen.getByText("Delivery note")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
-    await waitFor(() => expect(open).toHaveBeenCalledWith("", "_blank"));
-    expect(previewWrite).toHaveBeenCalled();
-    expect(previewWrite).toHaveBeenCalledWith(
-      expect.stringContaining("Payment is due within 15 days."),
+    await waitFor(() => expect(mocks.uploadGeneratedPdf).toHaveBeenCalled());
+    const [invoiceHtml] = mocks.generatePdfBlob.mock.calls[0] as [string];
+    expect(invoiceHtml).toContain("Example Company");
+    expect(invoiceHtml).toContain("Mumbai, MAHARASHTRA, 400001");
+    expect(mocks.downloadGeneratedPdf).toHaveBeenCalledWith(
+      expect.any(Blob),
+      "invoice.pdf",
     );
-    expect(previewWrite).toHaveBeenCalledWith(
-      expect.stringContaining("Example Company"),
-    );
-    expect(previewWrite).toHaveBeenCalledWith(
-      expect.stringContaining("Mumbai, MAHARASHTRA, 400001"),
+    expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
+      "C-1",
+      expect.any(Blob),
+      "invoice.pdf",
+      "invoice",
+      "doc-1",
+      "buyer@example.test",
     );
     expect(mocks.downloadPdf).not.toHaveBeenCalled();
   });

@@ -15,7 +15,22 @@ import {
   type StateOption,
 } from "./partyDataSource";
 import { MockModeBanner } from "./MockModeBanner";
-import type { Party, PartyType } from "./types";
+import {
+  getSalesDataSource,
+  type SalesDocument,
+} from "../sales/salesDataSource";
+import {
+  getPaymentDataSource,
+  type OutstandingRow,
+  type Payment,
+} from "../payments/paymentDataSource";
+import {
+  addMoney,
+  compareMoney,
+  formatIndianRupees,
+  subtractMoney,
+} from "../../shared/lib/money";
+import type { Party, PartyAddress, PartyType } from "./types";
 import "./masters.css";
 
 type Props = { permissions: Permission[]; companyId: string };
@@ -42,6 +57,361 @@ function partyError(error: unknown) {
   return error instanceof Error
     ? error.message
     : "The request could not be completed.";
+}
+
+type CursorPage<T> = {
+  data: T[];
+  next_cursor?: string | null;
+  next?: string | null;
+};
+
+type AmountSummary = { total: string; count: number };
+type PaymentSummary = AmountSummary & {
+  advanceTotal: string | null;
+  advanceCount: number;
+  unavailableAdvanceCount: number;
+};
+type BalanceSummary = {
+  total: string;
+  count: number;
+  overdueTotal: string;
+  overdueCount: number;
+};
+type PartyActivity = {
+  sales: AmountSummary | null;
+  receipts: PaymentSummary | null;
+  receivables: BalanceSummary | null;
+  supplierPayments: PaymentSummary | null;
+  payables: BalanceSummary | null;
+  restricted: boolean;
+};
+
+async function readAllPages<T>(
+  loadPage: (cursor?: string) => Promise<CursorPage<T>>,
+  signal: AbortSignal,
+): Promise<T[]> {
+  const rows: T[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+
+  while (!signal.aborted) {
+    const page = await loadPage(cursor);
+    rows.push(...page.data);
+    const nextCursor = page.next_cursor ?? page.next ?? null;
+    if (!nextCursor) return rows;
+    if (seenCursors.has(nextCursor)) {
+      throw new Error(
+        "The server repeated a cursor while loading party activity.",
+      );
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  return rows;
+}
+
+function assertPartyMatch(recordPartyId: string | undefined, partyId: string) {
+  if (recordPartyId !== partyId) {
+    throw new Error(
+      "The server returned activity that does not belong to the selected party.",
+    );
+  }
+}
+
+function requiredAmount(value: string | null | undefined, label: string) {
+  if (value === null || value === undefined) {
+    throw new Error(`The server omitted the ${label} needed for party totals.`);
+  }
+  return value;
+}
+
+function summarizePayments(
+  rows: Payment[],
+  partyId: string,
+  direction: "receipt" | "payment",
+): PaymentSummary {
+  const matchingRows = rows.filter((row) => {
+    assertPartyMatch(row.party_id ?? row.party?.id, partyId);
+    return (
+      (row.direction === undefined || row.direction === direction) &&
+      (row.status === undefined || row.status === "posted")
+    );
+  });
+  const advanceAmounts = matchingRows.map((row) => {
+    const advance =
+      row.unallocated_amount ??
+      (row.allocated_amount !== undefined
+        ? subtractMoney(
+            requiredAmount(row.amount, "payment amount"),
+            row.allocated_amount,
+          )
+        : (row.allocations ?? []).length
+          ? subtractMoney(
+              requiredAmount(row.amount, "payment amount"),
+              addMoney(
+                ...(row.allocations ?? []).map((allocation) =>
+                  requiredAmount(
+                    allocation.amount,
+                    "payment allocation amount",
+                  ),
+                ),
+              ),
+            )
+          : null);
+    if (advance !== null && compareMoney(advance, "0.00") < 0) {
+      throw new Error(
+        "The server returned a negative unallocated payment balance.",
+      );
+    }
+    return advance;
+  });
+  const knownAdvances = advanceAmounts.filter(
+    (amount): amount is string => amount !== null,
+  );
+  const unavailableAdvanceCount = advanceAmounts.length - knownAdvances.length;
+  return {
+    total: addMoney(
+      ...matchingRows.map((row) =>
+        requiredAmount(row.amount, "payment amount"),
+      ),
+    ),
+    count: matchingRows.length,
+    advanceTotal:
+      unavailableAdvanceCount === 0 ? addMoney(...knownAdvances) : null,
+    advanceCount: knownAdvances.filter(
+      (amount) => compareMoney(amount, "0.00") > 0,
+    ).length,
+    unavailableAdvanceCount,
+  };
+}
+
+function outstandingBalance(row: OutstandingRow) {
+  if (row.balance !== undefined) return row.balance;
+  return subtractMoney(
+    requiredAmount(row.grand_total ?? row.total, "invoice total"),
+    requiredAmount(row.paid_amount, "invoice paid amount"),
+  );
+}
+
+function isOverdue(row: OutstandingRow, asOfDate: string) {
+  if (row.days_overdue !== undefined) return row.days_overdue > 0;
+  const dueDate = row.due_date ?? row.document_date ?? row.invoice_date;
+  return Boolean(dueDate && dueDate.slice(0, 10) < asOfDate);
+}
+
+function summarizeOutstanding(
+  rows: OutstandingRow[],
+  partyId: string,
+  asOfDate: string,
+): BalanceSummary {
+  const balances = rows.map((row) => {
+    assertPartyMatch(row.party_id ?? row.party?.id, partyId);
+    return { row, balance: outstandingBalance(row) };
+  });
+  const openBalances = balances.filter(
+    ({ balance }) => compareMoney(balance, "0.00") > 0,
+  );
+  const overdueBalances = openBalances.filter(({ row }) =>
+    isOverdue(row, asOfDate),
+  );
+  return {
+    total: addMoney(...openBalances.map(({ balance }) => balance)),
+    count: openBalances.length,
+    overdueTotal: addMoney(...overdueBalances.map(({ balance }) => balance)),
+    overdueCount: overdueBalances.length,
+  };
+}
+
+async function loadPartyActivity(
+  companyId: string,
+  party: Party,
+  permissions: Permission[],
+  signal: AbortSignal,
+): Promise<PartyActivity> {
+  const customer = party.type === "customer" || party.type === "both";
+  const vendor = party.type === "vendor" || party.type === "both";
+  const canViewSales = can("sales.view", permissions);
+  const canViewPurchases = can("purchase.view", permissions);
+  const canViewPayments = can("payment.view", permissions);
+  const loadSales = customer && canViewSales;
+  const loadReceivables = customer && canViewSales && canViewPayments;
+  const loadPayables = vendor && canViewPurchases && canViewPayments;
+  const loadPayments = (customer || vendor) && canViewPayments;
+  const salesSource = loadSales ? await getSalesDataSource() : null;
+  const paymentSource = loadPayments ? await getPaymentDataSource() : null;
+  const asOfDate = new Date().toISOString().slice(0, 10);
+
+  const salesRequest: Promise<SalesDocument[] | null> = salesSource
+    ? readAllPages(
+        (cursor) =>
+          salesSource.list(
+            companyId,
+            {
+              document_type: "sales_invoice",
+              status: "issued",
+              party_id: party.id,
+              per_page: 100,
+              cursor,
+            },
+            signal,
+          ),
+        signal,
+      )
+    : Promise.resolve(null);
+  const receiptRequest: Promise<Payment[] | null> =
+    customer && paymentSource
+      ? readAllPages(
+          (cursor) =>
+            paymentSource.list(
+              companyId,
+              {
+                direction: "receipt",
+                party_id: party.id,
+                status: "posted",
+                per_page: "100",
+                cursor,
+              },
+              signal,
+            ),
+          signal,
+        )
+      : Promise.resolve(null);
+  const supplierPaymentRequest: Promise<Payment[] | null> =
+    vendor && paymentSource
+      ? readAllPages(
+          (cursor) =>
+            paymentSource.list(
+              companyId,
+              {
+                direction: "payment",
+                party_id: party.id,
+                status: "posted",
+                per_page: "100",
+                cursor,
+              },
+              signal,
+            ),
+          signal,
+        )
+      : Promise.resolve(null);
+  const receivableRequest: Promise<OutstandingRow[] | null> =
+    loadReceivables && paymentSource
+      ? readAllPages(
+          (cursor) =>
+            paymentSource.outstanding(
+              companyId,
+              {
+                direction: "receivable",
+                party_id: party.id,
+                as_of_date: asOfDate,
+                per_page: "100",
+                cursor,
+              },
+              signal,
+            ),
+          signal,
+        )
+      : Promise.resolve(null);
+  const payableRequest: Promise<OutstandingRow[] | null> =
+    loadPayables && paymentSource
+      ? readAllPages(
+          (cursor) =>
+            paymentSource.outstanding(
+              companyId,
+              {
+                direction: "payable",
+                party_id: party.id,
+                as_of_date: asOfDate,
+                per_page: "100",
+                cursor,
+              },
+              signal,
+            ),
+          signal,
+        )
+      : Promise.resolve(null);
+
+  const [sales, receipts, supplierPayments, receivables, payables] =
+    await Promise.all([
+      salesRequest,
+      receiptRequest,
+      supplierPaymentRequest,
+      receivableRequest,
+      payableRequest,
+    ]);
+
+  const issuedSales = sales?.filter((row) => {
+    assertPartyMatch(row.party_id, party.id);
+    return row.document_type === "sales_invoice" && row.status === "issued";
+  });
+
+  return {
+    sales:
+      issuedSales === undefined
+        ? null
+        : {
+            total: addMoney(
+              ...issuedSales.map((row) =>
+                requiredAmount(
+                  row.totals?.grand_total ?? row.totals?.total,
+                  "invoice total",
+                ),
+              ),
+            ),
+            count: issuedSales.length,
+          },
+    receipts:
+      receipts === null
+        ? null
+        : summarizePayments(receipts, party.id, "receipt"),
+    receivables:
+      receivables === null
+        ? null
+        : summarizeOutstanding(receivables, party.id, asOfDate),
+    supplierPayments:
+      supplierPayments === null
+        ? null
+        : summarizePayments(supplierPayments, party.id, "payment"),
+    payables:
+      payables === null
+        ? null
+        : summarizeOutstanding(payables, party.id, asOfDate),
+    restricted:
+      (customer && (!canViewSales || !canViewPayments)) ||
+      (vendor && (!canViewPurchases || !canViewPayments)),
+  };
+}
+
+function addressLines(address: PartyAddress, states: StateOption[]) {
+  const state =
+    states.find((option) => option.code === address.state_code)?.name ??
+    address.state_code;
+  const country = address.country === "IN" ? "India" : address.country?.trim();
+  return [
+    address.address_line1,
+    address.address_line2,
+    [address.city, state, address.postal_code].filter(Boolean).join(", "),
+    country,
+  ].filter((line): line is string => Boolean(line?.trim()));
+}
+
+function PartyMetric({
+  label,
+  amount,
+  detail,
+}: {
+  label: string;
+  amount: string | null;
+  detail: string;
+}) {
+  return (
+    <article className="party-metric">
+      <h3>{label}</h3>
+      <strong>{amount === null ? "—" : formatIndianRupees(amount)}</strong>
+      <p>{detail}</p>
+    </article>
+  );
 }
 
 const GSTIN_FORMAT = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -862,42 +1232,88 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
   const navigate = useNavigate();
   const [party, setParty] = useState<Party | null>(null);
   const [states, setStates] = useState<StateOption[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [stateError, setStateError] = useState("");
+  const [activity, setActivity] = useState<PartyActivity | null>(null);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityError, setActivityError] = useState("");
+  const [loadedKey, setLoadedKey] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const permissionsKey = permissions.join("\u0000");
+  const requestKey = JSON.stringify([companyId, id ?? null, permissionsKey]);
+  const loading = Boolean(id) && loadedKey !== requestKey;
 
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+
     void getStates()
       .then((values) => {
-        if (active) setStates(values);
+        if (active) {
+          setStates(values);
+          setStateError("");
+        }
       })
-      .catch(() => undefined);
-    if (id) {
-      void getPartyDataSource()
-        .then((source) => source.get(companyId, id, controller.signal))
-        .then((value) => {
-          if (active) setParty(value);
-        })
-        .catch((caught) => {
-          if (active) {
-            if (caught instanceof ApiError && caught.status === 404)
-              setParty(null);
-            else if (caught instanceof Error && caught.message === "404")
-              setParty(null);
-            else setError(partyError(caught));
-          }
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
+      .catch(() => {
+        if (active)
+          setStateError("State names are unavailable; showing state codes.");
+      });
+
+    if (!id) {
+      return () => {
+        active = false;
+        controller.abort();
+      };
     }
+
+    void getPartyDataSource()
+      .then((source) => source.get(companyId, id, controller.signal))
+      .then((value) => {
+        if (!active) return;
+        if (value.id !== id) {
+          throw new Error(
+            "The server returned a different party than requested.",
+          );
+        }
+        setParty(value);
+        setError("");
+        setActivity(null);
+        setActivityLoading(true);
+        setActivityError("");
+        setLoadedKey(requestKey);
+        void loadPartyActivity(companyId, value, permissions, controller.signal)
+          .then((result) => {
+            if (active) setActivity(result);
+          })
+          .catch((caught) => {
+            if (active) setActivityError(partyError(caught));
+          })
+          .finally(() => {
+            if (active) setActivityLoading(false);
+          });
+      })
+      .catch((caught) => {
+        if (!active) return;
+        if (
+          (caught instanceof ApiError && caught.status === 404) ||
+          (caught instanceof Error && caught.message === "404")
+        ) {
+          setParty(null);
+          setError("");
+        } else {
+          setError(partyError(caught));
+        }
+        setActivity(null);
+        setActivityError("");
+        setLoadedKey(requestKey);
+        setActivityLoading(false);
+      });
+
     return () => {
       active = false;
       controller.abort();
     };
-  }, [companyId, id]);
+  }, [companyId, id, permissions, requestKey]);
 
   useEffect(() => {
     if (!confirm) return;
@@ -912,6 +1328,13 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
     return (
       <section className="empty-state" role="status">
         Loading party…
+      </section>
+    );
+  if (!id)
+    return (
+      <section className="empty-state" role="alert">
+        <h1 tabIndex={-1}>Party not found</h1>
+        <p>The requested party does not exist in the selected company.</p>
       </section>
     );
   if (error)
@@ -930,6 +1353,13 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
     );
 
   const manage = can("party.manage", permissions);
+  const hasActivity = Boolean(
+    activity?.sales ||
+    activity?.receipts ||
+    activity?.receivables ||
+    activity?.supplierPayments ||
+    activity?.payables,
+  );
   const changeStatus = async () => {
     try {
       const source = await getPartyDataSource();
@@ -983,6 +1413,8 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
       <MockModeBanner />
       <div className="panel detail-grid">
         <dl>
+          <dt>Legal name</dt>
+          <dd>{party.legal_name ?? "—"}</dd>
           <dt>GSTIN</dt>
           <dd className="mono">{party.gstin ?? "—"}</dd>
           <dt>Email</dt>
@@ -992,13 +1424,165 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
           <dt>State</dt>
           <dd>
             {states.find((state) => state.code === party.state_code)?.name ??
+              party.state_code ??
               "—"}
           </dd>
         </dl>
       </div>
-      <aside className="placeholder-panel">
-        Statement and balances: available after the sales and receipts modules
-      </aside>
+      {stateError ? (
+        <p className="party-detail-note" role="status">
+          {stateError}
+        </p>
+      ) : null}
+      <section
+        className="panel party-detail-section"
+        aria-labelledby="party-addresses-title"
+      >
+        <h2 id="party-addresses-title">Addresses</h2>
+        {party.addresses.length ? (
+          <div className="party-address-grid">
+            {party.addresses.map((address, index) => (
+              <article
+                className="party-address-card"
+                key={`${address.type ?? "address"}-${index}`}
+              >
+                <h3>
+                  {address.type === "billing"
+                    ? "Billing address"
+                    : address.type === "shipping"
+                      ? "Shipping address"
+                      : "Address"}
+                </h3>
+                {address.name ? <p>{address.name}</p> : null}
+                <address>
+                  {addressLines(address, states).map((line, lineIndex) => (
+                    <span key={`${lineIndex}-${line}`}>{line}</span>
+                  ))}
+                </address>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="party-detail-note">No addresses are on file.</p>
+        )}
+      </section>
+      <section
+        className="party-detail-section"
+        aria-labelledby="party-financial-title"
+      >
+        <div className="party-detail-section-heading">
+          <div>
+            <h2 id="party-financial-title">Financial overview</h2>
+            <p>Current totals for this party, based on available records.</p>
+          </div>
+        </div>
+        {activityLoading ? (
+          <p className="party-detail-note" role="status">
+            Loading financial activity…
+          </p>
+        ) : activityError ? (
+          <p className="party-detail-note is-error" role="alert">
+            Could not load financial activity: {activityError}
+          </p>
+        ) : activity ? (
+          <>
+            <div className="party-metric-grid">
+              {activity.sales ? (
+                <PartyMetric
+                  label="Issued sales"
+                  amount={activity.sales.total}
+                  detail={`${activity.sales.count} issued ${activity.sales.count === 1 ? "invoice" : "invoices"}`}
+                />
+              ) : null}
+              {activity.receipts ? (
+                <PartyMetric
+                  label="Receipts received"
+                  amount={activity.receipts.total}
+                  detail={`${activity.receipts.count} posted ${activity.receipts.count === 1 ? "receipt" : "receipts"}`}
+                />
+              ) : null}
+              {activity.receivables ? (
+                <PartyMetric
+                  label="Outstanding receivable"
+                  amount={activity.receivables.total}
+                  detail={`${activity.receivables.count} outstanding ${activity.receivables.count === 1 ? "invoice" : "invoices"}`}
+                />
+              ) : null}
+              {activity.receivables ? (
+                <PartyMetric
+                  label="Overdue receivable"
+                  amount={activity.receivables.overdueTotal}
+                  detail={`${activity.receivables.overdueCount} overdue ${activity.receivables.overdueCount === 1 ? "invoice" : "invoices"}`}
+                />
+              ) : null}
+              {activity.supplierPayments ? (
+                <PartyMetric
+                  label="Supplier payments"
+                  amount={activity.supplierPayments.total}
+                  detail={`${activity.supplierPayments.count} posted ${activity.supplierPayments.count === 1 ? "payment" : "payments"}`}
+                />
+              ) : null}
+              {activity.payables ? (
+                <PartyMetric
+                  label="Outstanding payable"
+                  amount={activity.payables.total}
+                  detail={`${activity.payables.count} outstanding ${activity.payables.count === 1 ? "bill" : "bills"}`}
+                />
+              ) : null}
+              {activity.payables ? (
+                <PartyMetric
+                  label="Overdue payable"
+                  amount={activity.payables.overdueTotal}
+                  detail={`${activity.payables.overdueCount} overdue ${activity.payables.overdueCount === 1 ? "bill" : "bills"}`}
+                />
+              ) : null}
+            </div>
+            {activity.receipts || activity.supplierPayments ? (
+              <section
+                className="party-advance-section"
+                aria-labelledby="party-advances-title"
+              >
+                <h3 id="party-advances-title">Advances</h3>
+                <div className="party-metric-grid">
+                  {activity.receipts ? (
+                    <PartyMetric
+                      label="Customer advances available"
+                      amount={activity.receipts.advanceTotal}
+                      detail={
+                        activity.receipts.advanceTotal === null
+                          ? `Advance balance unavailable for ${activity.receipts.unavailableAdvanceCount} posted ${activity.receipts.unavailableAdvanceCount === 1 ? "receipt" : "receipts"}`
+                          : `${activity.receipts.advanceCount} ${activity.receipts.advanceCount === 1 ? "receipt" : "receipts"} with an unallocated balance`
+                      }
+                    />
+                  ) : null}
+                  {activity.supplierPayments ? (
+                    <PartyMetric
+                      label="Supplier advances available"
+                      amount={activity.supplierPayments.advanceTotal}
+                      detail={
+                        activity.supplierPayments.advanceTotal === null
+                          ? `Advance balance unavailable for ${activity.supplierPayments.unavailableAdvanceCount} posted ${activity.supplierPayments.unavailableAdvanceCount === 1 ? "payment" : "payments"}`
+                          : `${activity.supplierPayments.advanceCount} ${activity.supplierPayments.advanceCount === 1 ? "payment" : "payments"} with an unallocated balance`
+                      }
+                    />
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+            {activity.restricted && hasActivity ? (
+              <p className="party-detail-note" role="note">
+                Some financial statistics are hidden because your role lacks
+                access to the related modules.
+              </p>
+            ) : null}
+            {!hasActivity ? (
+              <p className="party-detail-note" role="note">
+                Financial statistics are unavailable for your permissions.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </section>
       {confirm ? (
         <div className="system-dialog-backdrop" role="presentation">
           <section

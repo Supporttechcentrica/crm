@@ -37,7 +37,13 @@ import {
   getSalesDataSource,
   type SalesDocument,
 } from "../sales/salesDataSource";
-import { buildReceiptPdfHtml, printHtmlDocument } from "../sales/frontendPdf";
+import {
+  buildReceiptPdfHtml,
+  downloadFrontendPdf,
+  generateFrontendPdfBlob,
+  printHtmlDocument,
+} from "../sales/frontendPdf";
+import { uploadGeneratedPdf } from "../sales/pdfUpload";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import "../prototypes/receipt.css";
 
@@ -132,7 +138,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
       {manage ? (
         <header className="page-header receipt-list-actions">
           <Link className="primary-button" to="/money/receipts/new">
-            Record payment
+            Create receipt
           </Link>
         </header>
       ) : null}
@@ -145,7 +151,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
           <h2>No receipts</h2>
           {manage ? (
             <Link className="primary-button" to="/money/receipts/new">
-              Record payment
+              Create receipt
             </Link>
           ) : null}
         </div>
@@ -225,6 +231,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
     "preview" | "download" | null
   >(null);
   const [receiptPdfError, setReceiptPdfError] = useState("");
+  const [receiptPdfNotice, setReceiptPdfNotice] = useState("");
   const [invoiceDetails, setInvoiceDetails] = useState<{
     key: string;
     byId: Record<string, { document?: SalesDocument; error?: string }>;
@@ -471,6 +478,8 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
     if (receiptPdfAction) return;
     setReceiptPdfAction(action);
     setReceiptPdfError("");
+    setReceiptPdfNotice("");
+    let pdfGenerated = false;
     try {
       const settings = getCompanySettingsDataSource();
       const [company, seller] = await Promise.all([
@@ -488,10 +497,25 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
         { ...company, ...seller },
         companyId,
       );
-      await printHtmlDocument(html);
+      if (action === "download") {
+        const pdf = await generateFrontendPdfBlob(html);
+        pdfGenerated = true;
+        downloadFrontendPdf(pdf, "receipt.pdf");
+        await uploadGeneratedPdf(
+          companyId,
+          pdf,
+          "receipt.pdf",
+          "receipt",
+          payment.id,
+          payment.party?.email,
+        );
+        setReceiptPdfNotice("Receipt PDF downloaded and uploaded.");
+      } else {
+        await printHtmlDocument(html);
+      }
     } catch (caught) {
       setReceiptPdfError(
-        `Could not ${action === "preview" ? "prepare receipt preview" : "generate receipt PDF"}: ${errorText(caught)}`,
+        `Could not ${action === "preview" ? "prepare receipt preview" : pdfGenerated ? "upload receipt PDF" : "generate receipt PDF"}: ${errorText(caught)}`,
       );
     } finally {
       setReceiptPdfAction(null);
@@ -548,6 +572,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
         </div>
       </header>
       {receiptPdfError ? <p role="alert">{receiptPdfError}</p> : null}
+      {receiptPdfNotice ? <p role="status">{receiptPdfNotice}</p> : null}
       {invoiceRefreshError ? <p role="alert">{invoiceRefreshError}</p> : null}
       {allocationBreakdownMismatch ? (
         <p role="alert">
@@ -1418,7 +1443,7 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
           <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
             <Link to="/money/receipts">Record Payment</Link>
           </nav>
-          <h1>Record payment</h1>
+          <h1>Create receipt</h1>
           <p className="receipt-subtitle">
             Record money received and allocate it to outstanding invoices.
           </p>

@@ -4,8 +4,18 @@ import {
   buildReceiptPdfHtml,
   buildFrontendDocumentPdfHtml,
   buildJournalVoucherPdfHtml,
+  generateFrontendPdfBlob,
   printFrontendDocument,
 } from "../features/sales/frontendPdf";
+
+const pdfOutput = vi.hoisted(() => vi.fn());
+vi.mock("html2pdf.js", () => ({
+  default: () => ({
+    set: () => ({
+      from: () => ({ outputPdf: pdfOutput }),
+    }),
+  }),
+}));
 
 const invoice = {
   document: {
@@ -90,6 +100,19 @@ const invoice = {
 };
 
 describe("frontend GST document PDFs", () => {
+  it("returns the generated PDF blob and rejects an empty result", async () => {
+    pdfOutput.mockResolvedValueOnce(
+      new Blob(["pdf"], { type: "application/pdf" }),
+    );
+    await expect(
+      generateFrontendPdfBlob("<html></html>"),
+    ).resolves.toMatchObject({ type: "application/pdf", size: 3 });
+    pdfOutput.mockResolvedValueOnce(new Blob());
+    await expect(generateFrontendPdfBlob("<html></html>")).rejects.toThrow(
+      "The generated PDF is empty.",
+    );
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

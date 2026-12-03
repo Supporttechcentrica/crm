@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../features/shell/AppShell";
@@ -13,6 +13,12 @@ const sourceMocks = vi.hoisted(() => ({
   archive: vi.fn(),
   restore: vi.fn(),
   getGstDetails: vi.fn(),
+}));
+
+const activityMocks = vi.hoisted(() => ({
+  salesList: vi.fn(),
+  paymentList: vi.fn(),
+  outstanding: vi.fn(),
 }));
 
 vi.mock("../features/masters/partyDataSource", async () => ({
@@ -29,6 +35,19 @@ vi.mock("../features/masters/partyDataSource", async () => ({
     { code: "27", name: "Maharashtra" },
     { code: "29", name: "Karnataka" },
   ]),
+}));
+
+vi.mock("../features/sales/salesDataSource", () => ({
+  getSalesDataSource: vi.fn(async () => ({
+    list: activityMocks.salesList,
+  })),
+}));
+
+vi.mock("../features/payments/paymentDataSource", () => ({
+  getPaymentDataSource: vi.fn(async () => ({
+    list: activityMocks.paymentList,
+    outstanding: activityMocks.outstanding,
+  })),
 }));
 
 import {
@@ -70,6 +89,18 @@ beforeEach(() => {
     addressLine1: "10 Market Road",
     city: "Mumbai",
     postalCode: "400001",
+  });
+  activityMocks.salesList.mockReset().mockResolvedValue({
+    data: [],
+    next_cursor: null,
+  });
+  activityMocks.paymentList.mockReset().mockResolvedValue({
+    data: [],
+    next_cursor: null,
+  });
+  activityMocks.outstanding.mockReset().mockResolvedValue({
+    data: [],
+    next_cursor: null,
   });
 });
 
@@ -511,6 +542,281 @@ describe("Party page edge states", () => {
     expect(
       screen.queryByRole("button", { name: "Restore" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows party addresses and complete party-scoped financial totals", async () => {
+    sourceMocks.get.mockResolvedValueOnce({
+      ...party,
+      legal_name: "ZZ-TEST Legal Limited",
+      addresses: [
+        {
+          id: "billing-1",
+          type: "billing",
+          name: "Accounts",
+          address_line1: "10 Market Road",
+          address_line2: "Floor 2",
+          city: "Mumbai",
+          state_code: "27",
+          postal_code: "400001",
+          country: "IN",
+        },
+      ],
+    });
+    activityMocks.salesList.mockImplementation(
+      async (_companyId: string, params: { cursor?: string }) =>
+        params.cursor === "sales-next"
+          ? {
+              data: [
+                {
+                  id: "invoice-2",
+                  party_id: "party-1",
+                  document_type: "sales_invoice",
+                  status: "issued",
+                  document_date: "2026-04-02",
+                  totals: { grand_total: "500.00" },
+                },
+              ],
+              next_cursor: null,
+            }
+          : {
+              data: [
+                {
+                  id: "invoice-1",
+                  party_id: "party-1",
+                  document_type: "sales_invoice",
+                  status: "issued",
+                  document_date: "2026-04-01",
+                  totals: { grand_total: "1000.00" },
+                },
+              ],
+              next_cursor: "sales-next",
+            },
+    );
+    activityMocks.paymentList.mockImplementation(
+      async (
+        _companyId: string,
+        params: { direction?: string; cursor?: string },
+      ) =>
+        params.cursor === "receipt-next"
+          ? {
+              data: [
+                {
+                  id: "receipt-2",
+                  direction: "receipt",
+                  status: "posted",
+                  party_id: "party-1",
+                  amount: "400.00",
+                  allocated_amount: "250.00",
+                },
+              ],
+              next_cursor: null,
+            }
+          : {
+              data: [
+                {
+                  id: "receipt-1",
+                  direction: "receipt",
+                  status: "posted",
+                  party_id: "party-1",
+                  amount: "300.00",
+                  allocated_amount: "300.00",
+                  unallocated_amount: "0.00",
+                },
+              ],
+              next_cursor:
+                params.direction === "receipt" ? "receipt-next" : null,
+            },
+    );
+    activityMocks.outstanding.mockResolvedValueOnce({
+      data: [
+        {
+          id: "overdue-invoice",
+          party_id: "party-1",
+          balance: "250.00",
+          days_overdue: 8,
+        },
+        {
+          id: "current-invoice",
+          party_id: "party-1",
+          balance: "100.00",
+          days_overdue: 0,
+        },
+      ],
+      next_cursor: null,
+    });
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "sales.view", "payment.view"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("ZZ-TEST Legal Limited")).toBeVisible();
+    expect(screen.getByText("10 Market Road")).toBeVisible();
+    expect(screen.getByText("Floor 2")).toBeVisible();
+    expect(screen.getByText("Mumbai, Maharashtra, 400001")).toBeVisible();
+    expect(screen.getByText("India")).toBeVisible();
+
+    const overview = await screen.findByRole("region", {
+      name: "Financial overview",
+    });
+    expect(within(overview).getByText("Issued sales")).toBeVisible();
+    expect(within(overview).getByText("₹ 1,500.00")).toBeVisible();
+    expect(within(overview).getByText("Receipts received")).toBeVisible();
+    expect(within(overview).getByText("₹ 700.00")).toBeVisible();
+    expect(
+      within(overview).getByRole("heading", { name: "Advances" }),
+    ).toBeVisible();
+    expect(
+      within(overview).getByText("Customer advances available"),
+    ).toBeVisible();
+    expect(within(overview).getByText("₹ 150.00")).toBeVisible();
+    expect(within(overview).getByText("Outstanding receivable")).toBeVisible();
+    expect(within(overview).getByText("₹ 350.00")).toBeVisible();
+    expect(within(overview).getByText("Overdue receivable")).toBeVisible();
+    expect(within(overview).getByText("₹ 250.00")).toBeVisible();
+    expect(activityMocks.salesList).toHaveBeenCalledWith(
+      "C-101",
+      expect.objectContaining({
+        document_type: "sales_invoice",
+        status: "issued",
+        party_id: "party-1",
+        per_page: 100,
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(activityMocks.paymentList).toHaveBeenCalledWith(
+      "C-101",
+      expect.objectContaining({
+        direction: "receipt",
+        status: "posted",
+        party_id: "party-1",
+        per_page: "100",
+      }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("fails closed when the activity API returns another party's record", async () => {
+    activityMocks.salesList.mockResolvedValueOnce({
+      data: [
+        {
+          id: "foreign-invoice",
+          party_id: "another-party",
+          document_type: "sales_invoice",
+          status: "issued",
+          document_date: "2026-04-01",
+          totals: { grand_total: "999999.00" },
+        },
+      ],
+      next_cursor: null,
+    });
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "sales.view"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(/Could not load financial activity/),
+    ).toHaveTextContent(
+      "The server returned activity that does not belong to the selected party.",
+    );
+    expect(screen.queryByText("₹ 999,999.00")).not.toBeInTheDocument();
+  });
+
+  it("shows supplier payments and payable balances for vendors", async () => {
+    sourceMocks.get.mockResolvedValueOnce({ ...party, type: "vendor" });
+    activityMocks.paymentList.mockResolvedValueOnce({
+      data: [
+        {
+          id: "supplier-payment-1",
+          direction: "payment",
+          status: "posted",
+          party_id: "party-1",
+          amount: "800.00",
+          allocated_amount: "700.00",
+          unallocated_amount: "100.00",
+        },
+      ],
+      next_cursor: null,
+    });
+    activityMocks.outstanding.mockResolvedValueOnce({
+      data: [
+        {
+          id: "payable-1",
+          party_id: "party-1",
+          balance: "300.00",
+          days_overdue: 3,
+        },
+      ],
+      next_cursor: null,
+    });
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "payment.view", "purchase.view"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const overview = await screen.findByRole("region", {
+      name: "Financial overview",
+    });
+    expect(within(overview).getByText("Supplier payments")).toBeVisible();
+    expect(within(overview).getByText("₹ 800.00")).toBeVisible();
+    expect(
+      within(overview).getByText("Supplier advances available"),
+    ).toBeVisible();
+    expect(within(overview).getByText("₹ 100.00")).toBeVisible();
+    expect(within(overview).getByText("Outstanding payable")).toBeVisible();
+    expect(within(overview).getAllByText("₹ 300.00")).toHaveLength(2);
+    expect(within(overview).getByText("Overdue payable")).toBeVisible();
+    expect(activityMocks.salesList).not.toHaveBeenCalled();
+    expect(activityMocks.paymentList).toHaveBeenCalledWith(
+      "C-101",
+      expect.objectContaining({
+        direction: "payment",
+        party_id: "party-1",
+        status: "posted",
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(activityMocks.outstanding).toHaveBeenCalledWith(
+      "C-101",
+      expect.objectContaining({
+        direction: "payable",
+        party_id: "party-1",
+      }),
+      expect.any(AbortSignal),
+    );
   });
 
   it("updates an existing party with a shipping address", async () => {

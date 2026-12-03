@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   getSellerSettings: vi.fn(),
   buildReceiptPdfHtml: vi.fn(),
   printHtmlDocument: vi.fn(),
+  generatePdfBlob: vi.fn(),
+  downloadGeneratedPdf: vi.fn(),
+  uploadGeneratedPdf: vi.fn(),
 }));
 
 vi.mock("../features/payments/paymentDataSource", () => ({
@@ -40,7 +43,15 @@ vi.mock("../features/admin/companySettingsDataSource", () => ({
 vi.mock("../features/sales/frontendPdf", () => ({
   buildReceiptPdfHtml: (...args: unknown[]) =>
     mocks.buildReceiptPdfHtml(...args),
+  generateFrontendPdfBlob: (...args: unknown[]) =>
+    mocks.generatePdfBlob(...args),
+  downloadFrontendPdf: (...args: unknown[]) =>
+    mocks.downloadGeneratedPdf(...args),
   printHtmlDocument: (...args: unknown[]) => mocks.printHtmlDocument(...args),
+}));
+
+vi.mock("../features/sales/pdfUpload", () => ({
+  uploadGeneratedPdf: (...args: unknown[]) => mocks.uploadGeneratedPdf(...args),
 }));
 
 import { ReceiptDetailPage } from "../features/payments/ReceiptsPages";
@@ -54,6 +65,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
     direction: "receipt",
     payment_date: "2026-12-01",
     party_id: "customer-1",
+    party: { email: "buyer@example.test" },
     amount: "18000.00",
     allocated_amount: "18000.00",
     unallocated_amount: "0.00",
@@ -94,6 +106,9 @@ beforeEach(() => {
   mocks.getSellerSettings.mockReset();
   mocks.buildReceiptPdfHtml.mockReset();
   mocks.printHtmlDocument.mockReset();
+  mocks.generatePdfBlob.mockReset();
+  mocks.downloadGeneratedPdf.mockReset();
+  mocks.uploadGeneratedPdf.mockReset();
   mocks.getPayment.mockResolvedValue(receipt());
   mocks.getInvoice.mockResolvedValue({
     id: "invoice-1",
@@ -109,6 +124,10 @@ beforeEach(() => {
   mocks.getSellerSettings.mockResolvedValue({});
   mocks.buildReceiptPdfHtml.mockReturnValue("<html></html>");
   mocks.printHtmlDocument.mockResolvedValue(undefined);
+  mocks.generatePdfBlob.mockResolvedValue(
+    new Blob(["pdf"], { type: "application/pdf" }),
+  );
+  mocks.uploadGeneratedPdf.mockResolvedValue(undefined);
 });
 
 describe("receipt detail invoice allocations", () => {
@@ -245,8 +264,20 @@ describe("receipt detail invoice allocations", () => {
     expect(mocks.printHtmlDocument).toHaveBeenCalledWith("<html></html>");
 
     fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
-    await waitFor(() =>
-      expect(mocks.buildReceiptPdfHtml).toHaveBeenCalledTimes(2),
+    await waitFor(() => expect(mocks.uploadGeneratedPdf).toHaveBeenCalled());
+    expect(mocks.generatePdfBlob).toHaveBeenCalledWith("<html></html>");
+    expect(mocks.downloadGeneratedPdf).toHaveBeenCalledWith(
+      expect.any(Blob),
+      "receipt.pdf",
     );
+    expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
+      "company-1",
+      expect.any(Blob),
+      "receipt.pdf",
+      "receipt",
+      "receipt-1",
+      "buyer@example.test",
+    );
+    expect(mocks.printHtmlDocument).toHaveBeenCalledTimes(1);
   });
 });
