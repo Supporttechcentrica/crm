@@ -267,6 +267,22 @@ describe("Data Exchange page", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows the four-step import flow and accepted file limits", async () => {
+    const region = chooseFile(
+      "parties",
+      "import",
+      new File(["csv"], "parties.csv"),
+    );
+    const progress = within(region).getByRole("list", {
+      name: "Import progress",
+    });
+    expect(within(progress).getByText("Choose file")).toBeVisible();
+    expect(within(progress).getByText("Review")).toBeVisible();
+    expect(within(progress).getByText("Confirm")).toBeVisible();
+    expect(within(progress).getByText("Result")).toBeVisible();
+    expect(within(region).getByText(/maximum 2 MB and 500 rows/)).toBeVisible();
+  });
+
   it("shows plural row counts and blank cells for short preview rows", async () => {
     const region = chooseFile(
       "parties",

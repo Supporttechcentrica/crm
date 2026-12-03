@@ -405,6 +405,9 @@ function ImportControls({
 
   const maskedRows =
     parsed === null ? [] : maskPreviewRows(parsed.headers, parsed.rows);
+  const currentStep =
+    success || error || validationErrors ? 4 : confirmOpen ? 3 : file ? 2 : 1;
+  const stepLabels = ["Choose file", "Review", "Confirm", "Result"];
 
   return (
     <section className="exchange-section" aria-label="parties import">
@@ -414,6 +417,27 @@ function ImportControls({
           <p>Upload a completed template to add records.</p>
         </div>
       </header>
+      <ol className="exchange-import-steps" aria-label="Import progress">
+        {stepLabels.map((label, index) => {
+          const step = index + 1;
+          return (
+            <li
+              key={label}
+              className={
+                step === currentStep
+                  ? "is-current"
+                  : step < currentStep
+                    ? "is-complete"
+                    : ""
+              }
+              aria-current={step === currentStep ? "step" : undefined}
+            >
+              <span aria-hidden="true">{step < currentStep ? "✓" : step}</span>
+              {label}
+            </li>
+          );
+        })}
+      </ol>
       <div className="exchange-actions">
         <button
           type="button"
@@ -426,9 +450,16 @@ function ImportControls({
       </div>
       <div
         className="exchange-drop-zone"
-        role="group"
+        role="button"
+        tabIndex={disabled || busy ? -1 : 0}
         onDragOver={(event) => event.preventDefault()}
         onDrop={onDrop}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            fileInput.current?.click();
+          }
+        }}
         aria-label="Choose or drop a parties file"
       >
         <label>
@@ -441,7 +472,10 @@ function ImportControls({
             disabled={disabled || busy}
           />
         </label>
-        <p>or drag and drop the file here (maximum 2 MB)</p>
+        <p>
+          or drag and drop the file here. Accepted: CSV or XLSX; maximum 2 MB
+          and 500 rows.
+        </p>
       </div>
       {file && (
         <div className="exchange-file-summary">
