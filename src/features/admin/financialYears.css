@@ -9,3 +9,16 @@
 .financial-years-page section[aria-labelledby] {
   margin-top: 24px;
 }
+
+.financial-years-page .masters-table tbody tr.is-current {
+  background: color-mix(
+    in srgb,
+    var(--color-accent-tint) 55%,
+    var(--color-surface)
+  );
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.financial-year-not-current {
+  color: var(--color-muted);
+}

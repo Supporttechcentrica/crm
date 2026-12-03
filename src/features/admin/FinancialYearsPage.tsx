@@ -31,6 +31,24 @@ function fieldErrors(error: unknown): Record<string, string> {
   );
 }
 
+function formatDateOnly(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return value;
+  const [, year, month, day] = match;
+  const date = new Date(Number(year), Number(month) - 1, Number(day));
+  if (
+    date.getFullYear() !== Number(year) ||
+    date.getMonth() !== Number(month) - 1 ||
+    date.getDate() !== Number(day)
+  )
+    return value;
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
 export function FinancialYearsPage({ permissions, companyId }: Props) {
   const canView = can("financial_year.view", permissions);
   const canManage = can("financial_year.manage", permissions);
@@ -255,7 +273,10 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
             </div>
           ) : null}
           {!loading && !loadError && years.length === 0 ? (
-            <p className="empty-state">No financial years have been created.</p>
+            <div className="empty-state">
+              <p>No financial years have been created.</p>
+              <p>Documents need an open financial year.</p>
+            </div>
           ) : null}
           {!loading && !loadError && years.length > 0 ? (
             <div className="panel masters-table-panel">
@@ -272,12 +293,32 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
                   </thead>
                   <tbody>
                     {years.map((year) => (
-                      <tr key={year.id}>
+                      <tr
+                        key={year.id}
+                        className={year.is_current ? "is-current" : undefined}
+                      >
                         <td>{year.name}</td>
-                        <td>{year.start_date}</td>
-                        <td>{year.end_date}</td>
-                        <td>{year.status}</td>
-                        <td>{year.is_current ? "Yes" : "No"}</td>
+                        <td>{formatDateOnly(year.start_date)}</td>
+                        <td>{formatDateOnly(year.end_date)}</td>
+                        <td>
+                          <span
+                            className={`master-status ${year.status === "open" ? "is-active" : "is-archived"}`}
+                          >
+                            <span aria-hidden="true">
+                              {year.status === "open" ? "●" : "■"}
+                            </span>
+                            {year.status === "open" ? "Open" : "Closed"}
+                          </span>
+                        </td>
+                        <td>
+                          {year.is_current ? (
+                            <span className="master-type-chip">Current</span>
+                          ) : (
+                            <span className="financial-year-not-current">
+                              —
+                            </span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

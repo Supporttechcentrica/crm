@@ -84,6 +84,9 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
   const [actionError, setActionError] = useState("");
   const [reload, setReload] = useState(0);
   const [showForm, setShowForm] = useState(false);
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [confirmRow, setConfirmRow] = useState<TaxRate | null>(null);
   const [editing, setEditing] = useState<TaxRate | null>(null);
   const [form, setForm] = useState<TaxRateForm>(emptyForm);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -94,6 +97,12 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
   const requestKey = `${companyId}:${sourceRetry}:${reload}`;
   const currentListState = listState?.key === requestKey ? listState : null;
   const rows = currentListState?.rows ?? [];
+  const filteredRows = rows.filter(
+    (row) =>
+      (typeFilter === "all" || row.type === typeFilter) &&
+      (statusFilter === "all" ||
+        (statusFilter === "active" ? row.is_active : !row.is_active)),
+  );
   const loading =
     !currentSourceState || (Boolean(source) && currentListState === null);
   const error = actionError || sourceError || currentListState?.error || "";
@@ -140,6 +149,15 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
       });
     return () => controller.abort();
   }, [companyId, requestKey, source]);
+
+  useEffect(() => {
+    if (!confirmRow) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setConfirmRow(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [confirmRow]);
 
   const startCreate = () => {
     setEditing(null);
@@ -363,11 +381,46 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
       )}
 
       {!manage && <p className="notice-box">Read-only</p>}
+      <div
+        className="filter-bar tax-rate-filter-bar"
+        aria-label="Tax rate filters"
+      >
+        <label>
+          <span>Type</span>
+          <select
+            value={typeFilter}
+            onChange={(event) => setTypeFilter(event.target.value)}
+          >
+            <option value="all">All types</option>
+            <option value="gst">GST</option>
+            <option value="cess">Cess</option>
+            <option value="tds">TDS</option>
+            <option value="tcs">TCS</option>
+          </select>
+        </label>
+        <label>
+          <span>Status</span>
+          <select
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+          >
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="archived">Archived</option>
+          </select>
+        </label>
+      </div>
       <div className="panel masters-table-panel">
         {loading ? (
           <p className="empty-state">Loading tax rates…</p>
-        ) : rows.length === 0 ? (
-          <p className="empty-state">No tax rates found</p>
+        ) : filteredRows.length === 0 ? (
+          <div className="empty-state">
+            <h2>No tax rates found</h2>
+            <p>
+              Tax rates are used to calculate GST, cess, TDS, or TCS on
+              transactions.
+            </p>
+          </div>
         ) : (
           <div className="table-scroll">
             <table>
@@ -376,24 +429,40 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
                   <th>Name</th>
                   <th>Type</th>
                   <th>Rate</th>
-                  <th>Effective dates</th>
+                  <th>Effective from</th>
+                  <th>Effective to</th>
                   <th>Status</th>
                   {manage && <th>Actions</th>}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {filteredRows.map((row) => (
                   <tr key={row.id}>
                     <td>{row.name}</td>
-                    <td>{row.type.toUpperCase()}</td>
-                    <td>{row.rate}%</td>
                     <td>
-                      {[row.effective_from, row.effective_to]
-                        .filter((value): value is string => Boolean(value))
-                        .map(formatTaxDate)
-                        .join(" – ") || "—"}
+                      <span className="master-type-chip">
+                        {row.type.toUpperCase()}
+                      </span>
                     </td>
-                    <td>{statusLabel(row.is_active)}</td>
+                    <td className="tax-rate-value">{row.rate}%</td>
+                    <td>
+                      {row.effective_from
+                        ? formatTaxDate(row.effective_from)
+                        : "—"}
+                    </td>
+                    <td>
+                      {row.effective_to ? formatTaxDate(row.effective_to) : "—"}
+                    </td>
+                    <td>
+                      <span
+                        className={`master-status ${row.is_active ? "is-active" : "is-archived"}`}
+                      >
+                        <span aria-hidden="true">
+                          {row.is_active ? "✓" : "—"}
+                        </span>
+                        {statusLabel(row.is_active)}
+                      </span>
+                    </td>
                     {manage && (
                       <td>
                         <div className="row-actions">
@@ -407,7 +476,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
                           <button
                             type="button"
                             className="secondary-button"
-                            onClick={() => void toggleArchive(row)}
+                            onClick={() => setConfirmRow(row)}
                           >
                             {row.is_active ? "Archive" : "Restore"}
                           </button>
@@ -421,6 +490,49 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
           </div>
         )}
       </div>
+      {confirmRow ? (
+        <div className="system-dialog-backdrop" role="presentation">
+          <section
+            className="system-idle-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tax-rate-confirm-title"
+          >
+            <h2 id="tax-rate-confirm-title">
+              {confirmRow.is_active
+                ? "Archive this tax rate?"
+                : "Restore this tax rate?"}
+            </h2>
+            <p>
+              {confirmRow.is_active
+                ? "Archiving makes this tax rate inactive. Existing transactions are not changed."
+                : "Restoring makes this tax rate active for future use."}
+            </p>
+            <div className="system-dialog-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setConfirmRow(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={
+                  confirmRow.is_active ? "danger-button" : "primary-button"
+                }
+                onClick={() => {
+                  const row = confirmRow;
+                  setConfirmRow(null);
+                  void toggleArchive(row);
+                }}
+              >
+                {confirmRow.is_active ? "Archive tax rate" : "Restore tax rate"}
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </section>
   );
 }

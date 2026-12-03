@@ -396,6 +396,16 @@
   border-color: var(--color-accent);
   background: var(--color-accent-tint);
 }
+.tax-rate-filter-bar {
+  grid-template-columns: 180px 180px;
+  justify-content: start;
+  align-items: end;
+}
+.tax-rate-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .pagination {
   justify-content: flex-end;
   padding: 12px;

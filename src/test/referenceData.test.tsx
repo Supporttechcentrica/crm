@@ -201,12 +201,15 @@ describe("ReferenceDataPage", () => {
     await user.click(
       within(updatedRow).getByRole("button", { name: "Archive" }),
     );
-    expect(await screen.findByText("Archived")).toBeVisible();
-    const archivedRow = screen.getByRole("row", { name: /Updated GST/ });
+    await user.click(screen.getByRole("button", { name: "Archive tax rate" }));
+    const archivedRow = await screen.findByRole("row", { name: /Updated GST/ });
+    expect(within(archivedRow).getByText("Archived")).toBeVisible();
     await user.click(
       within(archivedRow).getByRole("button", { name: "Restore" }),
     );
-    expect(await screen.findAllByText("Active")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Restore tax rate" }));
+    const restoredRow = await screen.findByRole("row", { name: /Updated GST/ });
+    expect(within(restoredRow).getByText("Active")).toBeVisible();
   });
 
   it("hides mutations for read-only access", async () => {
