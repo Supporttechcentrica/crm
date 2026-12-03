@@ -581,34 +581,36 @@ export function PartyListPage({
             ))}
           </fieldset>
         ) : null}
-        <label>
-          <span>Status</span>
-          <select
-            value={status}
-            onChange={(event) => setFilter("status", event.target.value)}
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="archived">Archived</option>
-          </select>
-        </label>
-        <label>
-          <span>Per page</span>
-          <select
-            value={perPage}
-            onChange={(event) => {
-              setPerPage(Number(event.target.value));
-              setPage(1);
-              setFilter("per_page", event.target.value);
-            }}
-          >
-            {[25, 50, 100].map((count) => (
-              <option key={count} value={count}>
-                {count}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="party-toolbar-controls">
+          <label>
+            <span>Status</span>
+            <select
+              value={status}
+              onChange={(event) => setFilter("status", event.target.value)}
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="archived">Archived</option>
+            </select>
+          </label>
+          <label>
+            <span>Per page</span>
+            <select
+              value={perPage}
+              onChange={(event) => {
+                setPerPage(Number(event.target.value));
+                setPage(1);
+                setFilter("per_page", event.target.value);
+              }}
+            >
+              {[25, 50, 100].map((count) => (
+                <option key={count} value={count}>
+                  {count}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
       {search.length === 1 ? (
         <p className="field-hint" role="status">
