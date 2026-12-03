@@ -178,6 +178,26 @@ function fullDateTime(value?: string | null): string {
   return formatFinanceDateTime(value) ?? "—";
 }
 
+/* Display-only helpers (new design) */
+function initials(name?: string | null): string {
+  if (!name) return "–";
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("") || "–"
+  );
+}
+
+function splitDateTime(value?: string | null): { date: string; time: string } {
+  const full = fullDateTime(value);
+  if (full === "—") return { date: "—", time: "" };
+  const [date, ...rest] = full.split(",");
+  return { date: date.trim(), time: rest.join(",").trim() };
+}
+
 function statusChip(status: "draft" | "posted") {
   return (
     <span className={`jv-status is-${status}`}>
@@ -371,6 +391,10 @@ export function JournalListPage({ companyId, permissions }: Props) {
   const lastItem = page
     ? Math.min(pageNumber * params.per_page, page.total)
     : 0;
+  const draftOnPage =
+    page?.data.filter((entry) => entry.status === "draft").length ?? 0;
+  const postedOnPage =
+    page?.data.filter((entry) => entry.status === "posted").length ?? 0;
 
   const retryList = () => {
     if (retry.remaining > 0) return;
@@ -404,23 +428,55 @@ export function JournalListPage({ companyId, permissions }: Props) {
       {canManage ? (
         <div className="page-header-actions">
           <Link className="primary-button" to="/accounting/journals/new">
-            Create voucher
+            <span aria-hidden="true">＋</span> Create voucher
           </Link>
         </div>
       ) : null}
 
+      <div className="jv-stats" aria-label="Voucher summary">
+        <div className="jv-stat">
+          <span>Total vouchers</span>
+          <strong>{loading ? "…" : (page?.total ?? 0)}</strong>
+          <small>Matching current filters</small>
+        </div>
+        <div className="jv-stat is-ok">
+          <span>Posted</span>
+          <strong>{loading ? "…" : postedOnPage}</strong>
+          <small>On this page</small>
+        </div>
+        <div className="jv-stat is-warn">
+          <span>Drafts</span>
+          <strong>{loading ? "…" : draftOnPage}</strong>
+          <small>On this page</small>
+        </div>
+        <div className="jv-stat is-info">
+          <span>Page</span>
+          <strong>
+            {pageNumber} / {pageCount}
+          </strong>
+          <small>{params.per_page} rows per page</small>
+        </div>
+      </div>
+
       <div className="jv-filter-panel" aria-label="Journal voucher filters">
-        <div className="jv-status-filter" role="group" aria-label="Status">
-          {(["all", "draft", "posted"] as const).map((value) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={status === value}
-              onClick={() => update("status", value === "all" ? "" : value)}
-            >
-              {value === "all" ? "All" : value === "draft" ? "Draft" : "Posted"}
-            </button>
-          ))}
+        <div className="jv-filter-group">
+          <span id="jv-status-label">Status</span>
+          <div
+            className="jv-status-filter"
+            role="group"
+            aria-labelledby="jv-status-label"
+          >
+            {(["all", "draft", "posted"] as const).map((value) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={status === value}
+                onClick={() => update("status", value === "all" ? "" : value)}
+              >
+                {value === "all" ? "All" : value === "draft" ? "Draft" : "Posted"}
+              </button>
+            ))}
+          </div>
         </div>
         <label>
           Financial year
@@ -529,6 +585,9 @@ export function JournalListPage({ companyId, permissions }: Props) {
               <tr>
                 <td colSpan={9}>
                   <div className="jv-empty-state">
+                    <span className="jv-empty-icon" aria-hidden="true">
+                      ▤
+                    </span>
                     <strong>No journal vouchers found</strong>
                     <p>
                       {canManage
@@ -596,6 +655,7 @@ function JournalListRow({
       onOpen();
     }
   };
+  const posted = splitDateTime(entry.posted_at);
   return (
     <tr
       className="jv-clickable-row"
@@ -604,19 +664,61 @@ function JournalListRow({
       onClick={onOpen}
       onKeyDown={handleKeyDown}
     >
-      <td>{entry.document_number ?? "Draft"}</td>
+      <td>
+        <span
+          className={`jv-docno${entry.document_number ? "" : " is-draft"}`}
+        >
+          {entry.document_number ?? "Draft"}
+        </span>
+      </td>
       <td>{formatJournalDate(entry.entry_date)}</td>
-      <td>{entry.reference || "—"}</td>
-      <td>{storedPaymentMethodLabel(entry.payment_method)}</td>
+      <td>
+        {entry.reference ? (
+          <span className="jv-ref">{entry.reference}</span>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td>
+        {entry.payment_method ? (
+          <span className="jv-method">
+            {storedPaymentMethodLabel(entry.payment_method)}
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
       <td title={entry.narration}>
         <span className="jv-truncated">{entry.narration}</span>
       </td>
       <td className="jv-number-cell">
-        {formatIndianRupees(entry.total_debit)}
+        <span className="jv-amount">
+          {formatIndianRupees(entry.total_debit)}
+        </span>
       </td>
       <td>{statusChip(entry.status)}</td>
-      <td>{entry.creator?.name ?? "—"}</td>
-      <td>{fullDateTime(entry.posted_at)}</td>
+      <td>
+        {entry.creator?.name ? (
+          <span className="jv-user">
+            <span className="jv-avatar" aria-hidden="true">
+              {initials(entry.creator.name)}
+            </span>
+            {entry.creator.name}
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td>
+        {posted.time ? (
+          <span className="jv-datetime">
+            {posted.date}
+            <small>{posted.time}</small>
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
     </tr>
   );
 }

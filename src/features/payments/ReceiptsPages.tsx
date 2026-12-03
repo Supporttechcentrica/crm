@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type ReactElement,
+} from "react";
 import {
   Link,
   useNavigate,
@@ -102,12 +110,110 @@ function AllocationMeter(props: { allocated: string; total: string }) {
   );
 }
 
+// Display only: avatar initials + a stable hue per customer name.
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (
+    ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?"
+  );
+}
+
+function nameHue(name: string): number {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return hash;
+}
+
+// Display only: small icon for each payment method.
+function MethodIcon({ method }: { method: string }) {
+  const paths: Record<string, ReactElement> = {
+    cash: (
+      <>
+        <rect x="1.5" y="4" width="13" height="8" rx="1.5" />
+        <circle cx="8" cy="8" r="2" />
+      </>
+    ),
+    upi: <path d="M3 5h9l-2.5-2.5M13 11H4l2.5 2.5" />,
+    bank_transfer: (
+      <path d="M2 6.5 8 3l6 3.5M3.5 7v5M6.5 7v5M9.5 7v5M12.5 7v5M2 13.5h12" />
+    ),
+    cheque: (
+      <>
+        <rect x="1.5" y="3.5" width="13" height="9" rx="1.5" />
+        <path d="M4 6.5h3M4 9.5h4M10 9.5h2" />
+      </>
+    ),
+    credit_card: (
+      <>
+        <rect x="1.5" y="3.5" width="13" height="9" rx="1.5" />
+        <path d="M1.5 6.5h13" />
+      </>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      {paths[method] ?? <circle cx="8" cy="8" r="5.5" />}
+    </svg>
+  );
+}
+
+type ReceiptListRow = {
+  payment: Payment;
+  id: string;
+  number: string;
+  date: string;
+  customer: string;
+  method: string;
+  reference: string;
+  amount: string;
+  allocated: string;
+  advance: string;
+};
+
+function toListRow(payment: Payment): ReceiptListRow {
+  return {
+    payment,
+    id: String(payment.id),
+    number: String(payment.number ?? payment.payment_number ?? ""),
+    date: String(payment.payment_date ?? payment.date ?? ""),
+    customer: String(payment.party?.display_name ?? payment.party_id ?? "—"),
+    method: String(payment.payment_method ?? payment.method ?? ""),
+    reference: String(payment.reference ?? ""),
+    amount: String(payment.amount ?? "0.00"),
+    allocated: String(payment.allocated_amount ?? "0.00"),
+    advance: String(payment.unallocated_amount ?? "0.00"),
+  };
+}
+
+function safeCompare(left: string, right: string): number {
+  try {
+    return compareMoney(left, right);
+  } catch {
+    return 0;
+  }
+}
+
+function sumMoney(values: string[]): string {
+  try {
+    return values.reduce((sum, value) => addMoney(sum, value), "0.00");
+  } catch {
+    return "0.00";
+  }
+}
+
+type AllocationFilter = "all" | "advance" | "settled";
+
 export function ReceiptsListPage({ companyId, permissions }: Props) {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const manage = can("payment.manage", permissions);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [methodFilter, setMethodFilter] = useState("all");
+  const [allocationFilter, setAllocationFilter] =
+    useState<AllocationFilter>("all");
   useEffect(() => {
     const controller = new AbortController();
     void getPaymentDataSource()
@@ -132,76 +238,343 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
       .finally(() => !controller.signal.aborted && setLoading(false));
     return () => controller.abort();
   }, [companyId, searchParams]);
+
+  const rows = useMemo(() => payments.map(toListRow), [payments]);
+  const methodOptions = useMemo(
+    () => [...new Set(rows.map((row) => row.method).filter(Boolean))],
+    [rows],
+  );
+  const visibleRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (methodFilter !== "all" && row.method !== methodFilter) return false;
+      const hasAdvance = safeCompare(row.advance, "0") > 0;
+      if (allocationFilter === "advance" && !hasAdvance) return false;
+      if (allocationFilter === "settled" && hasAdvance) return false;
+      if (!needle) return true;
+      return [row.number, row.customer, row.reference].some((text) =>
+        text.toLowerCase().includes(needle),
+      );
+    });
+  }, [rows, query, methodFilter, allocationFilter]);
+
+  const totals = useMemo(() => {
+    const received = sumMoney(visibleRows.map((row) => row.amount));
+    const allocated = sumMoney(visibleRows.map((row) => row.allocated));
+    const advance = sumMoney(visibleRows.map((row) => row.advance));
+    const ratio = Number(allocated) / Number(received);
+    return {
+      received,
+      allocated,
+      advance,
+      percent: Number.isFinite(ratio) ? Math.round(ratio * 100) : 0,
+      advanceCount: visibleRows.filter(
+        (row) => safeCompare(row.advance, "0") > 0,
+      ).length,
+    };
+  }, [visibleRows]);
+
+  const filtersActive =
+    query.trim() !== "" || methodFilter !== "all" || allocationFilter !== "all";
+  const createButton = manage ? (
+    <Link className="primary-button receipt-create" to="/money/receipts/new">
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M8 3v10M3 8h10" />
+      </svg>
+      Create receipt
+    </Link>
+  ) : null;
+
   return (
     <section className="receipt-page">
       <MockModeBanner />
-      {manage ? (
-        <header className="page-header receipt-list-actions">
-          <Link className="primary-button" to="/money/receipts/new">
-            Create receipt
-          </Link>
-        </header>
-      ) : null}
       {loading ? (
-        <div role="status">Loading receipts…</div>
-      ) : error ? (
-        <div role="alert">{error}</div>
-      ) : payments.length === 0 ? (
-        <div className="receipt-state-panel">
-          <h2>No receipts</h2>
-          {manage ? (
-            <Link className="primary-button" to="/money/receipts/new">
-              Create receipt
-            </Link>
+        <>
+          {createButton ? (
+            <div className="receipt-toolbar receipt-toolbar-end">
+              {createButton}
+            </div>
           ) : null}
+          <div role="status" className="sr-only">
+            Loading receipts…
+          </div>
+          <div className="receipt-kpis" aria-hidden="true">
+            {[0, 1, 2, 3].map((item) => (
+              <div className="receipt-kpi" key={item}>
+                <span className="receipt-skeleton receipt-skeleton-sm" />
+                <span className="receipt-skeleton receipt-skeleton-lg" />
+              </div>
+            ))}
+          </div>
+          <div className="receipt-card receipt-list-card" aria-hidden="true">
+            {[0, 1, 2, 3, 4, 5].map((item) => (
+              <span className="receipt-skeleton receipt-skeleton-row" key={item} />
+            ))}
+          </div>
+        </>
+      ) : error ? (
+        <>
+          {createButton ? (
+            <div className="receipt-toolbar receipt-toolbar-end">
+              {createButton}
+            </div>
+          ) : null}
+          <div role="alert" className="receipt-error-summary">
+            {error}
+          </div>
+        </>
+      ) : rows.length === 0 ? (
+        <div className="receipt-state-panel receipt-empty">
+          <span className="receipt-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" focusable="false">
+              <path d="M3 2.5h10v11l-2-1.2-1.5 1.2L8 12.3l-1.5 1.2L5 12.3 3 13.5z" />
+              <path d="M5.5 6h5M5.5 8.5h3" />
+            </svg>
+          </span>
+          <h2>No receipts yet</h2>
+          <p>Receipts you record will appear here with their allocations.</p>
+          {createButton}
         </div>
       ) : (
-        <div className="receipt-table-scroll">
-          <table className="receipt-table">
-            <thead>
-              <tr>
-                <th>Number</th>
-                <th>Date</th>
-                <th>Customer</th>
-                <th>Method</th>
-                <th>Reference</th>
-                <th className="receipt-numeric">Amount</th>
-                <th className="receipt-numeric">Allocated</th>
-                <th className="receipt-numeric">Advance</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payments.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <Link to={`/money/receipts/${encodeURIComponent(row.id)}`}>
-                      {row.number ?? row.payment_number}
-                    </Link>
-                  </td>
-                  <td>{displayDate(row.payment_date ?? row.date)}</td>
-                  <td>{row.party?.display_name ?? row.party_id}</td>
-                  <td>{displayMethod(row.payment_method ?? row.method)}</td>
-                  <td>{row.reference ?? "—"}</td>
-                  <td className="receipt-numeric">
-                    {formatIndianRupees(row.amount ?? "0.00")}
-                  </td>
-                  <td className="receipt-numeric">
-                    {formatIndianRupees(row.allocated_amount ?? "0.00")}
-                  </td>
-                  <td className="receipt-numeric">
-                    {formatIndianRupees(row.unallocated_amount ?? "0.00")}
-                  </td>
-                  <td>
-                    <span className="receipt-status" data-status={row.status}>
-                      {row.status}
-                    </span>
-                  </td>
-                </tr>
+        <>
+          <div className="receipt-kpis">
+            <article className="receipt-kpi" data-tone="accent">
+              <span className="receipt-kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16" focusable="false">
+                  <path d="M8 2v8m0 0L5 7m3 3 3-3M3 13h10" />
+                </svg>
+              </span>
+              <p className="receipt-kpi-label">Total received</p>
+              <strong className="receipt-kpi-value">
+                {formatIndianRupees(totals.received)}
+              </strong>
+              <small>
+                {visibleRows.length}{" "}
+                {visibleRows.length === 1 ? "receipt" : "receipts"}
+              </small>
+            </article>
+            <article className="receipt-kpi" data-tone="success">
+              <span className="receipt-kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16" focusable="false">
+                  <path d="m3.5 8.5 3 3 6-7" />
+                </svg>
+              </span>
+              <p className="receipt-kpi-label">Allocated to invoices</p>
+              <strong className="receipt-kpi-value">
+                {formatIndianRupees(totals.allocated)}
+              </strong>
+              <small>{totals.percent}% of received amount</small>
+            </article>
+            <article className="receipt-kpi" data-tone="warning">
+              <span className="receipt-kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16" focusable="false">
+                  <circle cx="8" cy="8" r="5.5" />
+                  <path d="M8 5v3.2l2 1.3" />
+                </svg>
+              </span>
+              <p className="receipt-kpi-label">Advance held</p>
+              <strong className="receipt-kpi-value">
+                {formatIndianRupees(totals.advance)}
+              </strong>
+              <small>
+                {totals.advanceCount === 0
+                  ? "Nothing waiting to be allocated"
+                  : `${totals.advanceCount} ${totals.advanceCount === 1 ? "receipt" : "receipts"} to allocate`}
+              </small>
+            </article>
+            <article className="receipt-kpi receipt-kpi-meter" data-tone="neutral">
+              <p className="receipt-kpi-label">Allocation progress</p>
+              <strong className="receipt-kpi-value">{totals.percent}%</strong>
+              <AllocationMeter
+                allocated={totals.allocated}
+                total={totals.received}
+              />
+              <small>Allocated vs received</small>
+            </article>
+          </div>
+
+          <div className="receipt-toolbar">
+            <label className="receipt-search">
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <circle cx="7" cy="7" r="4.5" />
+                <path d="m10.5 10.5 3 3" />
+              </svg>
+              <span className="sr-only">Search receipts</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search number, customer or reference"
+              />
+            </label>
+            <div className="receipt-segment" role="group" aria-label="Allocation">
+              {(
+                [
+                  ["all", "All"],
+                  ["advance", "Has advance"],
+                  ["settled", "Fully allocated"],
+                ] as Array<[AllocationFilter, string]>
+              ).map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={allocationFilter === value}
+                  onClick={() => setAllocationFilter(value)}
+                >
+                  {label}
+                </button>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+            <label className="receipt-filter-select">
+              <span className="sr-only">Payment method</span>
+              <select
+                value={methodFilter}
+                onChange={(event) => setMethodFilter(event.target.value)}
+              >
+                <option value="all">All methods</option>
+                {methodOptions.map((value) => (
+                  <option key={value} value={value}>
+                    {displayMethod(value)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {filtersActive ? (
+              <button
+                type="button"
+                className="receipt-clear-filters"
+                onClick={() => {
+                  setQuery("");
+                  setMethodFilter("all");
+                  setAllocationFilter("all");
+                }}
+              >
+                Clear
+              </button>
+            ) : null}
+            <span className="receipt-toolbar-spacer" />
+            {createButton}
+          </div>
+
+          <div className="receipt-card receipt-list-card">
+            {visibleRows.length === 0 ? (
+              <div className="receipt-state-panel">
+                <h3>No receipts match your filters</h3>
+                <p>Try a different search or clear the filters.</p>
+              </div>
+            ) : (
+              <div className="receipt-table-scroll">
+                <table className="receipt-table receipt-list-table">
+                  <thead>
+                    <tr>
+                      <th>Receipt</th>
+                      <th>Date</th>
+                      <th>Customer</th>
+                      <th>Method</th>
+                      <th className="receipt-numeric">Amount</th>
+                      <th>Allocation</th>
+                      <th className="receipt-numeric">Advance</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleRows.map((row) => {
+                      const hasAdvance = safeCompare(row.advance, "0") > 0;
+                      const hue = nameHue(row.customer);
+                      return (
+                        <tr
+                          key={row.id}
+                          className="receipt-list-row"
+                          onClick={(event) => {
+                            if ((event.target as HTMLElement).closest("a"))
+                              return;
+                            navigate(
+                              `/money/receipts/${encodeURIComponent(row.id)}`,
+                            );
+                          }}
+                        >
+                          <td>
+                            <Link
+                              className="receipt-number"
+                              to={`/money/receipts/${encodeURIComponent(row.id)}`}
+                            >
+                              {row.number}
+                            </Link>
+                          </td>
+                          <td className="receipt-date-cell">
+                            {displayDate(row.date)}
+                          </td>
+                          <td>
+                            <div className="receipt-customer-cell">
+                              <span
+                                className="receipt-avatar"
+                                style={{ "--h": hue } as CSSProperties}
+                                aria-hidden="true"
+                              >
+                                {initials(row.customer)}
+                              </span>
+                              <span className="receipt-customer-name">
+                                {row.customer}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="receipt-method-cell">
+                              <span
+                                className="receipt-method"
+                                data-method={row.method}
+                              >
+                                <MethodIcon method={row.method} />
+                                {displayMethod(row.method)}
+                              </span>
+                              <small>{row.reference || "No reference"}</small>
+                            </div>
+                          </td>
+                          <td className="receipt-numeric receipt-amount-cell">
+                            {formatIndianRupees(row.amount)}
+                          </td>
+                          <td>
+                            <div className="receipt-alloc-cell">
+                              <AllocationMeter
+                                allocated={row.allocated}
+                                total={row.amount}
+                              />
+                              <small>
+                                {formatIndianRupees(row.allocated)} allocated
+                              </small>
+                            </div>
+                          </td>
+                          <td
+                            className={`receipt-numeric receipt-advance-cell${hasAdvance ? " has-advance" : ""}`}
+                          >
+                            {hasAdvance ? (
+                              <span className="receipt-advance-pill">
+                                {formatIndianRupees(row.advance)}
+                              </span>
+                            ) : (
+                              <span className="receipt-zero">—</span>
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className="receipt-status"
+                              data-status={row.payment.status}
+                            >
+                              {row.payment.status}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <footer className="receipt-list-footer">
+              Showing {visibleRows.length} of {rows.length} latest receipts
+            </footer>
+          </div>
+        </>
       )}
     </section>
   );
