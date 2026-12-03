@@ -537,9 +537,18 @@ export function PartyListPage({
         <label className="search-field">
           <span>Search by display name</span>
           <span className="party-search-control">
-            <span className="party-search-icon" aria-hidden="true">
-              ⌕
-            </span>
+            <svg
+              className="party-search-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <circle cx="11" cy="11" r="6" />
+              <path d="m16 16 4 4" />
+            </svg>
             <input
               aria-label="Search by display name"
               value={search}
@@ -666,97 +675,114 @@ export function PartyListPage({
           </div>
         ) : null}
         {!loading && !error && rows.length > 0 ? (
-          <div className="table-scroll">
-            <table className="masters-table">
-              <thead>
-                <tr>
-                  <th>Display name</th>
-                  <th>Type</th>
-                  <th>GSTIN</th>
-                  <th>State</th>
-                  <th>Email</th>
-                  <th>Phone</th>
-                  <th>Status</th>
-                  <th>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((party) => (
-                  <tr key={party.id}>
-                    <td>
-                      <Link to={`/masters/parties/${party.id}`}>
-                        {party.display_name}
-                      </Link>
-                      {party.legal_name ? (
-                        <span className="party-legal-name">
-                          {party.legal_name}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td>{typeLabel(party.type)}</td>
-                    <td>
-                      {party.gstin ? (
-                        <span className="party-gstin-cell">
-                          <span className="mono">{party.gstin}</span>
-                          <button
-                            type="button"
-                            className="gstin-copy-button"
-                            aria-label="Copy GSTIN"
-                            onClick={() => {
-                              if (!navigator.clipboard) return;
-                              void navigator.clipboard
-                                .writeText(party.gstin ?? "")
-                                .then(() => setCopiedGstin(party.gstin ?? ""));
-                            }}
-                          >
-                            Copy
-                          </button>
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      {states.find((state) => state.code === party.state_code)
-                        ?.name ?? "—"}
-                    </td>
-                    <td>{party.email ?? "—"}</td>
-                    <td className="mono">{party.phone ?? "—"}</td>
-                    <td>
-                      <span
-                        className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
-                      >
-                        <span aria-hidden="true">
-                          {party.is_active ? "✓" : "—"}
-                        </span>
-                        {statusLabel(party.is_active)}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="party-row-actions">
-                        <Link
-                          className="secondary-button"
-                          to={`/masters/parties/${party.id}`}
-                        >
-                          View
-                        </Link>
-                        {manage ? (
-                          <Link
-                            className="party-row-edit"
-                            to={`/masters/parties/${party.id}/edit`}
-                            aria-label={`Edit ${party.display_name}`}
-                          >
-                            Edit
-                          </Link>
-                        ) : null}
-                      </div>
-                    </td>
+          <div className="party-table-card">
+            <div className="party-table-card-header">
+              <div>
+                <strong>
+                  {partyType
+                    ? `${partyType === "customer" ? "Customer" : "Vendor"} records`
+                    : "Party records"}
+                </strong>
+                <span>{total} total</span>
+              </div>
+              <span className="party-table-density" aria-hidden="true">
+                Compact view
+              </span>
+            </div>
+            <div className="table-scroll">
+              <table className="masters-table party-masters-table">
+                <thead>
+                  <tr>
+                    <th>Display name</th>
+                    {!partyType ? <th>Type</th> : null}
+                    <th>GSTIN</th>
+                    <th>State</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Status</th>
+                    <th>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rows.map((party) => (
+                    <tr key={party.id}>
+                      <td>
+                        <Link to={`/masters/parties/${party.id}`}>
+                          {party.display_name}
+                        </Link>
+                        {party.legal_name ? (
+                          <span className="party-legal-name">
+                            {party.legal_name}
+                          </span>
+                        ) : null}
+                      </td>
+                      {!partyType ? <td>{typeLabel(party.type)}</td> : null}
+                      <td>
+                        {party.gstin ? (
+                          <span className="party-gstin-cell">
+                            <span className="mono">{party.gstin}</span>
+                            <button
+                              type="button"
+                              className="gstin-copy-button"
+                              aria-label="Copy GSTIN"
+                              onClick={() => {
+                                if (!navigator.clipboard) return;
+                                void navigator.clipboard
+                                  .writeText(party.gstin ?? "")
+                                  .then(() =>
+                                    setCopiedGstin(party.gstin ?? ""),
+                                  );
+                              }}
+                            >
+                              Copy
+                            </button>
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td>
+                        {states.find((state) => state.code === party.state_code)
+                          ?.name ?? "—"}
+                      </td>
+                      <td>{party.email ?? "—"}</td>
+                      <td className="mono">{party.phone ?? "—"}</td>
+                      <td>
+                        <span
+                          className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
+                        >
+                          <span aria-hidden="true">
+                            {party.is_active ? "✓" : "—"}
+                          </span>
+                          {statusLabel(party.is_active)}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="party-row-actions">
+                          <Link
+                            className="secondary-button"
+                            to={`/masters/parties/${party.id}`}
+                          >
+                            View
+                          </Link>
+                          {manage ? (
+                            <Link
+                              className="party-row-edit"
+                              to={`/masters/parties/${party.id}/edit`}
+                              aria-label={`Edit ${party.display_name}`}
+                            >
+                              Edit
+                            </Link>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : null}
         {!loading && !error ? (
