@@ -120,13 +120,13 @@ test("login, company switch, prototypes, idle timeout, and session end", async (
   await page.getByRole("link", { name: "Invoices", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
   await expect(page.locator(".prototype-banner")).toHaveCount(0);
-  await page.getByRole("link", { name: "Receipts", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Receipts" })).toBeVisible();
-  await expect(page.getByRole("note")).toContainText("sample data only");
-  await page.getByRole("link", { name: "Executive view" }).click();
+  await page.getByRole("link", { name: "Record Payment", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Executive view" }),
+    page.getByRole("heading", { name: "Record Payment" }),
   ).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("sample data only");
+  await page.getByRole("link", { name: "Insights" }).click();
+  await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
   await expect(page.getByRole("note")).toContainText("sample data only");
 
   await page.clock.fastForward(30 * 60 * 1000);
@@ -134,9 +134,7 @@ test("login, company switch, prototypes, idle timeout, and session end", async (
   await expect(page.getByRole("heading", { name: "Dashboard" })).toHaveCount(0);
   await expect(page).toHaveURL(/returnTo=%2Fprototypes%2Fexecutive/);
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Executive view" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
 });
 
 test("the invoice workspace uses live document types without prototype fields", async ({
@@ -166,8 +164,10 @@ test("receipt allocation creates an advance, blocks over-allocation, and confirm
   page,
 }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Receipts", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Receipts" })).toBeVisible();
+  await page.getByRole("link", { name: "Record Payment", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Record Payment" }),
+  ).toBeVisible();
   await expect(page.getByRole("note")).toContainText("sample data only");
   await expect(
     page.getByRole("group", { name: "Preview receipts state" }),

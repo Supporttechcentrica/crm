@@ -134,6 +134,64 @@ describe("RealTeamRolesDataSource", () => {
     expect(requestHeaders.get("X-Company-ID")).toBe("company-1");
   });
 
+  it("accepts the Laravel paginator shape returned by the live members endpoint", async () => {
+    stubFetch(
+      response(200, {
+        current_page: 1,
+        data: [
+          {
+            id: 2,
+            name: "Admin",
+            email: "admin@gmail.com",
+            role: "super_admin",
+          },
+          {
+            id: 5,
+            name: "harid",
+            email: "sufiyaaqil@gmail.com",
+            role: null,
+          },
+        ],
+        first_page_url: "https://api.example.test/api/v1/members?page=1",
+        from: 1,
+        last_page: 1,
+        last_page_url: "https://api.example.test/api/v1/members?page=1",
+        links: [{ url: null, label: "Previous", active: false }],
+        next_page_url: null,
+        path: "https://api.example.test/api/v1/members",
+        per_page: 25,
+        prev_page_url: null,
+        to: 2,
+        total: 2,
+      }),
+    );
+
+    const result = await new RealTeamRolesDataSource().listMembers(
+      "company-1",
+      { page: 1, per_page: 25 },
+    );
+    expect(result).toMatchObject({
+      data: [
+        {
+          id: "2",
+          name: "Admin",
+          email: "admin@gmail.com",
+          role: "super_admin",
+        },
+        {
+          id: "5",
+          name: "harid",
+          email: "sufiyaaqil@gmail.com",
+          role: null,
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 2,
+    });
+  });
+
   it.each([
     ["bare member rows", [member]],
     ["wrapped member rows", { data: [member] }],

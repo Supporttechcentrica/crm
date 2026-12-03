@@ -77,7 +77,7 @@ describe("Phase 3 accounting", () => {
       </MemoryRouter>,
     );
     expect(
-      screen.getByRole("heading", { name: "Accounting" }),
+      screen.getByRole("heading", { name: "Payments" }),
     ).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: "View ledger" })[0]);
     expect(screen.getByText(/Posted entries only/)).toBeInTheDocument();

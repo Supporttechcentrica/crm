@@ -18,6 +18,12 @@ import { ApiError } from "../../shared/api/httpClient";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { compareMoney, formatIndianRupees } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
+import { getPartyDataSource } from "../masters/partyDataSource";
+import type { Party } from "../masters/types";
+import {
+  getPaymentDataSource,
+  type PaymentMethod,
+} from "../payments/paymentDataSource";
 import {
   calculateJournalTotals,
   createEmptyJournalDraft,
@@ -36,6 +42,7 @@ import {
 import {
   getJournalDataSource,
   type JournalDataSource,
+  type JournalAccountCreateInput,
   type JournalListParams,
   type JournalPage,
   type JournalPostResult,
@@ -51,8 +58,41 @@ import "./journal-vouchers.css";
 
 type Props = {
   companyId: string;
+  companyNames?: string[];
   permissions: Permission[];
 };
+
+const EMPTY_COMPANY_NAMES: string[] = [];
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  bank_transfer: "Bank transfer",
+  cash: "Cash",
+  cheque: "Cheque",
+  credit_card: "Credit card",
+  other: "Other",
+  upi: "UPI",
+};
+
+function paymentMethodLabel(method: PaymentMethod): string {
+  return (
+    method.label?.trim() ||
+    method.name?.trim() ||
+    method.display_name?.trim() ||
+    PAYMENT_METHOD_LABELS[method.value] ||
+    method.value
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (letter) => letter.toUpperCase())
+  );
+}
+
+function storedPaymentMethodLabel(value: string | null | undefined): string {
+  if (!value) return "—";
+  return (
+    PAYMENT_METHOD_LABELS[value] ??
+    value
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (letter) => letter.toUpperCase())
+  );
+}
 
 type PageError = {
   message: string;
@@ -153,6 +193,50 @@ function retryNotice(retry: RetryState) {
       Retry available in {retry.remaining} seconds.
     </p>
   ) : null;
+}
+
+function normalizedAccountName(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+function matchingCompanyAccounts(
+  accounts: JournalAccount[],
+  companyNames: string[],
+): JournalAccount[] {
+  const names = new Set(
+    companyNames.map(normalizedAccountName).filter(Boolean),
+  );
+  return accounts.filter((account) =>
+    names.has(normalizedAccountName(account.name)),
+  );
+}
+
+function accountControlId(
+  accounts: JournalAccount[],
+  code: "SYS-AR" | "SYS-AP",
+): string | undefined {
+  return accounts.find((account) => account.code.toUpperCase() === code)?.id;
+}
+
+async function loadActiveParties(
+  companyId: string,
+  signal: AbortSignal,
+): Promise<Party[]> {
+  const source = await getPartyDataSource();
+  const parties: Party[] = [];
+  let page = 1;
+  let lastPage = 1;
+  do {
+    const result = await source.list(
+      companyId,
+      { is_active: true, per_page: 100, page },
+      signal,
+    );
+    parties.push(...result.data.filter((party) => party.is_active));
+    lastPage = Math.max(lastPage, result.last_page);
+    page += 1;
+  } while (page <= lastPage);
+  return parties;
 }
 
 function useListFilters() {
@@ -404,6 +488,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
               <th scope="col">Number</th>
               <th scope="col">Entry date</th>
               <th scope="col">Reference</th>
+              <th scope="col">Payment method</th>
               <th scope="col">Narration</th>
               <th scope="col" className="jv-number-cell">
                 Total
@@ -417,7 +502,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
             {loading ? (
               Array.from({ length: 5 }, (_, index) => (
                 <tr key={`loading-${index}`} aria-hidden="true">
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <span className="jv-skeleton" />
                   </td>
                 </tr>
@@ -436,7 +521,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
               ))
             ) : !failure ? (
               <tr>
-                <td colSpan={8}>
+                <td colSpan={9}>
                   <div className="jv-empty-state">
                     <strong>No journal vouchers found</strong>
                     <p>
@@ -516,6 +601,7 @@ function JournalListRow({
       <td>{entry.document_number ?? "Draft"}</td>
       <td>{formatJournalDate(entry.entry_date)}</td>
       <td>{entry.reference || "—"}</td>
+      <td>{storedPaymentMethodLabel(entry.payment_method)}</td>
       <td title={entry.narration}>
         <span className="jv-truncated">{entry.narration}</span>
       </td>
@@ -584,6 +670,7 @@ function draftSignature(draft: JournalDraft): string {
   return JSON.stringify({
     financial_year_id: draft.financial_year_id,
     entry_date: draft.entry_date,
+    payment_method: draft.payment_method,
     reference: draft.reference,
     narration: draft.narration,
     lines: draft.lines.map(({ account_id, description, debit, credit }) => ({
@@ -639,17 +726,34 @@ function writeAmount(
   };
 }
 
-export function JournalFormPage({ companyId, permissions }: Props) {
+export function JournalFormPage({
+  companyId,
+  companyNames = EMPTY_COMPANY_NAMES,
+  permissions,
+}: Props) {
   const canManage = can("accounting.manage", permissions);
   const { source, error: sourceError } = useJournalSource();
   const { id } = useParams();
   const navigate = useNavigate();
   const [accounts, setAccounts] = useState<JournalAccount[]>([]);
+  const [companyAccountId, setCompanyAccountId] = useState("");
   const [accountsCapped, setAccountsCapped] = useState(false);
   const [years, setYears] = useState<JournalFinancialYear[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(true);
+  const [paymentMethodsError, setPaymentMethodsError] = useState("");
   const [record, setRecord] = useState<JournalDetail | null>(null);
+  const [parties, setParties] = useState<Party[]>([]);
+  const [partiesLoading, setPartiesLoading] = useState(true);
+  const [partyLoadError, setPartyLoadError] = useState("");
   const [initialDraft] = useState(() => createEmptyJournalDraft(localToday()));
   const [draft, setDraft] = useState<JournalDraft>(initialDraft);
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [accountCode, setAccountCode] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [accountLineIndex, setAccountLineIndex] = useState(1);
+  const [accountCreateBusy, setAccountCreateBusy] = useState(false);
+  const [accountCreateError, setAccountCreateError] = useState("");
   const draftRef = useRef(draft);
   const [savedSignature, setSavedSignature] = useState("");
   const [loading, setLoading] = useState(Boolean(id));
@@ -681,8 +785,31 @@ export function JournalFormPage({ companyId, permissions }: Props) {
     selectedYear && !years.some((year) => year.id === selectedYear.id)
       ? [...years, selectedYear]
       : years,
+    false,
+    paymentMethods.map((method) => method.value),
   );
   const currentId = record?.id ?? id;
+  const companyAccount = accounts.find(
+    (account) => account.id === companyAccountId,
+  );
+  const companyAccountMatches = matchingCompanyAccounts(accounts, companyNames);
+  const companyAccountError =
+    companyAccountMatches.length === 0
+      ? "No ledger account matches this company's legal or trade name."
+      : companyAccountMatches.length > 1
+        ? "More than one ledger account matches this company's name."
+        : "";
+  const receivableAccountId = accountControlId(accounts, "SYS-AR");
+  const payableAccountId = accountControlId(accounts, "SYS-AP");
+  const missingPartyControlAccounts =
+    (parties.some(
+      (party) => party.type === "customer" || party.type === "both",
+    ) &&
+      !receivableAccountId) ||
+    (parties.some(
+      (party) => party.type === "vendor" || party.type === "both",
+    ) &&
+      !payableAccountId);
   const isPosted = record?.status === "posted";
   const approvalPending = approval?.status === "pending";
   const readOnly = !canManage || isPosted || approvalPending;
@@ -730,6 +857,51 @@ export function JournalFormPage({ companyId, permissions }: Props) {
     setSavedMessage("");
   };
 
+  const createAssetAccount = async (
+    input: JournalAccountCreateInput,
+  ): Promise<JournalAccount> => {
+    if (!source) throw new Error("The account service is unavailable.");
+    const created = await source.createAccount(companyId, input);
+    const account: JournalAccount = {
+      ...created,
+      is_active: created.is_active ?? true,
+      is_group: created.is_group ?? false,
+    };
+    setAccounts((current) => [
+      ...current.filter((item) => item.id !== account.id),
+      account,
+    ]);
+    return account;
+  };
+
+  const submitAssetAccount = async () => {
+    const code = accountCode.trim();
+    const name = accountName.trim();
+    if (!code || !name) {
+      setAccountCreateError("Enter both an account code and account name.");
+      return;
+    }
+
+    setAccountCreateBusy(true);
+    setAccountCreateError("");
+    try {
+      const account = await createAssetAccount({ code, name });
+      updateLine(accountLineIndex, { account_id: account.id });
+      setAccountCode("");
+      setAccountName("");
+      setCreatingAccount(false);
+    } catch (caught) {
+      const failure = pageError(caught);
+      setAccountCreateError(
+        failure.requestId
+          ? `${failure.message} Request ID: ${failure.requestId}`
+          : failure.message,
+      );
+    } finally {
+      setAccountCreateBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (!source || !canManage) return undefined;
     const controller = new AbortController();
@@ -742,6 +914,13 @@ export function JournalFormPage({ companyId, permissions }: Props) {
         setAccounts(accountResult.data);
         setAccountsCapped(accountResult.capped);
         setYears(openYears);
+        const companyAccounts = matchingCompanyAccounts(
+          accountResult.data,
+          companyNames,
+        );
+        const matchedCompanyAccount =
+          companyAccounts.length === 1 ? companyAccounts[0] : undefined;
+        setCompanyAccountId(matchedCompanyAccount?.id ?? "");
         if (!id && !initializedYear.current) {
           initializedYear.current = true;
           const next = {
@@ -749,6 +928,15 @@ export function JournalFormPage({ companyId, permissions }: Props) {
             financial_year_id: selectDefaultYear(
               openYears,
               draftRef.current.entry_date,
+            ),
+            lines: draftRef.current.lines.map((line, index) =>
+              index === 0
+                ? {
+                    ...line,
+                    account_id: matchedCompanyAccount?.id ?? "",
+                    party_id: "",
+                  }
+                : line,
             ),
           };
           setDraft(next);
@@ -762,7 +950,68 @@ export function JournalFormPage({ companyId, permissions }: Props) {
         if (!controller.signal.aborted) setLookupsLoading(false);
       });
     return () => controller.abort();
-  }, [source, companyId, canManage, id, attempt]);
+  }, [source, companyId, companyNames, canManage, id, attempt]);
+
+  useEffect(() => {
+    if (!canManage) return undefined;
+    const controller = new AbortController();
+    void Promise.resolve()
+      .then(() => {
+        if (controller.signal.aborted) return [];
+        setParties([]);
+        setPartiesLoading(true);
+        setPartyLoadError("");
+        return loadActiveParties(companyId, controller.signal);
+      })
+      .then((loadedParties) => {
+        if (!controller.signal.aborted) setParties(loadedParties);
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) {
+          const failure = pageError(caught);
+          setPartyLoadError(
+            failure.requestId
+              ? `${failure.message} Request ID: ${failure.requestId}`
+              : failure.message,
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPartiesLoading(false);
+      });
+    return () => controller.abort();
+  }, [companyId, canManage, attempt]);
+
+  useEffect(() => {
+    if (!canManage) return undefined;
+    const controller = new AbortController();
+    void Promise.resolve()
+      .then(() => {
+        if (controller.signal.aborted) return [];
+        setPaymentMethods([]);
+        setPaymentMethodsLoading(true);
+        setPaymentMethodsError("");
+        return getPaymentDataSource().then((paymentSource) =>
+          paymentSource.paymentMethods(companyId, controller.signal),
+        );
+      })
+      .then((methods) => {
+        if (!controller.signal.aborted) setPaymentMethods(methods);
+      })
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return;
+        const failure = pageError(caught);
+        setPaymentMethodsError(
+          failure.requestId
+            ? `${failure.message} Request ID: ${failure.requestId}`
+            : failure.message,
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPaymentMethodsLoading(false);
+      });
+    return () => controller.abort();
+  }, [companyId, canManage, attempt]);
 
   useEffect(() => {
     if (!id || !source || !canManage) {
@@ -795,6 +1044,8 @@ export function JournalFormPage({ companyId, permissions }: Props) {
         selectedYear && !years.some((year) => year.id === selectedYear.id)
           ? [...years, selectedYear]
           : years,
+        false,
+        paymentMethods.map((method) => method.value),
       );
       if (Object.keys(invalid).length) {
         setErrors(invalid);
@@ -866,6 +1117,7 @@ export function JournalFormPage({ companyId, permissions }: Props) {
       companyId,
       navigate,
       retryStart,
+      paymentMethods,
     ],
   );
 
@@ -889,6 +1141,7 @@ export function JournalFormPage({ companyId, permissions }: Props) {
         ? [...years, selectedYear]
         : years,
       true,
+      paymentMethods.map((method) => method.value),
     );
     if (Object.keys(invalid).length) {
       setErrors(invalid);
@@ -984,7 +1237,7 @@ export function JournalFormPage({ companyId, permissions }: Props) {
       </section>
     );
   }
-  if (loading || lookupsLoading) {
+  if (loading || lookupsLoading || paymentMethodsLoading) {
     return (
       <section className="journal-vouchers" aria-busy="true">
         <p role="status">Loading journal voucher…</p>
@@ -1102,6 +1355,16 @@ export function JournalFormPage({ companyId, permissions }: Props) {
           missing.
         </div>
       ) : null}
+      {!currentId && !lookupsLoading && companyAccountError ? (
+        <div className="jv-alert is-error" role="alert">
+          <p>{companyAccountError}</p>
+          <p>
+            The first voucher line is restricted to the current company's
+            account. Check that the selected company name matches its Chart of
+            Accounts entry.
+          </p>
+        </div>
+      ) : null}
       {!years.length && !record?.financial_year ? (
         <div className="jv-alert is-warning" role="status">
           No open financial year is available.{" "}
@@ -1193,6 +1456,47 @@ export function JournalFormPage({ companyId, permissions }: Props) {
                 message={errors.entry_date}
               />
             </label>
+            <label htmlFor="jv-payment-method">
+              Payment method
+              <select
+                id="jv-payment-method"
+                value={draft.payment_method}
+                onChange={(event) =>
+                  updateField("payment_method", event.currentTarget.value)
+                }
+                aria-invalid={Boolean(errors.payment_method)}
+                aria-describedby="jv-payment-method-help jv-error-payment-method"
+                disabled={readOnly}
+              >
+                <option value="">Not specified</option>
+                {draft.payment_method &&
+                !paymentMethods.some(
+                  (method) => method.value === draft.payment_method,
+                ) ? (
+                  <option value={draft.payment_method}>
+                    {storedPaymentMethodLabel(draft.payment_method)} (inactive
+                    or unavailable)
+                  </option>
+                ) : null}
+                {paymentMethods.map((method) => (
+                  <option key={method.value} value={method.value}>
+                    {paymentMethodLabel(method)}
+                  </option>
+                ))}
+              </select>
+              <small id="jv-payment-method-help">
+                Optional. Choose an active company payment method.
+              </small>
+              {paymentMethodsError ? (
+                <small className="jv-field-error" role="alert">
+                  Could not load active payment methods: {paymentMethodsError}
+                </small>
+              ) : null}
+              <FieldError
+                id="jv-error-payment-method"
+                message={errors.payment_method}
+              />
+            </label>
             <label htmlFor="jv-reference">
               Reference
               <input
@@ -1235,26 +1539,121 @@ export function JournalFormPage({ companyId, permissions }: Props) {
             <div>
               <h3>Voucher lines</h3>
               <p>
-                Use active, non-group accounts. Debits and credits must balance
-                to post.
+                Use active, non-group accounts. Optionally assign a vendor or
+                customer to each line.
               </p>
             </div>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={readOnly || draft.lines.length >= 100}
-              onClick={() =>
-                setDraft((current) => ({
-                  ...current,
-                  lines: [...current.lines, newJournalLine()],
-                }))
-              }
-            >
-              Add line
-            </button>
+            <div className="jv-line-heading-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={
+                  readOnly || creatingAccount || draft.lines.length >= 100
+                }
+                onClick={() =>
+                  setDraft((current) => ({
+                    ...current,
+                    lines: [...current.lines, newJournalLine()],
+                  }))
+                }
+              >
+                Add line
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setCreatingAccount(true);
+                  setAccountCreateError("");
+                }}
+                disabled={readOnly}
+              >
+                Create asset account
+              </button>
+            </div>
           </div>
           {errors.lines ? (
             <FieldError id="jv-error-lines" message={errors.lines} />
+          ) : null}
+          {partyLoadError ? (
+            <div className="jv-alert is-error" role="alert">
+              <p>Vendor and customer choices could not be loaded.</p>
+              <p>{partyLoadError}</p>
+            </div>
+          ) : null}
+          {!partyLoadError && missingPartyControlAccounts ? (
+            <div className="jv-alert is-error" role="alert">
+              <p>
+                Party choices need the SYS-AR and SYS-AP control accounts.
+                Contact an accounting administrator to check the Chart of
+                Accounts.
+              </p>
+            </div>
+          ) : null}
+          {creatingAccount ? (
+            <div className="jv-create-account">
+              <label htmlFor="jv-new-account-code">Account code</label>
+              <input
+                id="jv-new-account-code"
+                value={accountCode}
+                maxLength={50}
+                autoComplete="off"
+                onChange={(event) => setAccountCode(event.currentTarget.value)}
+                disabled={accountCreateBusy}
+              />
+              <label htmlFor="jv-new-account-name">Account name</label>
+              <input
+                id="jv-new-account-name"
+                value={accountName}
+                maxLength={255}
+                autoComplete="off"
+                onChange={(event) => setAccountName(event.currentTarget.value)}
+                disabled={accountCreateBusy}
+              />
+              <label htmlFor="jv-new-account-line">Use for line</label>
+              <select
+                id="jv-new-account-line"
+                value={accountLineIndex}
+                onChange={(event) =>
+                  setAccountLineIndex(Number(event.currentTarget.value))
+                }
+                disabled={accountCreateBusy}
+              >
+                {draft.lines.map((line, index) =>
+                  index > 0 ? (
+                    <option key={line.rowId} value={index}>
+                      Line {index + 1}
+                    </option>
+                  ) : null,
+                )}
+              </select>
+              {accountCreateError ? (
+                <small className="jv-field-error" role="alert">
+                  {accountCreateError}
+                </small>
+              ) : null}
+              <div className="jv-create-account-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void submitAssetAccount()}
+                  disabled={accountCreateBusy || readOnly}
+                >
+                  {accountCreateBusy ? "Creating…" : "Create and select"}
+                </button>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  onClick={() => {
+                    setCreatingAccount(false);
+                    setAccountCreateError("");
+                  }}
+                  disabled={accountCreateBusy}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
           ) : null}
           <div className="jv-table-wrap">
             <table className="jv-table jv-lines-table">
@@ -1278,8 +1677,14 @@ export function JournalFormPage({ companyId, permissions }: Props) {
                     index={index}
                     line={line}
                     accounts={accounts}
+                    companyAccount={companyAccount}
+                    isCompanyLine={index === 0 && !currentId}
+                    parties={parties}
+                    partiesLoading={partiesLoading}
+                    receivableAccountId={receivableAccountId}
+                    payableAccountId={payableAccountId}
                     errors={errors}
-                    disabled={readOnly}
+                    disabled={readOnly || creatingAccount}
                     onChange={(patch) => updateLine(index, patch)}
                     onDuplicate={() =>
                       setDraft((current) => ({
@@ -1410,6 +1815,12 @@ function JournalLineEditor({
   index,
   line,
   accounts,
+  companyAccount,
+  isCompanyLine,
+  parties,
+  partiesLoading,
+  receivableAccountId,
+  payableAccountId,
   errors,
   disabled,
   onChange,
@@ -1421,6 +1832,12 @@ function JournalLineEditor({
   index: number;
   line: JournalLineDraft;
   accounts: JournalAccount[];
+  companyAccount?: JournalAccount;
+  isCompanyLine: boolean;
+  parties: Party[];
+  partiesLoading: boolean;
+  receivableAccountId?: string;
+  payableAccountId?: string;
   errors: Record<string, string>;
   disabled: boolean;
   onChange: (patch: Partial<JournalLineDraft>) => void;
@@ -1431,6 +1848,40 @@ function JournalLineEditor({
 }) {
   const accountError = errors[`lines.${index}.account_id`];
   const lineError = errors[`lines.${index}`];
+  const selectedParty = parties.find((party) => party.id === line.party_id);
+  const selectedPartyRole =
+    selectedParty?.type === "both"
+      ? line.account_id === payableAccountId
+        ? "vendor"
+        : "customer"
+      : selectedParty?.type;
+  const selectedValue =
+    line.party_id && selectedPartyRole
+      ? `party-${selectedPartyRole}:${line.party_id}`
+      : line.account_id
+        ? `account:${line.account_id}`
+        : "";
+
+  const selectAccount = (value: string) => {
+    if (value.startsWith("account:")) {
+      onChange({
+        account_id: value.slice("account:".length),
+        party_id: "",
+      });
+      return;
+    }
+
+    if (!value.startsWith("party-")) return;
+    const separator = value.indexOf(":", "party-".length);
+    if (separator < 0) return;
+    const role = value.slice("party-".length, separator);
+    const partyId = value.slice(separator + 1);
+    const accountId =
+      role === "vendor" ? payableAccountId : receivableAccountId;
+    if (!accountId || !partyId) return;
+    onChange({ account_id: accountId, party_id: partyId });
+  };
+
   return (
     <tr>
       <td>
@@ -1439,26 +1890,74 @@ function JournalLineEditor({
         </label>
         <select
           id={`jv-account-${index}`}
-          value={line.account_id}
-          onChange={(event) =>
-            onChange({ account_id: event.currentTarget.value })
+          value={
+            isCompanyLine
+              ? line.account_id || companyAccount?.id || ""
+              : selectedValue
           }
+          onChange={(event) => selectAccount(event.currentTarget.value)}
           aria-invalid={Boolean(accountError || lineError)}
           aria-describedby={`jv-error-line-${index}-account_id jv-error-line-${index}`}
-          disabled={disabled}
+          disabled={disabled || isCompanyLine}
           required
         >
-          <option value="">Select account</option>
-          {accounts
-            .filter(
-              (account) =>
-                account.is_active === true && account.is_group === false,
-            )
-            .map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.code} - {account.name} ({account.type})
+          {isCompanyLine ? (
+            companyAccount ? (
+              <option value={companyAccount.id}>
+                {companyAccount.code} - {companyAccount.name} (company)
               </option>
-            ))}
+            ) : (
+              <option value="">Company account unavailable</option>
+            )
+          ) : (
+            <>
+              <option value="">Select account, customer, or vendor</option>
+              <optgroup label="Ledger accounts">
+                {accounts
+                  .filter(
+                    (account) =>
+                      account.is_active === true &&
+                      account.is_group === false &&
+                      account.id !== companyAccount?.id,
+                  )
+                  .map((account) => (
+                    <option
+                      key={`account-${account.id}`}
+                      value={`account:${account.id}`}
+                    >
+                      {account.code} - {account.name} ({account.type})
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Customers and vendors">
+                {parties.flatMap((party) => [
+                  (party.type === "customer" || party.type === "both") &&
+                  receivableAccountId ? (
+                    <option
+                      key={`customer-${party.id}`}
+                      value={`party-customer:${party.id}`}
+                    >
+                      {party.display_name} (Customer)
+                    </option>
+                  ) : null,
+                  (party.type === "vendor" || party.type === "both") &&
+                  payableAccountId ? (
+                    <option
+                      key={`vendor-${party.id}`}
+                      value={`party-vendor:${party.id}`}
+                    >
+                      {party.display_name} (Vendor)
+                    </option>
+                  ) : null,
+                ])}
+                {partiesLoading ? (
+                  <option value="" disabled>
+                    Loading customers and vendors…
+                  </option>
+                ) : null}
+              </optgroup>
+            </>
+          )}
         </select>
         <FieldError
           id={`jv-error-line-${index}-account_id`}
@@ -1530,7 +2029,7 @@ function JournalLineEditor({
           type="button"
           className="ghost-button"
           onClick={onDuplicate}
-          disabled={disabled || !canDuplicate}
+          disabled={disabled || isCompanyLine || !canDuplicate}
           aria-label={`Duplicate line ${index + 1}`}
         >
           Duplicate
@@ -1539,7 +2038,7 @@ function JournalLineEditor({
           type="button"
           className="ghost-button"
           onClick={onRemove}
-          disabled={disabled || !canRemove}
+          disabled={disabled || isCompanyLine || !canRemove}
           aria-label={`Remove line ${index + 1}`}
         >
           Remove
@@ -1826,6 +2325,10 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           <div>
             <dt>Reference</dt>
             <dd>{entry.reference || "—"}</dd>
+          </div>
+          <div>
+            <dt>Payment method</dt>
+            <dd>{storedPaymentMethodLabel(entry.payment_method)}</dd>
           </div>
           <div className="jv-voucher-narration">
             <dt>Narration</dt>

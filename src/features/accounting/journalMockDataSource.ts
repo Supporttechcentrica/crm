@@ -4,6 +4,7 @@ import { listMockFinancialYears } from "../admin/financialYearsMockData";
 import type { JournalCreateInput, JournalUpdateInput } from "./journalLogic";
 import type {
   JournalAccountsResult,
+  JournalAccountCreateInput,
   JournalDataSource,
   JournalListParams,
   JournalPage,
@@ -15,7 +16,7 @@ import type {
   JournalFinancialYear,
 } from "./journalSchemas";
 
-const mockAccounts: JournalAccount[] = [
+const initialMockAccounts: JournalAccount[] = [
   {
     id: "fake-account-cash",
     code: "1001",
@@ -33,6 +34,7 @@ const mockAccounts: JournalAccount[] = [
     is_group: false,
   },
 ];
+let mockAccounts = initialMockAccounts.map((account) => ({ ...account }));
 
 const mockYears = (): JournalFinancialYear[] =>
   listMockFinancialYears().map((year) => ({
@@ -109,11 +111,15 @@ function missingJournal(): ApiError {
 
 function makeJournal(
   id: string,
-  input: JournalCreateInput,
+  input: JournalCreateInput | JournalUpdateInput,
   previous?: JournalDetail,
 ): JournalDetail {
+  const financialYearId =
+    "financial_year_id" in input
+      ? input.financial_year_id
+      : (previous?.financial_year_id ?? "");
   const year =
-    mockYears().find((item) => item.id === input.financial_year_id) ??
+    mockYears().find((item) => item.id === financialYearId) ??
     previous?.financial_year;
   const lines = input.lines.map((line, index) => {
     const account = mockAccounts.find(
@@ -123,6 +129,7 @@ function makeJournal(
       id: previous?.lines[index]?.id ?? `fake-journal-line-${index + 1}`,
       line_number: index + 1,
       account_id: line.account_id,
+      party_id: line.party_id ?? null,
       description: line.description ?? null,
       debit: line.debit,
       credit: line.credit,
@@ -131,10 +138,11 @@ function makeJournal(
   });
   return {
     id,
-    financial_year_id: input.financial_year_id,
+    financial_year_id: financialYearId,
     document_type: "journal",
     document_number: previous?.document_number ?? null,
     entry_date: `${input.entry_date}T00:00:00.000Z`,
+    payment_method: input.payment_method ?? null,
     reference: input.reference ?? null,
     narration: input.narration,
     status: previous?.status ?? "draft",
@@ -152,6 +160,7 @@ function makeJournal(
 }
 
 export function resetJournalMockData(): void {
+  mockAccounts = initialMockAccounts.map((account) => ({ ...account }));
   journals = initialJournals.map(cloneJournal);
 }
 
@@ -190,6 +199,23 @@ export class MockJournalDataSource implements JournalDataSource {
       data: mockAccounts.map((account) => ({ ...account })),
       capped: false,
     };
+  }
+
+  async createAccount(
+    _companyId: string,
+    input: JournalAccountCreateInput,
+  ): Promise<JournalAccount> {
+    void _companyId;
+    const account: JournalAccount = {
+      id: `fake-account-${mockAccounts.length + 1}`,
+      code: input.code,
+      name: input.name,
+      type: "asset",
+      is_active: true,
+      is_group: false,
+    };
+    mockAccounts.push(account);
+    return { ...account };
   }
 
   async listOpenFinancialYears(

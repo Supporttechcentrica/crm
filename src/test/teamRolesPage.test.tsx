@@ -133,6 +133,27 @@ describe("team screen", () => {
     expect(await screen.findByText("Page 1 of 2")).toBeVisible();
   });
 
+  it("renders a member whose role is null without breaking the team list", async () => {
+    teamMocks.listMembers.mockResolvedValueOnce({
+      data: [
+        {
+          id: "unassigned",
+          name: "Unassigned Member",
+          email: "unassigned@example.test",
+          role: null,
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 1,
+    });
+
+    renderTeam(["members.view", "members.manage"]);
+    expect(await screen.findByText("Unassigned Member")).toBeVisible();
+    expect(screen.getByText("No role assigned")).toBeVisible();
+  });
+
   it("shows an empty state without requesting data when no company is selected", async () => {
     renderTeam(["members.view"], "");
     expect(await screen.findByText("No team members found.")).toBeVisible();
@@ -412,6 +433,52 @@ describe("team screen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Rate limited.");
     expect(await screen.findByText("Try again in 30 seconds.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+  });
+
+  it("clears a stale list error when a later request with the same key succeeds", async () => {
+    teamMocks.listMembers
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 502,
+          kind: "contract",
+          message: "The server returned malformed team data.",
+        }),
+      )
+      .mockResolvedValueOnce({
+        data: memberRows,
+        current_page: 1,
+        last_page: 2,
+        per_page: 25,
+        total: 26,
+      });
+
+    const view = renderTeam();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The server returned malformed team data.",
+    );
+
+    view.rerender(
+      <MemoryRouter>
+        <TeamPage permissions={[]} companyId="company-1" currentUserId="me" />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText("You do not have access to this feature."),
+    ).toBeVisible();
+
+    view.rerender(
+      <MemoryRouter>
+        <TeamPage
+          permissions={["members.view"]}
+          companyId="company-1"
+          currentUserId="me"
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Signed In User")).toBeVisible();
+    expect(
+      screen.queryByText("The server returned malformed team data."),
+    ).not.toBeInTheDocument();
   });
 
   it("renders a missing-resource state and throttled mutation feedback", async () => {

@@ -34,10 +34,19 @@ export const journalLineSchema = z
     id: id.optional(),
     line_number: z.number().optional(),
     account_id: id,
+    party_id: id.nullable().optional(),
     description: z.string().nullable().optional(),
     debit: decimal,
     credit: decimal,
     account: journalAccountSchema.nullable().optional(),
+    party: z
+      .object({
+        id: id.optional(),
+        display_name: z.string().optional(),
+        type: z.enum(["customer", "vendor", "both"]).optional(),
+      })
+      .nullable()
+      .optional(),
   })
   .passthrough();
 
@@ -55,6 +64,7 @@ export const journalSchema = z
     document_type: z.literal("journal").optional(),
     document_number: z.string().nullable().optional(),
     entry_date: z.string(),
+    payment_method: z.string().nullable().optional(),
     reference: z.string().nullable().optional(),
     narration: z.string(),
     status: z.enum(["draft", "posted"]),

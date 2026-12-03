@@ -132,7 +132,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
       {manage ? (
         <header className="page-header receipt-list-actions">
           <Link className="primary-button" to="/money/receipts/new">
-            New receipt
+            Record payment
           </Link>
         </header>
       ) : null}
@@ -145,7 +145,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
           <h2>No receipts</h2>
           {manage ? (
             <Link className="primary-button" to="/money/receipts/new">
-              New receipt
+              Record payment
             </Link>
           ) : null}
         </div>
@@ -503,7 +503,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
       <header className="page-header">
         <div>
           <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/money/receipts">Receipts</Link>
+            <Link to="/money/receipts">Record Payment</Link>
           </nav>
           <h1>{payment.number ?? payment.payment_number}</h1>
           <p className="receipt-subtitle">
@@ -1416,9 +1416,9 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
       <header className="page-header">
         <div>
           <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/money/receipts">Receipts</Link>
+            <Link to="/money/receipts">Record Payment</Link>
           </nav>
-          <h1>New receipt</h1>
+          <h1>Record payment</h1>
           <p className="receipt-subtitle">
             Record money received and allocate it to outstanding invoices.
           </p>

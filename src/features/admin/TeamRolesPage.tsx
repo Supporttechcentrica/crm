@@ -82,6 +82,9 @@ function useMembers(
       .then((value) => {
         if (!controller.signal.aborted) {
           setResult({ companyId, page: value });
+          setRequestError((current) =>
+            current?.key === requestKey ? null : current,
+          );
         }
       })
       .catch((caught: unknown) => {
@@ -220,9 +223,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
 
   const openRoleDialog = (member: TeamMember) => {
     setSelectedRole(
-      managedRoles.includes(member.role as ManagedRole)
-        ? (member.role as ManagedRole)
-        : "viewer",
+      managedRoles.find((role) => role === member.role) ?? "viewer",
     );
     setMutationError(null);
     setDialog({ kind: "role", member });
@@ -275,7 +276,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                 {list.members.map((member) => {
                   const protectedRow =
                     member.id === currentUserId ||
-                    member.role.toLocaleLowerCase() === "owner";
+                    member.role?.toLocaleLowerCase() === "owner";
                   return (
                     <tr key={member.id}>
                       <td>
@@ -286,7 +287,9 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                       </td>
                       <td>{member.email}</td>
                       <td>
-                        <span className="master-type-chip">{member.role}</span>
+                        <span className="master-type-chip">
+                          {member.role ?? "No role assigned"}
+                        </span>
                       </td>
                       {canManage && (
                         <td>

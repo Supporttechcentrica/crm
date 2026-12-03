@@ -1104,7 +1104,7 @@ const quickActions: QuickAction[] = [
   {
     label: "Add Customer",
     description: "Create a customer record",
-    to: "/masters/parties/new",
+    to: "/masters/customers/new",
     permission: "party.manage",
     icon: "people",
     tone: "teal",
@@ -1343,7 +1343,7 @@ function DashboardTopCustomers({
         })}
       </ol>
       {canViewCustomers ? (
-        <Link className="dashboard-customer-all" to="/masters/parties">
+        <Link className="dashboard-customer-all" to="/masters/customers">
           View all customers
           <svg
             viewBox="0 0 24 24"
@@ -3400,7 +3400,7 @@ export function DashboardSummaryView({
         view={view}
         title={
           view === "executive"
-            ? "Executive view unavailable"
+            ? "Insights unavailable"
             : "Dashboard unavailable"
         }
         message={

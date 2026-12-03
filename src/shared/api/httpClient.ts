@@ -2,6 +2,9 @@ import { env } from "../../config/env";
 
 export type ApiScope = "public" | "user" | "company";
 
+export const AUTH_PASSWORD_CHANGE_REQUIRED_EVENT =
+  "finance-crm:auth-password-change-required";
+
 export type ApiErrorKind =
   "network" | "timeout" | "aborted" | "http" | "parse" | "contract";
 
@@ -288,7 +291,7 @@ export async function apiRequest<T>(
         request_id?: string;
         code?: string;
       };
-      throw new ApiError({
+      const error = new ApiError({
         status: response.status,
         message: errorObject.message ?? "Something went wrong.",
         errors: normalizeErrors(errorObject.errors),
@@ -299,6 +302,13 @@ export async function apiRequest<T>(
         retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
         isRetryable: response.status === 429 || response.status >= 500,
       });
+      if (
+        error.code === "auth.password_change_required" &&
+        typeof window !== "undefined"
+      ) {
+        window.dispatchEvent(new Event(AUTH_PASSWORD_CHANGE_REQUIRED_EVENT));
+      }
+      throw error;
     }
 
     if (parseJson) {

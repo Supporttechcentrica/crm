@@ -31,6 +31,7 @@ const detail: JournalDetail = {
   document_type: "journal",
   document_number: null,
   entry_date: "2026-04-02T00:00:00.000Z",
+  payment_method: "cash",
   reference: "ref-1",
   narration: "Opening entry",
   status: "draft",
@@ -74,6 +75,7 @@ const detail: JournalDetail = {
 const createInput: JournalCreateInput = {
   financial_year_id: "fy-1",
   entry_date: "2026-04-02",
+  payment_method: "bank_transfer",
   reference: "ref-1",
   narration: "Opening entry",
   lines: [
@@ -84,6 +86,7 @@ const createInput: JournalCreateInput = {
 
 const updateInput: JournalUpdateInput = {
   entry_date: "2026-04-03",
+  payment_method: "cash",
   reference: "ref-2",
   narration: "Updated entry",
   lines: [
@@ -198,6 +201,43 @@ describe("RealJournalDataSource", () => {
     const query = parsedUrl(fetchMock.mock.calls[0]![0]).searchParams;
     expect(query.has("status")).toBe(false);
     expect(query.has("financial_year_id")).toBe(false);
+  });
+
+  it("creates an asset account and parses the returned account ID", async () => {
+    const fetchMock = stubFetch(() =>
+      response(201, {
+        data: {
+          id: 15,
+          code: "1015",
+          name: "Office Equipment",
+          type: "asset",
+          is_active: true,
+          is_group: false,
+        },
+      }),
+    );
+
+    const account = await new RealJournalDataSource().createAccount(
+      "company-1",
+      { code: "1015", name: "Office Equipment" },
+    );
+
+    expect(account).toMatchObject({
+      id: "15",
+      code: "1015",
+      name: "Office Equipment",
+      type: "asset",
+      is_active: true,
+      is_group: false,
+    });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(parsedUrl(url).pathname).toBe("/api/v1/accounts");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      code: "1015",
+      name: "Office Equipment",
+      type: "asset",
+    });
   });
 
   it("uses metadata string totals and falls back to requested page values", async () => {
@@ -378,6 +418,7 @@ describe("RealJournalDataSource", () => {
     const source = new RealJournalDataSource();
     expect(await source.get("company-1", "journal-7")).toMatchObject({
       id: "journal-7",
+      payment_method: "cash",
     });
     expect(await source.create("company-1", createInput)).toMatchObject({
       id: "journal-7",
@@ -388,7 +429,7 @@ describe("RealJournalDataSource", () => {
     expect(new Headers(init?.headers).has("Idempotency-Key")).toBe(false);
   });
 
-  it("sends a full replacement with PUT and never changes the financial year", async () => {
+  it("sends a draft update with PATCH and never changes the financial year", async () => {
     const fetchMock = stubFetch(() => response(200, { data: detail }));
     await new RealJournalDataSource().update(
       "company-1",
@@ -397,7 +438,7 @@ describe("RealJournalDataSource", () => {
     );
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toContain("/api/v1/journals/journal-7");
-    expect(init?.method).toBe("PUT");
+    expect(init?.method).toBe("PATCH");
     expect(JSON.parse(String(init?.body))).toEqual(updateInput);
     expect(JSON.parse(String(init?.body))).not.toHaveProperty(
       "financial_year_id",

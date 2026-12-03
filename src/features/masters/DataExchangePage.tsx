@@ -124,7 +124,7 @@ function useDataExchange(companyId: string) {
     async (kind: ExchangeKind, format: ExchangeFormat): Promise<Blob> => {
       if (!companyId) throw new Error("Select an active company first.");
       if (!source) {
-        throw new Error(sourceError || "Data exchange is still loading.");
+        throw new Error(sourceError || "Import and export is still loading.");
       }
       const controller = new AbortController();
       activeRequests.current.add(controller);
@@ -149,7 +149,7 @@ function useDataExchange(companyId: string) {
     ): Promise<DataExchangeImportResult | null> => {
       if (!companyId) throw new Error("Select an active company first.");
       if (!source) {
-        throw new Error(sourceError || "Data exchange is still loading.");
+        throw new Error(sourceError || "Import and export is still loading.");
       }
       const controller = new AbortController();
       activeRequests.current.add(controller);
@@ -529,7 +529,7 @@ function ImportControls({
       )}
       {success && (
         <p role="status">
-          {success} — <Link to="/masters/parties">view records</Link>
+          {success} — <Link to="/masters/customers">view records</Link>
         </p>
       )}
       {file && !disabled && !success && (

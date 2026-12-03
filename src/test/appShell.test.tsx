@@ -214,22 +214,31 @@ describe("ui foundations", () => {
     const dashboardLink = screen.getByRole("link", { name: /^Dashboard$/ });
     expect(dashboardLink).not.toHaveAttribute("aria-label");
     const invoiceLink = screen.getByRole("link", { name: /^Invoices$/ });
-    const receiptsLink = screen.getByRole("link", { name: /^Receipts$/ });
-    const partiesLink = screen.getByRole("link", {
-      name: /^Customers and vendors$/,
+    const receiptsLink = screen.getByRole("link", {
+      name: /^Record Payment$/,
     });
+    const vendorsLink = screen.getByRole("link", { name: /^Vendors$/ });
+    expect(screen.getByRole("link", { name: /^Customers$/ })).toHaveAttribute(
+      "href",
+      "/masters/customers",
+    );
+    expect(vendorsLink).toHaveAttribute("href", "/masters/vendors");
     fireEvent.keyDown(dashboardLink, { key: "ArrowRight" });
     expect(invoiceLink).toHaveFocus();
     fireEvent.keyDown(invoiceLink, { key: "ArrowDown" });
     expect(receiptsLink).toHaveFocus();
     fireEvent.keyDown(dashboardLink, { key: "ArrowLeft" });
-    expect(partiesLink).toHaveFocus();
+    expect(vendorsLink).toHaveFocus();
     dashboardLink.focus();
     fireEvent.keyDown(dashboardLink, { key: "Tab" });
     expect(dashboardLink).toHaveFocus();
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse menu" }));
     expect(document.querySelector(".app-shell")).toHaveClass("is-collapsed");
+    expect(document.querySelector(".brand-mark img")).toHaveAttribute(
+      "src",
+      "/centrica-sidebar-symbol.png",
+    );
     expect(sessionStorage.getItem("finance-crm:sidebar-collapsed")).toBe(
       "true",
     );

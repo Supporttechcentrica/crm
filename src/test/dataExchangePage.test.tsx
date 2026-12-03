@@ -660,7 +660,7 @@ describe("Data Exchange page", () => {
     expect(exchangeMocks.importFile).toHaveBeenCalledOnce();
     expect(
       within(region).getByRole("link", { name: "view records" }),
-    ).toHaveAttribute("href", "/masters/parties");
+    ).toHaveAttribute("href", "/masters/customers");
   });
 
   it("uses the import-completed fallback when the server returns no result", async () => {

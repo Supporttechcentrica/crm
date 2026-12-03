@@ -75,6 +75,56 @@ beforeEach(() => {
 
 describe("Party page edge states", () => {
   it.each([
+    ["customer", "customer"],
+    ["vendor", "vendor"],
+  ] as const)(
+    "loads the %s master with its fixed party type",
+    async (partyType, expectedType) => {
+      render(
+        <MemoryRouter initialEntries={[`/masters/${partyType}s`]}>
+          <PartyListPage
+            permissions={["party.view", "party.manage"]}
+            companyId="C-101"
+            partyType={partyType}
+          />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
+      expect(sourceMocks.list).toHaveBeenCalledWith(
+        "C-101",
+        expect.objectContaining({ type: expectedType }),
+        expect.any(AbortSignal),
+      );
+      expect(screen.queryByRole("group", { name: "Type" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: `New ${partyType}` }),
+      ).toBeVisible();
+    },
+  );
+
+  it("creates a vendor from the vendor-specific form", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/masters/vendors/new"]}>
+        <PartyFormPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          defaultType="vendor"
+        />
+      </MemoryRouter>,
+    );
+
+    await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST Vendor");
+    await user.click(screen.getByRole("button", { name: "Save vendor" }));
+
+    expect(sourceMocks.create).toHaveBeenCalledWith(
+      "C-101",
+      expect.objectContaining({ type: "vendor" }),
+    );
+  });
+
+  it.each([
     [
       "/masters/parties/new",
       "New party",
@@ -117,7 +167,7 @@ describe("Party page edge states", () => {
 
     expect(
       screen.getAllByRole("heading", {
-        name: "Customers and vendors",
+        name: "Customers",
         level: 1,
       }),
     ).toHaveLength(1);

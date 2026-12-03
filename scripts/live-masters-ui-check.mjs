@@ -139,26 +139,24 @@ if (!email || !password || !apiProxy) {
     if (!process.exitCode && token && companyId) {
       await cleanup();
 
-      await page.goto(`${appUrl}/masters/parties`);
-      await page
-        .getByRole("heading", { name: "Customers and vendors" })
-        .waitFor();
+      await page.goto(`${appUrl}/masters/customers`);
+      await page.getByRole("heading", { name: "Customers" }).waitFor();
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.screenshot({
         path: resolve(screenshotDir, "parties-list-light-1440x900.png"),
         fullPage: true,
       });
-      record("open party list", "PASS", "real /parties page reached");
+      record("open customer list", "PASS", "real customers page reached");
 
       const search = page.getByLabel("Search by display name");
       await search.fill("ZZ");
       await page.waitForTimeout(400);
       record("search ZZ-TEST prefix", "PASS", "two-character prefix applied");
 
-      await page.getByRole("button", { name: "New party" }).click();
+      await page.getByRole("button", { name: "New customer" }).click();
       await page
         .locator("main h1")
-        .filter({ hasText: "New party" })
+        .filter({ hasText: "New customer" })
         .first()
         .waitFor();
       await page.screenshot({
@@ -180,7 +178,11 @@ if (!email || !password || !apiProxy) {
         path: resolve(screenshotDir, "party-form-filled-light-1440x900.png"),
         fullPage: true,
       });
-      await page.getByRole("button", { name: "Save party" }).click();
+      await page.getByRole("button", { name: "Save customer" }).click();
+      await page.waitForURL(/\/masters\/customers$/);
+      await page
+        .getByRole("link", { name: "ZZ-TEST-UI-Party-001", exact: true })
+        .click();
       await page.waitForURL(/\/masters\/parties\/[^/]+$/);
       const detailUrl = new URL(page.url());
       partyId = detailUrl.pathname.split("/").filter(Boolean).at(-1);
@@ -228,11 +230,9 @@ if (!email || !password || !apiProxy) {
       record("final archive ZZ-TEST party in UI", "PASS", "record archived");
 
       await page.emulateMedia({ colorScheme: "dark" });
-      await page.goto(`${appUrl}/masters/parties`);
+      await page.goto(`${appUrl}/masters/customers`);
       await page.setViewportSize({ width: 1024, height: 768 });
-      await page
-        .getByRole("heading", { name: "Customers and vendors" })
-        .waitFor();
+      await page.getByRole("heading", { name: "Customers" }).waitFor();
       await page.screenshot({
         path: resolve(screenshotDir, "parties-list-dark-1024x768.png"),
         fullPage: true,

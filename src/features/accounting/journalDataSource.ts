@@ -37,6 +37,11 @@ export type JournalAccountsResult = {
   capped: boolean;
 };
 
+export type JournalAccountCreateInput = {
+  code: string;
+  name: string;
+};
+
 export type JournalPostResult =
   | { responseStatus: 200; journal: JournalDetail }
   | {
@@ -55,6 +60,10 @@ export interface JournalDataSource {
     companyId: string,
     signal?: AbortSignal,
   ): Promise<JournalAccountsResult>;
+  createAccount(
+    companyId: string,
+    input: JournalAccountCreateInput,
+  ): Promise<JournalAccount>;
   listOpenFinancialYears(
     companyId: string,
     signal?: AbortSignal,
@@ -237,6 +246,43 @@ export class RealJournalDataSource implements JournalDataSource {
     return { data: accounts, capped };
   }
 
+  async createAccount(
+    companyId: string,
+    input: JournalAccountCreateInput,
+  ): Promise<JournalAccount> {
+    const response = await apiRequest<unknown>("/api/v1/accounts", {
+      scope: "company",
+      companyId,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...input, type: "asset" }),
+    });
+    const value =
+      isRecord(response) && "data" in response ? response.data : response;
+    if (!isRecord(value)) {
+      throw contractError("The server returned a malformed created account.");
+    }
+    const accountId = z
+      .union([z.string(), z.number()])
+      .transform(String)
+      .safeParse(value.id);
+    if (!accountId.success) {
+      throw contractError(
+        "The server returned a created account without an ID.",
+      );
+    }
+    const parsedAccount = journalAccountSchema.safeParse(value);
+    if (parsedAccount.success) return parsedAccount.data;
+    return {
+      id: accountId.data,
+      code: input.code,
+      name: input.name,
+      type: "asset",
+      is_active: true,
+      is_group: false,
+    };
+  }
+
   async listFinancialYears(
     companyId: string,
     signal?: AbortSignal,
@@ -307,7 +353,7 @@ export class RealJournalDataSource implements JournalDataSource {
       {
         scope: "company",
         companyId,
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       },

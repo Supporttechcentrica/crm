@@ -479,6 +479,7 @@ API responses include `Cache-Control: private, no-store, max-age=0` by default t
 | Audit history               | `GET /audit-logs`                                                                                                                                               |
 
 Member creation requires that the member has already registered. Send their email and one of `super_admin`, `admin`, or `accountant`.
+`GET /members` returns a Laravel paginator; a member row's `role` may be `null`, which the UI displays as “No role assigned”.
 
 ### Foundation request fields
 
@@ -713,6 +714,7 @@ Create a draft:
 {
   "financial_year_id": 1,
   "entry_date": "2026-04-02",
+  "payment_method": "bank_transfer",
   "reference": "Opening-1",
   "narration": "Initial funds",
   "lines": [
@@ -723,6 +725,10 @@ Create a draft:
 ```
 
 A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds, so drafts and failed posts do not consume numbers. Posted journal numbers use `JV/26-27/0001` format, with a separate sequence per legal entity, document type, and financial year. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted unless a `journal.post` approval is pending.
+
+Each journal line may also include an optional `party_id` for an active customer, vendor, or customer/vendor party. This is separate from the required ledger `account_id`; the party ID is stored with its line. In the voucher form, the first line is fixed to the selected company's ledger account (matched by the legal or trade name). Other lines share one selector containing ledger accounts and parties. Selecting a customer assigns the `SYS-AR` control account; selecting a vendor assigns `SYS-AP`; selecting a ledger account clears `party_id`.
+
+The journal may include an optional voucher-level `payment_method`. Use an active method's `value` from `GET /payment-methods?is_active=true` (for example, `cash` or `bank_transfer`). The API validates the method against the selected company and includes it in journal list/detail responses. Send `null` on draft updates to clear a previously selected method.
 
 When `auth.approval_required=true`, accountants use a two-step workflow. `POST /journals/{id}/post` takes no request body and returns HTTP `202` for an accountant:
 

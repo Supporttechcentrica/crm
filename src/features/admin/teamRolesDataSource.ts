@@ -5,7 +5,7 @@ const memberSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   name: z.string(),
   email: z.string().email(),
-  role: z.string(),
+  role: z.string().nullable(),
 });
 
 const memberPageSchema = z.object({

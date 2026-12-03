@@ -104,12 +104,10 @@ test("completes the executive period and KPI flow with the keyboard", async ({
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
-  const executiveLink = page.getByRole("link", { name: "Executive view" });
+  const executiveLink = page.getByRole("link", { name: "Insights" });
   await tabTo(page, executiveLink);
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("heading", { name: "Executive view" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
 
   const quarter = page.getByRole("button", { name: "This quarter" });
   await tabTo(page, quarter);
@@ -125,10 +123,8 @@ test("completes the executive period and KPI flow with the keyboard", async ({
 test("covers the executive review flow", async ({ page }) => {
   await page.goto("/");
   await signIn(page);
-  await page.getByRole("link", { name: "Executive view" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Executive view" }),
-  ).toBeVisible();
+  await page.getByRole("link", { name: "Insights" }).click();
+  await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
   await expect(page.locator("main h1")).toBeFocused();
   const billedSales = page.getByRole("link", { name: /^Billed sales / });
   const monthlyValue = await billedSales.getAttribute("aria-label");
@@ -151,8 +147,8 @@ test("keeps timestamps formatted and trading status chips within the allowed voc
     ["/dashboard", "Dashboard"],
     ["/invoices", "Invoices"],
     ["/invoices/new", "New invoice"],
-    ["/money/receipts", "Receipts"],
-    ["/prototypes/executive", "Executive view"],
+    ["/money/receipts", "Record Payment"],
+    ["/prototypes/executive", "Insights"],
     ["/_design", "Design system"],
     ["/members", "Company members"],
     ["/audit", "Audit trail"],

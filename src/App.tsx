@@ -33,7 +33,10 @@ import {
   clearAllCompanyCaches,
   switchAllCompanyCaches,
 } from "./shared/api/companyCache";
-import { abortInFlightRequests } from "./shared/api/httpClient";
+import {
+  abortInFlightRequests,
+  AUTH_PASSWORD_CHANGE_REQUIRED_EVENT,
+} from "./shared/api/httpClient";
 import { AppShell, DashboardPage } from "./features/shell/AppShell";
 import { ApiErrorBanner } from "./features/system/SystemScreens";
 import {
@@ -166,6 +169,17 @@ function LegacySalesDocumentsRedirect() {
     />
   );
 }
+
+function LegacyPartiesRedirect() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={`/masters/customers${location.search}${location.hash}`}
+      replace
+    />
+  );
+}
+
 const ExecutiveDashboardPage = lazy(() =>
   import("./features/prototypes/ExecutivePage").then((module) => ({
     default: module.ExecutiveDashboardPage,
@@ -486,6 +500,9 @@ function AppContent() {
   const navigate = useNavigate();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [companies, setCompanies] = useState<CompanyMembership[]>([]);
+  const [companyId, setCompanyId] = useState(
+    () => storage.getSelectedCompany() ?? "",
+  );
   const companyOptions = useMemo(
     () =>
       companies.map((company) => ({
@@ -495,6 +512,12 @@ function AppContent() {
       })),
     [companies],
   );
+  const selectedCompanyNames = useMemo(() => {
+    const selected = companies.find((company) => company.id === companyId);
+    return selected
+      ? [selected.legal_name, selected.trade_name ?? ""].filter(Boolean)
+      : [];
+  }, [companies, companyId]);
   const [authNotice, setAuthNotice] = useState("");
   const [profileError, setProfileError] = useState<ApiError | null>(null);
   const [profileRetryCount, setProfileRetryCount] = useState(0);
@@ -502,9 +525,6 @@ function AppContent() {
     () => (storage.getToken() ? "authenticated" : "anonymous"),
   );
   const [profileReady, setProfileReady] = useState(() => !storage.getToken());
-  const [companyId, setCompanyId] = useState(
-    () => storage.getSelectedCompany() ?? "",
-  );
   const handleCompanyUpdated = (company: CompanyProfile) => {
     setCompanies((current) =>
       current.map((membership) =>
@@ -582,6 +602,34 @@ function AppContent() {
         },
       ),
   );
+  useEffect(() => {
+    if (authState !== "authenticated") return undefined;
+    const requirePasswordChange = () => {
+      if (mustChangePassword) return;
+      const currentPath = `${location.pathname}${location.search}${location.hash}`;
+      const safeReturnTo =
+        location.pathname === "/change-password" ? "/dashboard" : currentPath;
+      setPasswordReturnTo(
+        resolveReturnTo(null, safeReturnTo, window.location.origin),
+      );
+      setMustChangePassword(true);
+    };
+    window.addEventListener(
+      AUTH_PASSWORD_CHANGE_REQUIRED_EVENT,
+      requirePasswordChange,
+    );
+    return () =>
+      window.removeEventListener(
+        AUTH_PASSWORD_CHANGE_REQUIRED_EVENT,
+        requirePasswordChange,
+      );
+  }, [
+    authState,
+    location.pathname,
+    location.search,
+    location.hash,
+    mustChangePassword,
+  ]);
   useEffect(() => {
     if (authState !== "authenticated") {
       return;
@@ -1131,6 +1179,7 @@ function AppContent() {
                   <JournalFormPage
                     key={companyId}
                     companyId={companyId}
+                    companyNames={selectedCompanyNames}
                     permissions={effectivePermissions}
                   />
                 </Suspense>
@@ -1149,6 +1198,7 @@ function AppContent() {
                   <JournalFormPage
                     key={companyId}
                     companyId={companyId}
+                    companyNames={selectedCompanyNames}
                     permissions={effectivePermissions}
                   />
                 </Suspense>
@@ -1197,7 +1247,7 @@ function AppContent() {
             />
           ) : null}
           <Route
-            path="masters/parties"
+            path="masters/customers"
             element={
               <PermissionGate
                 permissions={effectivePermissions}
@@ -1206,8 +1256,68 @@ function AppContent() {
               >
                 <Suspense fallback={<RouteLoading />}>
                   <PartyListPage
+                    key="customers"
                     permissions={effectivePermissions}
                     companyId={companyId}
+                    partyType="customer"
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/vendors"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="party.view"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <PartyListPage
+                    key="vendors"
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    partyType="vendor"
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route path="masters/parties" element={<LegacyPartiesRedirect />} />
+          <Route
+            path="masters/customers/new"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="party.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <PartyFormPage
+                    key="new-customer"
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    defaultType="customer"
+                  />
+                </Suspense>
+              </PermissionGate>
+            }
+          />
+          <Route
+            path="masters/vendors/new"
+            element={
+              <PermissionGate
+                permissions={effectivePermissions}
+                permissionsAvailable={permissionState === "ready"}
+                required="party.manage"
+              >
+                <Suspense fallback={<RouteLoading />}>
+                  <PartyFormPage
+                    key="new-vendor"
+                    permissions={effectivePermissions}
+                    companyId={companyId}
+                    defaultType="vendor"
                   />
                 </Suspense>
               </PermissionGate>

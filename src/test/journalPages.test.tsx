@@ -20,8 +20,13 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   getDataSource: vi.fn(),
+  getPartyDataSource: vi.fn(),
+  getPaymentDataSource: vi.fn(),
+  listPaymentMethods: vi.fn(),
+  listParties: vi.fn(),
   list: vi.fn(),
   listAccounts: vi.fn(),
+  createAccount: vi.fn(),
   listOpenFinancialYears: vi.fn(),
   listFinancialYears: vi.fn(),
   get: vi.fn(),
@@ -33,6 +38,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../features/accounting/journalDataSource", () => ({
   getJournalDataSource: mocks.getDataSource,
+}));
+
+vi.mock("../features/masters/partyDataSource", () => ({
+  getPartyDataSource: mocks.getPartyDataSource,
+}));
+
+vi.mock("../features/payments/paymentDataSource", () => ({
+  getPaymentDataSource: mocks.getPaymentDataSource,
 }));
 
 const financialYear: JournalFinancialYear = {
@@ -58,6 +71,30 @@ const accounts: JournalAccount[] = [
     code: "4001",
     name: "Income",
     type: "income",
+    is_active: true,
+    is_group: false,
+  },
+  {
+    id: "company-ledger",
+    code: "025305501322",
+    name: "Example Company",
+    type: "asset",
+    is_active: true,
+    is_group: false,
+  },
+  {
+    id: "sys-ar",
+    code: "SYS-AR",
+    name: "Trade receivables",
+    type: "asset",
+    is_active: true,
+    is_group: false,
+  },
+  {
+    id: "sys-ap",
+    code: "SYS-AP",
+    name: "Trade payables",
+    type: "liability",
     is_active: true,
     is_group: false,
   },
@@ -103,6 +140,7 @@ const baseEntry: JournalDetail = {
 const source = {
   list: mocks.list,
   listAccounts: mocks.listAccounts,
+  createAccount: mocks.createAccount,
   listOpenFinancialYears: mocks.listOpenFinancialYears,
   listFinancialYears: mocks.listFinancialYears,
   get: mocks.get,
@@ -122,6 +160,7 @@ function entryForInput(
       id: `saved-line-${index + 1}`,
       line_number: index + 1,
       account_id: line.account_id,
+      party_id: line.party_id ?? null,
       description: line.description ?? null,
       debit: line.debit,
       credit: line.credit,
@@ -136,6 +175,7 @@ function entryForInput(
         ? input.financial_year_id
         : baseEntry.financial_year_id,
     entry_date: `${input.entry_date}T00:00:00.000Z`,
+    payment_method: input.payment_method ?? null,
     reference: input.reference ?? null,
     narration: input.narration,
     total_debit: addMoney(...lines.map((line) => line.debit)),
@@ -174,13 +214,21 @@ function renderAt(
         <Route
           path="/accounting/journals/new"
           element={
-            <JournalFormPage companyId="company-1" permissions={permissions} />
+            <JournalFormPage
+              companyId="company-1"
+              companyNames={["Example Company"]}
+              permissions={permissions}
+            />
           }
         />
         <Route
           path="/accounting/journals/:id/edit"
           element={
-            <JournalFormPage companyId="company-1" permissions={permissions} />
+            <JournalFormPage
+              companyId="company-1"
+              companyNames={["Example Company"]}
+              permissions={permissions}
+            />
           }
         />
         <Route
@@ -197,16 +245,13 @@ function renderAt(
   );
 }
 
-async function fillBalancedDraft() {
+async function fillBalancedDraft(secondAccountValue = "account:income") {
   await screen.findByLabelText(/^Narration/);
   fireEvent.change(screen.getByLabelText(/^Narration/), {
     target: { value: "Cash opening journal" },
   });
-  fireEvent.change(screen.getByLabelText("Account for line 1"), {
-    target: { value: "cash" },
-  });
   fireEvent.change(screen.getByLabelText("Account for line 2"), {
-    target: { value: "income" },
+    target: { value: secondAccountValue },
   });
   fireEvent.change(screen.getByLabelText("Debit for line 1"), {
     target: { value: "0.10" },
@@ -219,6 +264,33 @@ async function fillBalancedDraft() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getDataSource.mockResolvedValue(source);
+  mocks.getPartyDataSource.mockResolvedValue({ list: mocks.listParties });
+  mocks.getPaymentDataSource.mockResolvedValue({
+    paymentMethods: mocks.listPaymentMethods,
+  });
+  mocks.listPaymentMethods.mockResolvedValue([
+    { value: "cash", name: "Cash", is_active: true },
+    {
+      value: "bank_transfer",
+      name: "Bank Transfer",
+      is_active: true,
+    },
+  ]);
+  mocks.listParties.mockResolvedValue({
+    data: [
+      {
+        id: "party-customer",
+        type: "customer",
+        display_name: "Acme Customer",
+        is_active: true,
+        addresses: [],
+      },
+    ],
+    current_page: 1,
+    last_page: 1,
+    per_page: 100,
+    total: 1,
+  });
   mocks.list.mockResolvedValue({
     data: [baseEntry],
     current_page: 1,
@@ -227,6 +299,15 @@ beforeEach(() => {
     total: 26,
   });
   mocks.listAccounts.mockResolvedValue({ data: accounts, capped: false });
+  mocks.createAccount.mockImplementation(
+    async (_companyId: string, input: { code: string; name: string }) => ({
+      id: "new-asset-account",
+      ...input,
+      type: "asset",
+      is_active: true,
+      is_group: false,
+    }),
+  );
   mocks.listOpenFinancialYears.mockResolvedValue([financialYear]);
   mocks.listFinancialYears.mockResolvedValue([
     financialYear,
@@ -268,7 +349,7 @@ afterEach(() => {
 describe("journal voucher list and permissions", () => {
   it("shows page filters, server totals, and date-safe voucher values", async () => {
     mocks.list.mockResolvedValueOnce({
-      data: [baseEntry],
+      data: [{ ...baseEntry, payment_method: "bank_transfer" }],
       current_page: 2,
       last_page: 2,
       per_page: 50,
@@ -280,6 +361,7 @@ describe("journal voucher list and permissions", () => {
     expect(await screen.findByText("Opening entry")).toBeVisible();
     expect(screen.getAllByText("Draft").length).toBeGreaterThan(0);
     expect(screen.getByText("02 Apr 2026")).toBeVisible();
+    expect(screen.getByText("Bank transfer")).toBeVisible();
     expect(screen.getByText("Showing 51–76 of 76")).toBeVisible();
     expect(mocks.list).toHaveBeenCalledWith(
       "company-1",
@@ -556,6 +638,111 @@ describe("journal voucher create and edit", () => {
     expect(mocks.listAccounts).not.toHaveBeenCalled();
   });
 
+  it("creates an asset account and selects its returned ID on the journal line", async () => {
+    renderAt("/accounting/journals/new");
+    await screen.findByLabelText(/^Narration/);
+    expect(screen.getByLabelText("Account for line 1")).toHaveValue(
+      "company-ledger",
+    );
+    expect(
+      screen.getByLabelText("Account for line 1").querySelectorAll("option"),
+    ).toHaveLength(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create asset account" }),
+    );
+    fireEvent.change(screen.getByLabelText("Account code"), {
+      target: { value: "1015" },
+    });
+    fireEvent.change(screen.getByLabelText("Account name"), {
+      target: { value: "Office Equipment" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
+
+    await waitFor(() =>
+      expect(mocks.createAccount).toHaveBeenCalledWith("company-1", {
+        code: "1015",
+        name: "Office Equipment",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Account for line 2")).toHaveValue(
+        "account:new-asset-account",
+      ),
+    );
+    expect(
+      screen
+        .getByLabelText("Account for line 2")
+        .querySelector('option[value="account:new-asset-account"]'),
+    ).toHaveTextContent("1015 - Office Equipment (asset)");
+  });
+
+  it("loads active payment methods and saves the selected voucher method", async () => {
+    renderAt("/accounting/journals/new");
+    await screen.findByLabelText(/^Narration/);
+    const methodSelect = screen.getByLabelText(/^Payment method/);
+    expect(methodSelect.querySelectorAll("option")).toHaveLength(3);
+
+    fireEvent.change(methodSelect, { target: { value: "bank_transfer" } });
+    await fillBalancedDraft();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({
+      payment_method: "bank_transfer",
+    });
+  });
+
+  it("loads a saved payment method on the edit form and displays it on the voucher", async () => {
+    mocks.get.mockResolvedValueOnce({
+      ...baseEntry,
+      payment_method: "bank_transfer",
+    });
+    const form = renderAt("/accounting/journals/journal-1/edit");
+    await screen.findByLabelText(/^Narration/);
+    expect(screen.getByLabelText(/^Payment method/)).toHaveValue(
+      "bank_transfer",
+    );
+
+    form.unmount();
+    mocks.get.mockResolvedValueOnce({
+      ...baseEntry,
+      payment_method: "bank_transfer",
+    });
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+    expect(await screen.findByText("Bank transfer")).toBeVisible();
+  });
+
+  it("combines customer and vendor options with accounts on non-company lines", async () => {
+    renderAt("/accounting/journals/new");
+    await waitFor(() =>
+      expect(
+        screen
+          .getByLabelText("Account for line 2")
+          .querySelector('option[value="party-customer:party-customer"]'),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("Account for line 1")).toHaveValue(
+      "company-ledger",
+    );
+    expect(screen.queryByLabelText("Party for line 2")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Account for line 2"), {
+      target: { value: "party-customer:party-customer" },
+    });
+    await fillBalancedDraft("party-customer:party-customer");
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    const input = mocks.create.mock.calls[0]?.[1];
+    expect(input.lines[0]).toMatchObject({
+      account_id: "company-ledger",
+    });
+    expect(input.lines[1]).toMatchObject({
+      account_id: "sys-ar",
+      party_id: "party-customer",
+    });
+  });
+
   it("reports failure to load journal sources on the form", async () => {
     mocks.getDataSource.mockRejectedValueOnce(
       new Error("Journal service unavailable."),
@@ -599,7 +786,7 @@ describe("journal voucher create and edit", () => {
         narration: "Cash opening journal",
         lines: expect.arrayContaining([
           expect.objectContaining({
-            account_id: "cash",
+            account_id: "company-ledger",
             debit: "0.10",
             credit: "0.00",
           }),
@@ -672,11 +859,8 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Unbalanced draft" },
     });
-    fireEvent.change(screen.getByLabelText("Account for line 1"), {
-      target: { value: "cash" },
-    });
     fireEvent.change(screen.getByLabelText("Account for line 2"), {
-      target: { value: "income" },
+      target: { value: "account:income" },
     });
     fireEvent.change(screen.getByLabelText("Debit for line 1"), {
       target: { value: "20.00" },

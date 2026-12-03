@@ -19,6 +19,7 @@ import type { Party, PartyType } from "./types";
 import "./masters.css";
 
 type Props = { permissions: Permission[]; companyId: string };
+type PartyKind = "customer" | "vendor";
 
 function statusLabel(active: boolean) {
   return active ? "Active" : "Archived";
@@ -45,7 +46,11 @@ function partyError(error: unknown) {
 
 const GSTIN_FORMAT = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
-export function PartyListPage({ permissions, companyId }: Props) {
+export function PartyListPage({
+  permissions,
+  companyId,
+  partyType,
+}: Props & { partyType?: PartyKind }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
@@ -54,7 +59,7 @@ export function PartyListPage({ permissions, companyId }: Props) {
   const [perPage, setPerPage] = useState(
     Number(searchParams.get("per_page") ?? 25),
   );
-  const type = searchParams.get("type") ?? "all";
+  const type = partyType ?? searchParams.get("type") ?? "all";
   const status = searchParams.get("status") ?? "all";
   const [states, setStates] = useState<StateOption[]>([]);
   const [rows, setRows] = useState<Party[]>([]);
@@ -131,9 +136,15 @@ export function PartyListPage({ permissions, companyId }: Props) {
           <button
             type="button"
             className="primary-button"
-            onClick={() => navigate("/masters/parties/new")}
+            onClick={() =>
+              navigate(
+                partyType
+                  ? `/masters/${partyType}s/new`
+                  : "/masters/parties/new",
+              )
+            }
           >
-            New party
+            {partyType ? `New ${partyType}` : "New party"}
           </button>
         </div>
       ) : null}
@@ -150,25 +161,27 @@ export function PartyListPage({ permissions, companyId }: Props) {
             placeholder="Enter at least 2 characters"
           />
         </label>
-        <fieldset className="segmented-field">
-          <legend>Type</legend>
-          {[
-            ["all", "All"],
-            ["customer", "Customer"],
-            ["vendor", "Vendor"],
-            ["both", "Both"],
-          ].map(([value, label]) => (
-            <button
-              type="button"
-              key={value}
-              className={type === value ? "is-selected" : ""}
-              aria-pressed={type === value}
-              onClick={() => setFilter("type", value)}
-            >
-              {label}
-            </button>
-          ))}
-        </fieldset>
+        {!partyType ? (
+          <fieldset className="segmented-field">
+            <legend>Type</legend>
+            {[
+              ["all", "All"],
+              ["customer", "Customer"],
+              ["vendor", "Vendor"],
+              ["both", "Both"],
+            ].map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                className={type === value ? "is-selected" : ""}
+                aria-pressed={type === value}
+                onClick={() => setFilter("type", value)}
+              >
+                {label}
+              </button>
+            ))}
+          </fieldset>
+        ) : null}
         <label>
           <span>Status</span>
           <select
@@ -317,12 +330,16 @@ export function PartyListPage({ permissions, companyId }: Props) {
   );
 }
 
-export function PartyFormPage({ permissions, companyId }: Props) {
+export function PartyFormPage({
+  permissions,
+  companyId,
+  defaultType,
+}: Props & { defaultType?: PartyKind }) {
   const navigate = useNavigate();
   const { id } = useParams();
   const manage = can("party.manage", permissions);
   const [states, setStates] = useState<StateOption[]>([]);
-  const [type, setType] = useState<PartyType>("customer");
+  const [type, setType] = useState<PartyType>(defaultType ?? "customer");
   const [displayName, setDisplayName] = useState("");
   const [legalName, setLegalName] = useState("");
   const [email, setEmail] = useState("");
@@ -493,7 +510,7 @@ export function PartyFormPage({ permissions, companyId }: Props) {
     try {
       const source = await getPartyDataSource();
       const input = {
-        type,
+        type: id ? type : (defaultType ?? type),
         display_name: displayName,
         legal_name: legalName || null,
         gstin: gstin || null,
@@ -522,7 +539,13 @@ export function PartyFormPage({ permissions, companyId }: Props) {
       };
       if (id) await source.update(companyId, id, input);
       else await source.create(companyId, input);
-      navigate(id ? `/masters/parties/${id}` : "/masters/parties");
+      navigate(
+        id
+          ? `/masters/parties/${id}`
+          : defaultType
+            ? `/masters/${defaultType}s`
+            : "/masters/parties",
+      );
     } catch (caught) {
       setError(partyError(caught));
       if (caught instanceof ApiError) setFieldErrors(caught.errors);
@@ -573,17 +596,19 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             </div>
           </header>
           <div className="form-grid party-fields-grid">
-            <label>
-              <span>Type</span>
-              <select
-                value={type}
-                onChange={(event) => setType(event.target.value as PartyType)}
-              >
-                <option value="customer">Customer</option>
-                <option value="vendor">Vendor</option>
-                <option value="both">Customer and vendor</option>
-              </select>
-            </label>
+            {!defaultType || id ? (
+              <label>
+                <span>Type</span>
+                <select
+                  value={type}
+                  onChange={(event) => setType(event.target.value as PartyType)}
+                >
+                  <option value="customer">Customer</option>
+                  <option value="vendor">Vendor</option>
+                  <option value="both">Customer and vendor</option>
+                </select>
+              </label>
+            ) : null}
             <label>
               <span>
                 Display name <strong aria-hidden="true">*</strong>
@@ -824,7 +849,7 @@ export function PartyFormPage({ permissions, companyId }: Props) {
             className="primary-button"
             disabled={busy || fetchingGstDetails}
           >
-            {busy ? "Saving…" : "Save party"}
+            {busy ? "Saving…" : `Save ${defaultType ?? "party"}`}
           </button>
         </div>
       </form>

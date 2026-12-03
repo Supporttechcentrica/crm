@@ -57,7 +57,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "Money",
     items: [
       {
-        label: "Receipts",
+        label: "Record Payment",
         to: "/money/receipts",
         icon: "↔",
         permission: "payment.view",
@@ -66,7 +66,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       import.meta.env.VITE_ENABLE_ACCOUNTING_PREVIEW === "true"
         ? [
             {
-              label: "Accounting",
+              label: "Payments",
               to: "/accounting",
               icon: "₪",
               permission: "accounting.view" as Permission,
@@ -76,7 +76,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     ],
   },
   {
-    label: "Accounting",
+    label: "Payments",
     items: [
       {
         label: "Journal vouchers",
@@ -90,7 +90,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "Reports",
     items: [
       {
-        label: "Executive view",
+        label: "Insights",
         to: "/prototypes/executive",
         icon: "▥",
         prototype: true,
@@ -101,8 +101,14 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "Masters",
     items: [
       {
-        label: "Customers and vendors",
-        to: "/masters/parties",
+        label: "Customers",
+        to: "/masters/customers",
+        icon: "◉",
+        permission: "party.view",
+      },
+      {
+        label: "Vendors",
+        to: "/masters/vendors",
         icon: "◉",
         permission: "party.view",
       },
@@ -113,7 +119,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         anyOf: ["master.view", "master.manage"],
       },
       {
-        label: "Data exchange",
+        label: "Import and export",
         to: "/masters/data-exchange",
         icon: "⇅",
         anyOf: ["data_exchange.view", "data_exchange.manage"],
@@ -167,8 +173,28 @@ const pageDetails: Record<
     group: "Sales",
   },
   "/masters/parties": {
-    title: "Customers and vendors",
-    description: "Search and manage customer and vendor master records.",
+    title: "Customers",
+    description: "Search and manage customer master records.",
+    group: "Masters",
+  },
+  "/masters/customers": {
+    title: "Customers",
+    description: "Search and manage customer master records.",
+    group: "Masters",
+  },
+  "/masters/customers/new": {
+    title: "New customer",
+    description: "Create a customer master record.",
+    group: "Masters",
+  },
+  "/masters/vendors": {
+    title: "Vendors",
+    description: "Search and manage vendor master records.",
+    group: "Masters",
+  },
+  "/masters/vendors/new": {
+    title: "New vendor",
+    description: "Create a vendor master record.",
     group: "Masters",
   },
   "/masters/parties/new": {
@@ -182,7 +208,7 @@ const pageDetails: Record<
     group: "Masters",
   },
   "/masters/data-exchange": {
-    title: "Data exchange",
+    title: "Import and export",
     description: "Export and import company parties.",
     group: "Masters",
   },
@@ -202,12 +228,12 @@ const pageDetails: Record<
     group: "Admin",
   },
   "/money/receipts": {
-    title: "Receipts",
+    title: "Record Payment",
     description: "Record and review customer receipts.",
     group: "Money",
   },
   "/money/receipts/new": {
-    title: "New receipt",
+    title: "Record Payment",
     description:
       "Record customer money and allocate it to outstanding invoices.",
     group: "Money",
@@ -215,10 +241,10 @@ const pageDetails: Record<
   "/accounting/journals": {
     title: "Journal vouchers",
     description: "Create, review, and post company journal entries.",
-    group: "Accounting",
+    group: "Payments",
   },
   "/prototypes/executive": {
-    title: "Executive view",
+    title: "Insights",
     description:
       "Company-level sales, collections, balances, and compliance status.",
     group: "Reports",
@@ -292,7 +318,9 @@ export function AppShell({
     pageDetails[location.pathname] ??
     (location.pathname.startsWith("/money/receipts/")
       ? {
-          title: location.pathname.endsWith("/new") ? "New receipt" : "Receipt",
+          title: location.pathname.endsWith("/new")
+            ? "Record Payment"
+            : "Receipt",
           description: "Record or review a customer receipt.",
           group: "Money",
         }
@@ -303,7 +331,7 @@ export function AppShell({
               : "Journal voucher",
             description:
               "Review or update a draft journal voucher for this company.",
-            group: "Accounting",
+            group: "Payments",
           }
         : location.pathname.startsWith("/invoices/")
           ? {
@@ -389,7 +417,7 @@ export function AppShell({
             />
           ) : (
             <div className="brand-mark" aria-hidden="true">
-              C
+              <img src="/centrica-sidebar-symbol.png" alt="" />
             </div>
           )}
         </div>

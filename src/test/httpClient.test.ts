@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  AUTH_PASSWORD_CHANGE_REQUIRED_EVENT,
   apiDownload,
   apiRequest,
   apiUpload,
@@ -84,6 +85,26 @@ describe("http client helpers", () => {
       });
     },
   );
+
+  it("notifies the app when the API requires a password change", async () => {
+    const dispatchEvent = vi.spyOn(window, "dispatchEvent");
+    respond(
+      403,
+      JSON.stringify({
+        message: "Change your password before using the API.",
+        code: "auth.password_change_required",
+      }),
+    );
+
+    await expect(apiRequest("/api/v1/members")).rejects.toMatchObject({
+      code: "auth.password_change_required",
+    });
+    expect(dispatchEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AUTH_PASSWORD_CHANGE_REQUIRED_EVENT,
+      }),
+    );
+  });
 
   it("flattens nested validation errors while retaining their field paths", async () => {
     respond(

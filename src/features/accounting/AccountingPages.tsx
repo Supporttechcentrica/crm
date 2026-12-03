@@ -130,14 +130,10 @@ export function AccountingPage({ permissions }: Props) {
   return (
     <section className="accounting-page">
       <header className="page-header">
-        <p className="eyebrow">Accounting</p>
-        <h1 tabIndex={-1}>Accounting</h1>
+        <p className="eyebrow">Payments</p>
+        <h1 tabIndex={-1}>Payments</h1>
       </header>
-      <div
-        className="detail-tabs"
-        role="tablist"
-        aria-label="Accounting sections"
-      >
+      <div className="detail-tabs" role="tablist" aria-label="Payment sections">
         <button
           type="button"
           role="tab"

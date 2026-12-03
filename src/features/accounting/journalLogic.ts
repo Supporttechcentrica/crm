@@ -8,6 +8,7 @@ import type {
 export type JournalLineDraft = {
   rowId: string;
   account_id: string;
+  party_id?: string;
   description: string;
   debit: string;
   credit: string;
@@ -16,6 +17,7 @@ export type JournalLineDraft = {
 export type JournalDraft = {
   financial_year_id: string;
   entry_date: string;
+  payment_method: string;
   reference: string;
   narration: string;
   lines: JournalLineDraft[];
@@ -24,17 +26,24 @@ export type JournalDraft = {
 export type JournalCreateInput = {
   financial_year_id: string;
   entry_date: string;
+  payment_method?: string;
   reference?: string;
   narration: string;
   lines: Array<{
     account_id: string;
+    party_id?: string;
     description?: string;
     debit: string;
     credit: string;
   }>;
 };
 
-export type JournalUpdateInput = Omit<JournalCreateInput, "financial_year_id">;
+export type JournalUpdateInput = Omit<
+  JournalCreateInput,
+  "financial_year_id" | "payment_method"
+> & {
+  payment_method: string | null;
+};
 
 export type JournalTotals = {
   debit: string;
@@ -53,6 +62,7 @@ export function newJournalLine(
   return {
     rowId: `journal-line-${nextRowId}`,
     account_id: values.account_id ?? "",
+    party_id: values.party_id ?? "",
     description: values.description ?? "",
     debit: values.debit ?? "0.00",
     credit: values.credit ?? "0.00",
@@ -66,6 +76,7 @@ export function createEmptyJournalDraft(
   return {
     financial_year_id: financialYearId,
     entry_date: today,
+    payment_method: "",
     reference: "",
     narration: "",
     lines: [newJournalLine(), newJournalLine()],
@@ -76,11 +87,13 @@ export function journalToDraft(entry: JournalDetail): JournalDraft {
   return {
     financial_year_id: entry.financial_year_id,
     entry_date: datePart(entry.entry_date),
+    payment_method: entry.payment_method ?? "",
     reference: entry.reference ?? "",
     narration: entry.narration,
     lines: entry.lines.map((line) =>
       newJournalLine({
         account_id: line.account_id,
+        party_id: line.party_id ?? "",
         description: line.description ?? "",
         debit: line.debit,
         credit: line.credit,
@@ -160,6 +173,7 @@ export function validateJournalDraft(
   accounts: JournalAccount[],
   financialYears: JournalFinancialYear[],
   requireBalance = false,
+  activePaymentMethods?: readonly string[],
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   const selectedYear = financialYears.find(
@@ -174,6 +188,14 @@ export function validateJournalDraft(
   }
   if (!draft.narration.trim()) {
     errors.narration = "Enter a narration.";
+  }
+  if (
+    draft.payment_method.trim() &&
+    activePaymentMethods &&
+    !activePaymentMethods.includes(draft.payment_method)
+  ) {
+    errors.payment_method =
+      "Select an active payment method for this company, or clear the field.";
   }
   if (draft.lines.length < 2) {
     errors.lines = "A journal voucher needs at least two lines.";
@@ -229,6 +251,9 @@ export function toJournalCreateInput(draft: JournalDraft): JournalCreateInput {
   return {
     financial_year_id: draft.financial_year_id,
     entry_date: datePart(draft.entry_date),
+    ...(draft.payment_method.trim()
+      ? { payment_method: draft.payment_method.trim() }
+      : {}),
     reference: draft.reference.trim() || undefined,
     narration: draft.narration.trim(),
     lines: draft.lines.map((line) => {
@@ -239,6 +264,7 @@ export function toJournalCreateInput(draft: JournalDraft): JournalCreateInput {
       }
       return {
         account_id: line.account_id,
+        ...(line.party_id?.trim() ? { party_id: line.party_id } : {}),
         description: line.description.trim() || undefined,
         debit,
         credit,
@@ -251,6 +277,7 @@ export function toJournalUpdateInput(draft: JournalDraft): JournalUpdateInput {
   const input = toJournalCreateInput(draft);
   return {
     entry_date: input.entry_date,
+    payment_method: input.payment_method ?? null,
     reference: input.reference,
     narration: input.narration,
     lines: input.lines,

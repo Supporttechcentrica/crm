@@ -120,7 +120,7 @@ test("capture invoice states at the required viewports and themes", async ({
 
       await page.goto("/prototypes/executive");
       await expect(
-        page.getByRole("heading", { name: "Executive view" }),
+        page.getByRole("heading", { name: "Insights" }),
       ).toBeVisible();
       const executiveState = page.getByRole("group", {
         name: "Preview executive state",

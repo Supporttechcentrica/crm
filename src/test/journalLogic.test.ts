@@ -67,6 +67,7 @@ function balancedDraft(): JournalDraft {
   return {
     financial_year_id: "fy-1",
     entry_date: "2026-04-02",
+    payment_method: "",
     reference: " ref-1 ",
     narration: "  Opening entry ",
     lines: [
@@ -281,6 +282,20 @@ describe("journal voucher money, date, and draft logic", () => {
     ).toThrow("Journal amounts must have at most two decimals.");
   });
 
+  it("serializes an active payment method and rejects values outside the company list", () => {
+    const draft = { ...balancedDraft(), payment_method: "bank_transfer" };
+    expect(
+      validateJournalDraft(draft, accounts, [year], false, [
+        "cash",
+        "bank_transfer",
+      ]),
+    ).not.toHaveProperty("payment_method");
+    expect(
+      validateJournalDraft(draft, accounts, [year], false, ["cash"]),
+    ).toHaveProperty("payment_method");
+    expect(toJournalCreateInput(draft).payment_method).toBe("bank_transfer");
+  });
+
   it("trims optional text and never includes financial year in an update body", () => {
     const draft = balancedDraft();
     const created = toJournalCreateInput(draft);
@@ -303,6 +318,9 @@ describe("journal voucher money, date, and draft logic", () => {
           credit: "0.10",
         },
       ],
+    });
+    expect(toJournalUpdateInput(draft)).toMatchObject({
+      payment_method: null,
     });
     expect(toJournalUpdateInput(draft)).not.toHaveProperty("financial_year_id");
     expect(() =>

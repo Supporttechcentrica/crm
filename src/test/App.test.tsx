@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../shared/api/httpClient";
+import {
+  ApiError,
+  AUTH_PASSWORD_CHANGE_REQUIRED_EVENT,
+} from "../shared/api/httpClient";
 
 const authMocks = vi.hoisted(() => ({
   login: vi.fn(),
@@ -288,7 +291,7 @@ describe("application flows", () => {
 
   it.each([
     ["Tax rates", "Tax rates"],
-    ["Data exchange", "Data exchange"],
+    ["Import and export", "Import and export"],
   ])(
     "wires the %s route through the application shell",
     async (label, title) => {
@@ -334,7 +337,7 @@ describe("application flows", () => {
     ],
     [
       "/masters/data-exchange",
-      "Data exchange",
+      "Import and export",
       ".data-exchange-page",
       "Export and import company parties.",
       null,
@@ -348,7 +351,7 @@ describe("application flows", () => {
     ],
     [
       "/money/receipts",
-      "Receipts",
+      "Record Payment",
       ".receipt-page",
       "Record and review customer receipts.",
       "Posted customer receipts",
@@ -636,6 +639,36 @@ describe("application flows", () => {
       "Strong!Pass1",
       "Strong!Pass1",
     );
+  });
+
+  it("redirects to password change when an API requires it", async () => {
+    authMocks.login.mockResolvedValue(authenticated);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
+
+    window.dispatchEvent(new Event(AUTH_PASSWORD_CHANGE_REQUIRED_EVENT));
+    expect(
+      await screen.findByRole("heading", { name: "Change password" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("You must change your password before continuing."),
+    ).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "Old!Pass1" },
+    });
+    fireEvent.change(screen.getByLabelText("New password"), {
+      target: { value: "Strong!Pass1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Confirm new password/), {
+      target: { value: "Strong!Pass1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
   });
 
   it("signs out from the restricted password-change screen", async () => {
