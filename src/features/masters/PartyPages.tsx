@@ -438,6 +438,7 @@ export function PartyListPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [copiedGstin, setCopiedGstin] = useState("");
   const manage = can("party.manage", permissions);
 
   useEffect(() => {
@@ -586,6 +587,33 @@ export function PartyListPage({
           Enter at least 2 characters to search.
         </p>
       ) : null}
+      {search.length >= 2 || status !== "all" || type !== "all" ? (
+        <div
+          className="chip-row party-filter-chips"
+          aria-label="Active filters"
+        >
+          {search.length >= 2 ? (
+            <button type="button" onClick={() => setSearch("")}>
+              Search: {search} <span aria-hidden="true">×</span>
+            </button>
+          ) : null}
+          {status !== "all" ? (
+            <button type="button" onClick={() => setFilter("status", "all")}>
+              Status: {statusLabel(status === "active")}{" "}
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : null}
+          {!partyType && type !== "all" ? (
+            <button type="button" onClick={() => setFilter("type", "all")}>
+              Type: {typeLabel(type as PartyType)}{" "}
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <span className="sr-only" role="status" aria-live="polite">
+        {copiedGstin ? "GSTIN copied." : ""}
+      </span>
       <div className="panel masters-table-panel">
         {loading ? (
           <div className="empty-state" role="status">
@@ -610,8 +638,12 @@ export function PartyListPage({
         ) : null}
         {!loading && !error && rows.length === 0 ? (
           <div className="empty-state">
-            <h2>No parties found</h2>
-            <p>Adjust the filters or add a new party.</p>
+            <h2>No {partyType ? `${partyType}s` : "parties"} found</h2>
+            <p>
+              {partyType
+                ? `Add a ${partyType} when you need to keep its tax and contact details.`
+                : "Adjust the filters or add a new party."}
+            </p>
           </div>
         ) : null}
         {!loading && !error && rows.length > 0 ? (
@@ -638,9 +670,35 @@ export function PartyListPage({
                       <Link to={`/masters/parties/${party.id}`}>
                         {party.display_name}
                       </Link>
+                      {party.legal_name ? (
+                        <span className="party-legal-name">
+                          {party.legal_name}
+                        </span>
+                      ) : null}
                     </td>
                     <td>{typeLabel(party.type)}</td>
-                    <td className="mono">{party.gstin ?? "—"}</td>
+                    <td>
+                      {party.gstin ? (
+                        <span className="party-gstin-cell">
+                          <span className="mono">{party.gstin}</span>
+                          <button
+                            type="button"
+                            className="gstin-copy-button"
+                            aria-label="Copy GSTIN"
+                            onClick={() => {
+                              if (!navigator.clipboard) return;
+                              void navigator.clipboard
+                                .writeText(party.gstin ?? "")
+                                .then(() => setCopiedGstin(party.gstin ?? ""));
+                            }}
+                          >
+                            Copy
+                          </button>
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td>
                       {states.find((state) => state.code === party.state_code)
                         ?.name ?? "—"}
@@ -651,6 +709,9 @@ export function PartyListPage({
                       <span
                         className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
                       >
+                        <span aria-hidden="true">
+                          {party.is_active ? "✓" : "—"}
+                        </span>
                         {statusLabel(party.is_active)}
                       </span>
                     </td>
@@ -961,8 +1022,8 @@ export function PartyFormPage({
               01
             </span>
             <div>
-              <h2 id="party-profile-heading">Profile &amp; contact</h2>
-              <p>Identity and primary contact details for this relationship.</p>
+              <h2 id="party-profile-heading">Identity</h2>
+              <p>Type and registered name for this relationship.</p>
             </div>
           </header>
           <div className="form-grid party-fields-grid">
@@ -1002,6 +1063,22 @@ export function PartyFormPage({
                 }}
               />
             </label>
+          </div>
+        </section>
+        <section
+          className="party-form-section"
+          aria-labelledby="party-contact-heading"
+        >
+          <header className="party-section-heading">
+            <span className="party-section-number" aria-hidden="true">
+              02
+            </span>
+            <div>
+              <h2 id="party-contact-heading">Contact</h2>
+              <p>Primary email and phone for this party.</p>
+            </div>
+          </header>
+          <div className="form-grid party-fields-grid">
             <label>
               <span>Email</span>
               <input
@@ -1041,7 +1118,7 @@ export function PartyFormPage({
         >
           <header className="party-section-heading">
             <span className="party-section-number" aria-hidden="true">
-              02
+              03
             </span>
             <div>
               <h2 id="party-tax-heading">Tax registration</h2>
@@ -1144,7 +1221,7 @@ export function PartyFormPage({
         >
           <header className="party-section-heading">
             <span className="party-section-number" aria-hidden="true">
-              03
+              04
             </span>
             <div>
               <h2 id="party-address-heading">Addresses</h2>
@@ -1387,8 +1464,12 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             <span
               className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
             >
+              <span aria-hidden="true">{party.is_active ? "✓" : "—"}</span>
               {statusLabel(party.is_active)}
             </span>
+            {party.gstin ? (
+              <span className="mono party-detail-gstin">{party.gstin}</span>
+            ) : null}
           </div>
         </div>
         {manage ? (

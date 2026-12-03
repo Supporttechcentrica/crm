@@ -205,6 +205,48 @@ describe("Party page edge states", () => {
     expect(screen.getByRole("button", { name: "New party" })).toBeVisible();
   });
 
+  it("shows party sections, removable status chips, and GSTIN copy feedback", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    sourceMocks.list.mockResolvedValue({
+      data: [
+        { ...party, legal_name: "ZZ-TEST Legal", gstin: "27AAAAA0000A1Z5" },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 1,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/masters/customers"]}>
+        <PartyListPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          partyType="customer"
+        />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
+    expect(screen.getByText("ZZ-TEST Legal")).toBeVisible();
+    await user.selectOptions(screen.getByLabelText("Status"), "active");
+    expect(
+      screen.getByRole("button", { name: /Status: Active/ }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Status: Active/ }));
+    expect(
+      screen.queryByRole("button", { name: /Status: Active/ }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy GSTIN" }));
+    expect(writeText).toHaveBeenCalledWith("27AAAAA0000A1Z5");
+    expect(screen.getByRole("status")).toHaveTextContent("GSTIN copied.");
+  });
+
   it("supports both/archived filters, search hints, and pagination", async () => {
     const user = userEvent.setup();
     render(

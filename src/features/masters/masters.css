@@ -12,6 +12,10 @@
 .masters-header {
   justify-content: space-between;
 }
+.party-detail-gstin {
+  color: var(--color-muted);
+  font-size: 12px;
+}
 .masters-page-toolbar {
   display: flex;
   justify-content: flex-end;
@@ -304,10 +308,21 @@
 }
 .masters-table th,
 .masters-table td {
-  padding: 12px;
+  height: 44px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: middle;
+}
+.masters-table tbody tr {
+  transition: background-color 120ms ease;
+}
+.masters-table tbody tr:hover {
+  background: var(--color-surface-muted);
+}
+.masters-table tbody tr:focus-within {
+  background: var(--color-accent-tint);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 .masters-table th {
   position: sticky;
@@ -317,6 +332,8 @@
 .master-status,
 .master-type-chip {
   display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border-radius: 999px;
   padding: 3px 8px;
   font-size: 12px;
@@ -336,6 +353,48 @@
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.party-legal-name {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.party-gstin-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gstin-copy-button {
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--color-accent-strong);
+  background: transparent;
+  font-size: 11px;
+  cursor: pointer;
+}
+.gstin-copy-button:hover {
+  background: var(--color-accent-tint);
+}
+.party-filter-chips {
+  flex-wrap: wrap;
+  margin: -4px 0 12px;
+}
+.party-filter-chips button {
+  min-height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 4px 9px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font-size: 12px;
+  cursor: pointer;
+}
+.party-filter-chips button:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
 }
 .pagination {
   justify-content: flex-end;
@@ -403,6 +462,12 @@
   margin-top: 20px;
 }
 .party-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
+  border-top: 1px solid var(--color-border);
+  backdrop-filter: blur(8px);
   margin-top: 0;
   padding: 20px 0;
 }
