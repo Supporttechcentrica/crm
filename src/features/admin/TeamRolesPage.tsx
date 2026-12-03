@@ -239,9 +239,17 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
   };
 
   return (
-    <section className="masters-page">
-      {canManage ? (
-        <div className="masters-page-toolbar">
+    <section className="masters-page team-page">
+      <div className="team-page-header">
+        <div>
+          <span className="team-page-eyebrow">Company access</span>
+          <strong>
+            {list.loading
+              ? "Loading members…"
+              : `${list.total} ${list.total === 1 ? "member" : "members"}`}
+          </strong>
+        </div>
+        {canManage ? (
           <button
             type="button"
             className="primary-button"
@@ -253,10 +261,11 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
               setDialog({ kind: "invite" });
             }}
           >
+            <span aria-hidden="true">+</span>
             Invite member
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       <MockModeBanner />
       {notice && <p role="status">{notice}</p>}
       {list.error ? (
@@ -269,7 +278,13 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
       ) : list.members.length === 0 ? (
         <p className="empty-state">No team members found.</p>
       ) : (
-        <div className="panel masters-table-panel">
+        <div className="panel team-table-card">
+          <div className="team-table-card-header">
+            <div>
+              <strong>Team members</strong>
+              <span>{list.total} total</span>
+            </div>
+          </div>
           <div className="table-scroll">
             <table className="masters-table team-table">
               <caption>Team members</caption>
@@ -403,6 +418,12 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                     ? `Remove ${dialog.member.name}`
                     : `Reset password for ${dialog.member.name}`}
             </h2>
+            {dialog.kind === "invite" ? (
+              <p className="team-dialog-description">
+                Add a new member and choose the access level they should
+                receive.
+              </p>
+            ) : null}
             {dialog.kind === "invite" ? (
               <>
                 <label>

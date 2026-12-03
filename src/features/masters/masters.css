@@ -66,7 +66,7 @@
 }
 .party-list-toolbar {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 12px;
   margin: 0;
@@ -107,7 +107,8 @@
   font-weight: 550;
 }
 .party-list-toolbar .search-field {
-  max-width: 620px;
+  width: 100%;
+  max-width: none;
 }
 .party-search-control {
   position: relative;
@@ -125,6 +126,7 @@
   pointer-events: none;
 }
 .party-list-toolbar input {
+  width: 100%;
   height: 40px;
   padding-left: 40px;
   border: 1px solid var(--color-border-strong);

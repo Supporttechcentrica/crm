@@ -135,10 +135,29 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
   return (
     <section className="masters-page financial-years-page">
       <MockModeBanner />
+      <div className="financial-years-header">
+        <div>
+          <span className="financial-years-eyebrow">Accounting period</span>
+          <strong>
+            {loading
+              ? "Loading years…"
+              : `${years.length} ${years.length === 1 ? "financial year" : "financial years"}`}
+          </strong>
+        </div>
+      </div>
 
       {canManage ? (
-        <form className="panel master-form" onSubmit={handleSubmit}>
-          <h2>Create financial year</h2>
+        <form
+          className="panel master-form financial-year-form"
+          onSubmit={handleSubmit}
+        >
+          <header className="financial-year-form-header">
+            <div>
+              <span>New period</span>
+              <h2>Create financial year</h2>
+            </div>
+            <p>Set the reporting dates and mark the active year.</p>
+          </header>
           <div className="form-grid">
             <label>
               <span>Name</span>
@@ -258,7 +277,14 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
 
       {canView ? (
         <section aria-labelledby="financial-years-list-heading">
-          <h2 id="financial-years-list-heading">Existing financial years</h2>
+          <header className="financial-years-list-header">
+            <div>
+              <span>Period register</span>
+              <h2 id="financial-years-list-heading">
+                Existing financial years
+              </h2>
+            </div>
+          </header>
           {loading ? <p role="status">Loading financial years…</p> : null}
           {!loading && loadError ? (
             <div className="notice-box" role="alert">
@@ -279,7 +305,7 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
             </div>
           ) : null}
           {!loading && !loadError && years.length > 0 ? (
-            <div className="panel masters-table-panel">
+            <div className="panel masters-table-panel financial-years-table-card">
               <div className="table-scroll">
                 <table className="masters-table">
                   <thead>
