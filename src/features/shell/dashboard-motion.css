@@ -64,15 +64,8 @@
 .dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list) > :nth-child(n + 5) { animation-delay: 730ms; }
 
 /* --------------------------------------------------------------------------
-   2. Ambient background — static aurora that follows the cursor,
-      plus a one-time scan line on load
+   2. Ambient background — static aurora that follows the cursor
    -------------------------------------------------------------------------- */
-
-@keyframes dbx-scan {
-  0% { top: -160px; opacity: 1; }
-  85% { opacity: 1; }
-  100% { top: 100%; opacity: 0; }
-}
 
 .dashboard-body::before {
   position: absolute;
@@ -84,21 +77,6 @@
     radial-gradient(44% 30% at 94% 40%, rgb(var(--glow) / 13%), transparent 70%);
   content: "";
   pointer-events: none;
-}
-
-.dashboard-body::after {
-  position: absolute;
-  right: 0;
-  left: 0;
-  z-index: 20;
-  height: 150px;
-  border-bottom: 1px solid rgb(var(--glow) / 90%);
-  background: linear-gradient(180deg, transparent, rgb(var(--glow) / 32%));
-  box-shadow: 0 10px 44px rgb(var(--glow) / 50%);
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-  animation: dbx-scan 1800ms cubic-bezier(0.55, 0, 0.35, 1) 150ms 1 both;
 }
 
 /* --------------------------------------------------------------------------
@@ -638,10 +616,6 @@
     transition-duration: 0.01ms !important;
   }
 
-  .dashboard-body::after {
-    display: none;
-  }
-
   .dashboard-body .financial-flow-line,
   .dashboard-body .stat-card-spark-line {
     clip-path: none;
@@ -655,4 +629,11 @@
   .dashboard-body .ov-revenue:hover {
     transform: none;
   }
+}
+
+.dashboard-body[aria-busy="true"],
+.dashboard-body[aria-busy="true"] *,
+.dashboard-body[aria-busy="true"] *::before,
+.dashboard-body[aria-busy="true"] *::after {
+  animation: none !important;
 }

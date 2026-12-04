@@ -1,11 +1,15 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   Link,
   useNavigate,
@@ -22,6 +26,7 @@ import {
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
+import { ReceiptFormPage } from "../payments/ReceiptsPages";
 import { getPartyDataSource, getStates } from "../masters/partyDataSource";
 import {
   getReferenceDataSource,
@@ -611,11 +616,7 @@ const invoiceTabs: Array<{ value: InvoiceTab; label: string }> = [
 ];
 
 type InvoiceSortKey =
-  | "latest"
-  | "oldest"
-  | "amount-high"
-  | "amount-low"
-  | "due-soon";
+  "latest" | "oldest" | "amount-high" | "amount-low" | "due-soon";
 
 const invoiceSortOptions: Array<{ value: InvoiceSortKey; label: string }> = [
   { value: "latest", label: "Latest" },
@@ -626,12 +627,7 @@ const invoiceSortOptions: Array<{ value: InvoiceSortKey; label: string }> = [
 ];
 
 type InvoiceColumn =
-  | "due_date"
-  | "amount"
-  | "paid"
-  | "balance"
-  | "status"
-  | "payment_status";
+  "due_date" | "amount" | "paid" | "balance" | "status" | "payment_status";
 
 const invoiceColumnOptions: Array<{ value: InvoiceColumn; label: string }> = [
   { value: "due_date", label: "Due date" },
@@ -678,7 +674,8 @@ function matchesInvoiceTab(
       return row.status === "issued" && invoicePaymentStatus(row) === "Paid";
     case "partially-paid":
       return (
-        row.status === "issued" && invoicePaymentStatus(row) === "Partially paid"
+        row.status === "issued" &&
+        invoicePaymentStatus(row) === "Partially paid"
       );
     case "unpaid":
       return row.status === "issued" && invoicePaymentStatus(row) === "Unpaid";
@@ -706,7 +703,9 @@ function sortInvoices(
   const copy = [...rows];
   switch (sort) {
     case "oldest":
-      return copy.sort((a, b) => a.document_date.localeCompare(b.document_date));
+      return copy.sort((a, b) =>
+        a.document_date.localeCompare(b.document_date),
+      );
     case "amount-high":
       return copy.sort((a, b) => amountOf(b) - amountOf(a));
     case "amount-low":
@@ -717,7 +716,9 @@ function sortInvoices(
       );
     case "latest":
     default:
-      return copy.sort((a, b) => b.document_date.localeCompare(a.document_date));
+      return copy.sort((a, b) =>
+        b.document_date.localeCompare(a.document_date),
+      );
   }
 }
 
@@ -753,9 +754,7 @@ function invoicePageSummary(
     paid: sumOrZero(list.map(invoicePaidAmount)),
     pending: sumOrZero(list.map(invoiceBalance)),
     overdue: sumOrZero(
-      list
-        .filter((row) => isOverdueInvoice(row, asOfDate))
-        .map(invoiceBalance),
+      list.filter((row) => isOverdueInvoice(row, asOfDate)).map(invoiceBalance),
     ),
   });
   const inMonth = (key: string) =>
@@ -819,6 +818,205 @@ const listIconPaths = {
   trendDown: "M3 7l6 6 4-4 8 8M15 17h6v-6",
 };
 
+function InvoiceRowActionsMenu({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 0 });
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimer.current === null) return;
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  }, []);
+
+  const scheduleClose = useCallback(() => {
+    clearCloseTimer();
+    closeTimer.current = window.setTimeout(() => {
+      setOpen(false);
+      closeTimer.current = null;
+    }, 250);
+  }, [clearCloseTimer]);
+
+  const focusWithinPopover = (event: FocusEvent<HTMLElement>) => {
+    const nextTarget = event.relatedTarget;
+    if (
+      nextTarget instanceof Node &&
+      (triggerRef.current?.contains(nextTarget) ||
+        popoverRef.current?.contains(nextTarget))
+    ) {
+      return;
+    }
+    scheduleClose();
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      const popover = popoverRef.current;
+      if (!trigger || !popover) return;
+      const triggerRect = trigger.getBoundingClientRect();
+      const popoverRect = popover.getBoundingClientRect();
+      const padding = 10;
+      const gap = 6;
+      const canPlaceBelow =
+        triggerRect.bottom + gap + popoverRect.height <=
+        window.innerHeight - padding;
+      const desiredTop = canPlaceBelow
+        ? triggerRect.bottom + gap
+        : triggerRect.top - popoverRect.height - gap;
+      const top = Math.max(
+        padding,
+        Math.min(desiredTop, window.innerHeight - popoverRect.height - padding),
+      );
+      const desiredLeft =
+        triggerRect.left + triggerRect.width / 2 - popoverRect.width / 2;
+      const left = Math.max(
+        padding,
+        Math.min(desiredLeft, window.innerWidth - popoverRect.width - padding),
+      );
+      setPosition({ top, left });
+    };
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open]);
+
+  useEffect(
+    () => () => {
+      clearCloseTimer();
+    },
+    [clearCloseTimer],
+  );
+
+  return (
+    <>
+      <div className="invoice-row-menu">
+        <button
+          ref={triggerRef}
+          type="button"
+          className="invoice-row-menu-trigger"
+          aria-label={label}
+          aria-expanded={open}
+          onMouseEnter={() => {
+            clearCloseTimer();
+            setOpen(true);
+          }}
+          onMouseLeave={scheduleClose}
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible")) setOpen(true);
+          }}
+          onBlur={focusWithinPopover}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="5" r="1.8" />
+            <circle cx="12" cy="12" r="1.8" />
+            <circle cx="12" cy="19" r="1.8" />
+          </svg>
+        </button>
+      </div>
+      {open
+        ? createPortal(
+            <div
+              ref={popoverRef}
+              className="invoice-row-menu-popover"
+              role="group"
+              aria-label="Invoice actions"
+              style={{ top: position.top, left: position.left }}
+              onMouseEnter={clearCloseTimer}
+              onMouseLeave={scheduleClose}
+              onBlur={focusWithinPopover}
+              onClick={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest("a, button")
+                ) {
+                  setOpen(false);
+                }
+              }}
+            >
+              {children}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+function InvoiceReceiptDrawer({
+  document,
+  companyId,
+  permissions,
+  onClose,
+  onComplete,
+}: {
+  document: SalesDocument;
+  companyId: string;
+  permissions: Permission[];
+  onClose: () => void;
+  onComplete?: () => void;
+}) {
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  return (
+    <div
+      className="invoice-receipt-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="invoice-receipt-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="invoice-receipt-drawer-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <header className="invoice-receipt-drawer-header">
+          <div>
+            <h2 id="invoice-receipt-drawer-title">Record payment</h2>
+            <p>{document.document_number ?? document.number ?? "Invoice"}</p>
+          </div>
+          <button type="button" aria-label="Close receipt" onClick={onClose}>
+            ×
+          </button>
+        </header>
+        <ReceiptFormPage
+          key={document.id}
+          companyId={companyId}
+          permissions={permissions}
+          embedded
+          initialPartyId={document.party_id}
+          initialInvoiceId={document.id}
+          initialAmount={document.balance ?? undefined}
+          onCancel={onClose}
+          onComplete={onComplete ?? onClose}
+        />
+      </section>
+    </div>
+  );
+}
+
 export function SalesListPage({ permissions, companyId, role }: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -871,10 +1069,26 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   );
   const [issueNotice, setIssueNotice] = useState("");
   const [issueError, setIssueError] = useState("");
+  const [emailDocument, setEmailDocument] = useState<SalesDocument | null>(
+    null,
+  );
+  const [receiptDocument, setReceiptDocument] = useState<SalesDocument | null>(
+    null,
+  );
+  const [sharingDocumentId, setSharingDocumentId] = useState<string | null>(
+    null,
+  );
+  const [shareError, setShareError] = useState<{
+    documentId: string;
+    message: string;
+  } | null>(null);
   const [adminIssueMismatchIds, setAdminIssueMismatchIds] = useState<
     Set<string>
   >(() => new Set());
   const manage = can("sales.manage", permissions);
+  const canViewOutput = can("output.view", permissions);
+  const canManageOutput = can("output.manage", permissions);
+  const canManagePayments = can("payment.manage", permissions);
   const requestKey = JSON.stringify([
     companyId,
     cursor,
@@ -1031,6 +1245,28 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     setSearch("");
     setCursor("");
     setPreviousCursors([]);
+  };
+
+  const shareInvoiceViaWhatsApp = async (row: SalesDocument) => {
+    if (sharingDocumentId) return;
+    setSharingDocumentId(row.id);
+    setShareError(null);
+    try {
+      const source = await getSalesDataSource();
+      const result = await source.whatsapp(companyId, row.id);
+      if (!isValidWhatsAppUrl(result.url)) {
+        setShareError({
+          documentId: row.id,
+          message: "The server returned an invalid WhatsApp link.",
+        });
+        return;
+      }
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    } catch (caught) {
+      setShareError({ documentId: row.id, message: errorText(caught) });
+    } finally {
+      setSharingDocumentId(null);
+    }
   };
   const issueDraft = async (row: SalesDocument) => {
     if (
@@ -1563,6 +1799,11 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                 const amount =
                   row.totals?.grand_total ?? row.totals?.total ?? "—";
                 const paidAmount = invoicePaidAmount(row);
+                const receiptBalance =
+                  row.balance ??
+                  (amount !== "—" && paidAmount !== undefined
+                    ? subtractMoney(amount, paidAmount)
+                    : undefined);
                 const paidStatus = invoicePaymentStatus(row);
                 const unexpectedAdminApproval = adminIssueMismatchIds.has(
                   row.id,
@@ -1657,8 +1898,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                           </span>
                           {pendingApproval
                             ? "Pending Approval"
-                            : row.status[0].toUpperCase() +
-                              row.status.slice(1)}
+                            : row.status[0].toUpperCase() + row.status.slice(1)}
                         </span>
                       </td>
                     ) : null}
@@ -1672,37 +1912,83 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       </td>
                     ) : null}
                     <td>
-                      <details className="invoice-row-menu">
-                        <summary
-                          aria-label={`Actions for ${row.document_number ?? row.number ?? "draft"}`}
-                        >
-                          More
-                        </summary>
-                        <div role="group" aria-label="Invoice actions">
-                          <Link to={detailPath}>View details</Link>
-                          {manage &&
-                          row.status === "draft" &&
-                          row.document_type === "sales_invoice" ? (
-                            <button
-                              type="button"
-                              disabled={
-                                issuingDocumentId !== null ||
-                                pendingApproval ||
-                                unexpectedAdminApproval
-                              }
-                              onClick={() => void issueDraft(row)}
+                      <InvoiceRowActionsMenu
+                        label={`More actions for ${row.document_number ?? row.number ?? "draft"}`}
+                      >
+                        <Link to={detailPath}>View details</Link>
+                        {row.document_type === "sales_invoice" &&
+                        row.status === "issued" &&
+                        receiptBalance !== undefined &&
+                        compareMoney(receiptBalance, "0") > 0 &&
+                        canManagePayments ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReceiptDocument({
+                                ...row,
+                                balance: receiptBalance,
+                              })
+                            }
+                          >
+                            <span
+                              className="invoice-rupee-icon"
+                              aria-hidden="true"
                             >
-                              {unexpectedAdminApproval
-                                ? "Issue unavailable"
-                                : pendingApproval
-                                  ? "Pending approval"
-                                  : issuingDocumentId === row.id
-                                    ? "Submitting…"
-                                    : "Issue invoice"}
-                            </button>
-                          ) : null}
-                        </div>
-                      </details>
+                              ₹
+                            </span>
+                            Record payment
+                          </button>
+                        ) : null}
+                        {row.document_type === "sales_invoice" &&
+                        row.status === "issued" &&
+                        canManageOutput ? (
+                          <button
+                            type="button"
+                            onClick={() => setEmailDocument(row)}
+                          >
+                            Email invoice
+                          </button>
+                        ) : null}
+                        {row.document_type === "sales_invoice" &&
+                        row.status === "issued" &&
+                        canViewOutput ? (
+                          <button
+                            type="button"
+                            disabled={sharingDocumentId !== null}
+                            onClick={() => void shareInvoiceViaWhatsApp(row)}
+                          >
+                            {sharingDocumentId === row.id
+                              ? "Opening WhatsApp…"
+                              : "Share via WhatsApp"}
+                          </button>
+                        ) : null}
+                        {shareError?.documentId === row.id ? (
+                          <p className="invoice-row-share-error" role="alert">
+                            Could not share invoice: {shareError.message}
+                          </p>
+                        ) : null}
+                        {manage &&
+                        row.status === "draft" &&
+                        row.document_type === "sales_invoice" ? (
+                          <button
+                            type="button"
+                            disabled={
+                              issuingDocumentId !== null ||
+                              pendingApproval ||
+                              unexpectedAdminApproval
+                            }
+                            onClick={() => void issueDraft(row)}
+                          >
+                            {unexpectedAdminApproval
+                              ? "Issue unavailable"
+                              : pendingApproval
+                                ? "Pending approval"
+                                : issuingDocumentId === row.id
+                                  ? "Submitting…"
+                                  : "Issue invoice"}
+                          </button>
+                        ) : null}
+                      </InvoiceRowActionsMenu>
                     </td>
                   </tr>
                 );
@@ -1786,6 +2072,26 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             </button>
           </div>
         </footer>
+      ) : null}
+      {emailDocument ? (
+        <EmailDialog
+          companyId={companyId}
+          documentId={emailDocument.id}
+          defaultEmail={emailDocument.party?.email}
+          onClose={() => setEmailDocument(null)}
+        />
+      ) : null}
+      {receiptDocument ? (
+        <InvoiceReceiptDrawer
+          document={receiptDocument}
+          companyId={companyId}
+          permissions={permissions}
+          onClose={() => setReceiptDocument(null)}
+          onComplete={() => {
+            setReceiptDocument(null);
+            setReload((value) => value + 1);
+          }}
+        />
       ) : null}
     </section>
   );
@@ -2545,6 +2851,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const navigate = useNavigate();
   const [document, setDocument] = useState<SalesDocument | null>(null);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [whatsappPhone, setWhatsappPhone] = useState("");
   const [whatsappError, setWhatsappError] = useState("");
   const [conversionTarget, setConversionTarget] = useState<string | null>(null);
@@ -3003,11 +3310,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
             <button
               type="button"
               className="sx-btn sx-btn-primary"
-              onClick={() =>
-                navigate(
-                  `/money/receipts/new?party_id=${encodeURIComponent(document.party_id)}&invoice_id=${encodeURIComponent(document.id)}&amount=${encodeURIComponent(invoiceBalance ?? "0.00")}`,
-                )
-              }
+              onClick={() => setReceiptOpen(true)}
             >
               Create receipt
             </button>
@@ -3254,6 +3557,14 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           documentId={document.id}
           defaultEmail={document.party?.email}
           onClose={() => setEmailOpen(false)}
+        />
+      ) : null}
+      {receiptOpen ? (
+        <InvoiceReceiptDrawer
+          document={document}
+          companyId={companyId}
+          permissions={permissions}
+          onClose={() => setReceiptOpen(false)}
         />
       ) : null}
       {conversionTarget ? (

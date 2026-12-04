@@ -1389,7 +1389,25 @@ function allocationInvoiceId(
   );
 }
 
-export function ReceiptFormPage({ companyId, permissions }: Props) {
+type ReceiptFormPageProps = Props & {
+  embedded?: boolean;
+  initialPartyId?: string;
+  initialInvoiceId?: string;
+  initialAmount?: string;
+  onCancel?: () => void;
+  onComplete?: () => void;
+};
+
+export function ReceiptFormPage({
+  companyId,
+  permissions,
+  embedded = false,
+  initialPartyId,
+  initialInvoiceId,
+  initialAmount,
+  onCancel,
+  onComplete,
+}: ReceiptFormPageProps) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const manage = can("payment.manage", permissions);
@@ -1411,7 +1429,9 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [activePartyIndex, setActivePartyIndex] = useState(-1);
   const [party, setParty] = useState<Party | null>(null);
-  const [partyId, setPartyId] = useState(params.get("party_id") ?? "");
+  const [partyId, setPartyId] = useState(
+    initialPartyId ?? params.get("party_id") ?? "",
+  );
   const [receiptDate, setReceiptDate] = useState(today);
   const [years, setYears] = useState<
     Array<{
@@ -1440,7 +1460,9 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   const [method, setMethod] = useState("");
   const [methodLoadAttempt, setMethodLoadAttempt] = useState(0);
   const [reference, setReference] = useState("");
-  const [amount, setAmount] = useState(params.get("amount") ?? "");
+  const [amount, setAmount] = useState(
+    initialAmount ?? params.get("amount") ?? "",
+  );
   const [allocations, setAllocations] = useState<Record<string, string>>({});
   const [invoices, setInvoices] = useState<ReceiptInvoice[]>([]);
   const [error, setError] = useState("");
@@ -1744,7 +1766,7 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
   const unallocated = amountValid ? subtractMoney(amount, allocated) : "0.00";
   const over = amountValid && compareMoney(allocated, amount) > 0;
   const overAmount = over ? subtractMoney(allocated, amount) : "0.00";
-  const preselectedInvoice = params.get("invoice_id");
+  const preselectedInvoice = initialInvoiceId ?? params.get("invoice_id");
   useEffect(() => {
     if (!preselectedInvoice || !amount) return;
     const timer = window.setTimeout(() => {
@@ -1834,7 +1856,8 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
         );
         return;
       }
-      navigate(`/money/receipts/${encodeURIComponent(payment.id)}`);
+      if (onComplete) onComplete();
+      else navigate(`/money/receipts/${encodeURIComponent(payment.id)}`);
     } catch (caught) {
       if (caught instanceof ApiError) {
         if (caught.status === 409) setConflict(caught.message);
@@ -1859,18 +1882,20 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
 
   return (
     <section className="receipt-page" aria-label="Receipt allocation">
-      <MockModeBanner />
-      <header className="page-header">
-        <div>
-          <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/money/receipts">Record Payment</Link>
-          </nav>
-          <h1>Create receipt</h1>
-          <p className="receipt-subtitle">
-            Record money received and allocate it to outstanding invoices.
-          </p>
-        </div>
-      </header>
+      {!embedded ? <MockModeBanner /> : null}
+      {!embedded ? (
+        <header className="page-header">
+          <div>
+            <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
+              <Link to="/money/receipts">Record Payment</Link>
+            </nav>
+            <h1>Create receipt</h1>
+            <p className="receipt-subtitle">
+              Record money received and allocate it to outstanding invoices.
+            </p>
+          </div>
+        </header>
+      ) : null}
       {error ? (
         <div className="receipt-error-summary" role="alert" ref={summaryRef}>
           <p>{error}</p>
@@ -2440,9 +2465,19 @@ export function ReceiptFormPage({ companyId, permissions }: Props) {
           </aside>
           <footer className="receipt-action-bar">
             <div>
-              <Link className="secondary-button" to="/money/receipts">
-                Cancel
-              </Link>
+              {onCancel ? (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={onCancel}
+                >
+                  Cancel
+                </button>
+              ) : (
+                <Link className="secondary-button" to="/money/receipts">
+                  Cancel
+                </Link>
+              )}
             </div>
             <button
               type="submit"

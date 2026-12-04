@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { TopbarInvoiceSearch } from "./TopbarInvoiceSearch";
 import "./topbar.css";
 
 export type TopbarCompany = {
@@ -18,6 +19,9 @@ type Props = {
   theme: "light" | "dark";
   onToggleTheme: () => void;
   userName: string;
+  companyId: string;
+  canSearchCustomers: boolean;
+  canSearchVendors: boolean;
   onUserMenu?: () => void;
   userMenuOpen?: boolean;
 };
@@ -177,6 +181,9 @@ export function AppTopbar({
   theme,
   onToggleTheme,
   userName,
+  companyId,
+  canSearchCustomers,
+  canSearchVendors,
   onUserMenu,
   userMenuOpen = false,
 }: Props) {
@@ -217,6 +224,12 @@ export function AppTopbar({
           })}
         </ol>
       </nav>
+
+      <TopbarInvoiceSearch
+        companyId={companyId}
+        canSearchCustomers={canSearchCustomers}
+        canSearchVendors={canSearchVendors}
+      />
 
       <div className="topbar-actions">
         <CompanySwitcher

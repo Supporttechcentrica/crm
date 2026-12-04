@@ -1227,23 +1227,7 @@
 }
 
 .dashboard-body .loading-skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--color-surface-muted) 25%,
-    var(--color-border) 50%,
-    var(--color-surface-muted) 75%
-  );
-  background-size: 200% 100%;
-  animation: dashboard-shimmer 1.4s ease-in-out infinite;
-}
-
-@keyframes dashboard-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
+  background: var(--color-surface-muted);
 }
 
 .dashboard-body .skeleton-card {
@@ -1358,6 +1342,7 @@
   .dashboard-body .financial-flow-periods button {
     flex: 1 1 auto;
   }
+
 }
 
 /* --------------------------------------------------------------------------

@@ -619,6 +619,9 @@ export function AppShell({
           theme={theme}
           onToggleTheme={() => setChoice(theme === "dark" ? "light" : "dark")}
           userName={userName}
+          companyId={activeCompanyId}
+          canSearchCustomers={can("sales.view", permissions)}
+          canSearchVendors={can("purchase.view", permissions)}
           onUserMenu={() => setAccountMenuOpen((value) => !value)}
           userMenuOpen={accountMenuOpen}
         />

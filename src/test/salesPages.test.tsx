@@ -128,6 +128,29 @@ vi.mock("../features/sales/pdfUpload", () => ({
   uploadGeneratedPdf: mocks.uploadGeneratedPdf,
 }));
 
+vi.mock("../features/payments/ReceiptsPages", () => ({
+  ReceiptFormPage: ({
+    initialPartyId,
+    initialInvoiceId,
+    initialAmount,
+    onCancel,
+  }: {
+    initialPartyId?: string;
+    initialInvoiceId?: string;
+    initialAmount?: string;
+    onCancel?: () => void;
+  }) => (
+    <div aria-label="Receipt form">
+      <span>{initialPartyId}</span>
+      <span>{initialInvoiceId}</span>
+      <span>{initialAmount}</span>
+      <button type="button" onClick={onCancel}>
+        Cancel receipt
+      </button>
+    </div>
+  ),
+}));
+
 vi.mock("../features/sales/SavedPdfDocuments", () => ({
   SavedPdfDocuments: () => <section>Saved PDFs</section>,
 }));
@@ -189,6 +212,12 @@ function renderSales(
   companyId = "C-1",
   builderPermissions: Permission[] = ["sales.manage"],
   role: string | null = null,
+  listPermissions: Permission[] = ["sales.view", "sales.manage"],
+  detailPermissions: Permission[] = [
+    "sales.view",
+    "sales.manage",
+    "output.view",
+  ],
 ) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
@@ -198,7 +227,7 @@ function renderSales(
           path="/invoices"
           element={
             <SalesListPage
-              permissions={["sales.view", "sales.manage"]}
+              permissions={listPermissions}
               companyId={companyId}
               role={role}
             />
@@ -228,7 +257,7 @@ function renderSales(
           path="/invoices/:id"
           element={
             <SalesDetailPage
-              permissions={["sales.view", "sales.manage", "output.view"]}
+              permissions={detailPermissions}
               companyId={companyId}
               role={role}
             />
@@ -568,7 +597,11 @@ describe("sales screens", () => {
     ]) {
       const row = within(table).getByRole("row", { name: new RegExp(number) });
       expect(within(row).getByText("Issued")).toBeVisible();
-      expect(within(row).getByText(paymentStatus)).toBeVisible();
+      const status = within(row).getByText(paymentStatus);
+      expect(status).toBeVisible();
+      if (paymentStatus === "Unpaid") {
+        expect(status).toHaveClass("invoice-payment-status", "unpaid");
+      }
     }
 
     for (const [number, paidAmount] of [
@@ -582,6 +615,116 @@ describe("sales screens", () => {
         paidAmount === "—" ? "—" : formatIndianRupees(paidAmount),
       );
     }
+  });
+
+  it("offers payment and share actions in the invoice row menu", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [
+        {
+          ...issuedDocument,
+          paid_amount: "0.00",
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.whatsapp.mockResolvedValueOnce({
+      url: "https://wa.me/919876543210",
+    });
+    const openWindow = vi.spyOn(window, "open").mockImplementation(() => null);
+    renderSales("/invoices", null, "C-1", ["sales.manage"], null, [
+      "sales.view",
+      "payment.manage",
+      "output.view",
+      "output.manage",
+    ]);
+
+    const invoiceRow = await screen.findByRole("row", {
+      name: /SI-2026-27-000001/,
+    });
+    const actionTrigger = within(invoiceRow).getByLabelText(
+      "More actions for SI-2026-27-000001",
+    );
+    fireEvent.mouseEnter(actionTrigger);
+    const menu = await screen.findByRole("group", {
+      name: "Invoice actions",
+    });
+    expect(menu.parentElement).toBe(document.body);
+    expect(
+      within(menu).getByRole("button", { name: "Record payment" }),
+    ).toBeVisible();
+    fireEvent.click(
+      within(menu).getByRole("button", { name: "Record payment" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Receipt form")).toHaveTextContent(
+      "party-1doc-11180.00",
+    );
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/invoices",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel receipt" }));
+
+    fireEvent.mouseEnter(actionTrigger);
+    const emailMenu = await screen.findByRole("group", {
+      name: "Invoice actions",
+    });
+    fireEvent.click(
+      within(emailMenu).getByRole("button", { name: "Email invoice" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Email document" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    fireEvent.mouseEnter(actionTrigger);
+    const shareMenu = await screen.findByRole("group", {
+      name: "Invoice actions",
+    });
+    fireEvent.click(
+      within(shareMenu).getByRole("button", { name: "Share via WhatsApp" }),
+    );
+    await waitFor(() => {
+      expect(mocks.whatsapp).toHaveBeenCalledWith("C-1", "doc-1");
+      expect(openWindow).toHaveBeenCalledWith(
+        "https://wa.me/919876543210",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    });
+  });
+
+  it("opens the receipt drawer from invoice details without navigating", async () => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      paid_amount: "0.00",
+      balance: "1180.00",
+    });
+    renderSales(
+      "/invoices/doc-1",
+      null,
+      "C-1",
+      ["sales.manage"],
+      null,
+      ["sales.view"],
+      ["sales.view", "payment.manage"],
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create receipt" }),
+    );
+
+    expect(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Receipt form")).toHaveTextContent(
+      "party-1doc-11180.00",
+    );
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/invoices/doc-1",
+    );
   });
 
   it("summarizes issued invoice value, payments, outstanding, and overdue", async () => {
@@ -873,7 +1016,7 @@ describe("sales screens", () => {
 
     renderBuilder("/invoices");
     await screen.findByRole("link", { name: "Open draft details" });
-    fireEvent.click(screen.getByText("More"));
+    fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
     fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
 
     await waitFor(() =>
@@ -941,13 +1084,15 @@ describe("sales screens", () => {
     renderSales("/invoices", null, "C-1", ["sales.manage"], "admin");
 
     await screen.findByRole("link", { name: "Open draft details" });
-    fireEvent.click(screen.getByText("More"));
+    fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
     fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The server routed an owner/admin issue request for approval.",
     );
     expect(screen.queryByText("Pending Approval")).not.toBeInTheDocument();
+    await screen.findByRole("link", { name: "Open draft details" });
+    fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
     expect(
       await screen.findByRole("button", { name: "Issue unavailable" }),
     ).toBeDisabled();
