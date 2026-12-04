@@ -594,30 +594,237 @@ function sumKnownMoney(values: Array<string | undefined>): string | undefined {
   );
 }
 
+type InvoiceTab =
+  | "all"
+  | "paid"
+  | "overdue"
+  | "upcoming"
+  | "cancelled"
+  | "partially-paid"
+  | "unpaid"
+  | "refunded"
+  | "draft";
+
+const invoiceTabs: Array<{ value: InvoiceTab; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "paid", label: "Paid" },
+  { value: "overdue", label: "Overdue" },
+  { value: "upcoming", label: "Upcoming" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "partially-paid", label: "Partially Paid" },
+  { value: "unpaid", label: "Unpaid" },
+  { value: "refunded", label: "Refunded" },
+  { value: "draft", label: "Draft" },
+];
+
+type InvoiceSortKey =
+  | "latest"
+  | "oldest"
+  | "amount-high"
+  | "amount-low"
+  | "due-soon";
+
+const invoiceSortOptions: Array<{ value: InvoiceSortKey; label: string }> = [
+  { value: "latest", label: "Latest" },
+  { value: "oldest", label: "Oldest" },
+  { value: "amount-high", label: "Amount: high to low" },
+  { value: "amount-low", label: "Amount: low to high" },
+  { value: "due-soon", label: "Due date" },
+];
+
+type InvoiceColumn =
+  | "due_date"
+  | "amount"
+  | "paid"
+  | "balance"
+  | "status"
+  | "payment_status";
+
+const invoiceColumnOptions: Array<{ value: InvoiceColumn; label: string }> = [
+  { value: "due_date", label: "Due date" },
+  { value: "amount", label: "Amount" },
+  { value: "paid", label: "Paid amount" },
+  { value: "balance", label: "Balance" },
+  { value: "status", label: "Status" },
+  { value: "payment_status", label: "Payment status" },
+];
+
+function isOverdueInvoice(row: SalesDocument, today: string): boolean {
+  return (
+    row.status === "issued" &&
+    typeof row.due_date === "string" &&
+    row.due_date !== "" &&
+    row.due_date < today &&
+    row.balance !== undefined &&
+    row.balance !== null &&
+    compareMoney(row.balance, "0.00") > 0
+  );
+}
+
+function isUpcomingInvoice(row: SalesDocument, today: string): boolean {
+  return (
+    row.status === "issued" &&
+    typeof row.due_date === "string" &&
+    row.due_date !== "" &&
+    row.due_date >= today &&
+    row.balance !== undefined &&
+    row.balance !== null &&
+    compareMoney(row.balance, "0.00") > 0
+  );
+}
+
+function matchesInvoiceTab(
+  row: SalesDocument,
+  tab: InvoiceTab,
+  today: string,
+): boolean {
+  switch (tab) {
+    case "all":
+      return true;
+    case "paid":
+      return row.status === "issued" && invoicePaymentStatus(row) === "Paid";
+    case "partially-paid":
+      return (
+        row.status === "issued" && invoicePaymentStatus(row) === "Partially paid"
+      );
+    case "unpaid":
+      return row.status === "issued" && invoicePaymentStatus(row) === "Unpaid";
+    case "overdue":
+      return isOverdueInvoice(row, today);
+    case "upcoming":
+      return isUpcomingInvoice(row, today);
+    case "cancelled":
+      return row.status === "cancelled";
+    case "draft":
+      return row.status === "draft";
+    case "refunded":
+      return (
+        row.document_type === "sales_return" ||
+        row.document_type === "sales_credit_note"
+      );
+  }
+}
+
+function sortInvoices(
+  rows: SalesDocument[],
+  sort: InvoiceSortKey,
+): SalesDocument[] {
+  const amountOf = (row: SalesDocument) => Number(invoiceTotal(row) ?? 0);
+  const copy = [...rows];
+  switch (sort) {
+    case "oldest":
+      return copy.sort((a, b) => a.document_date.localeCompare(b.document_date));
+    case "amount-high":
+      return copy.sort((a, b) => amountOf(b) - amountOf(a));
+    case "amount-low":
+      return copy.sort((a, b) => amountOf(a) - amountOf(b));
+    case "due-soon":
+      return copy.sort((a, b) =>
+        (a.due_date || "9999-12-31").localeCompare(b.due_date || "9999-12-31"),
+      );
+    case "latest":
+    default:
+      return copy.sort((a, b) => b.document_date.localeCompare(a.document_date));
+  }
+}
+
+type InvoiceMetrics = {
+  total: string | undefined;
+  paid: string | undefined;
+  pending: string | undefined;
+  overdue: string | undefined;
+};
+
 function invoicePageSummary(
   rows: SalesDocument[],
   asOfDate: string,
 ): {
   count: number;
-  total: string | undefined;
-  paid: string | undefined;
-  outstanding: string | undefined;
-  overdue: string | undefined;
+  all: InvoiceMetrics;
+  thisMonth: InvoiceMetrics;
+  lastMonth: InvoiceMetrics;
 } {
   const invoices = rows.filter(
     (row) => row.document_type === "sales_invoice" && row.status === "issued",
   );
-  const overdueInvoices = invoices.filter(
-    (row) => typeof row.due_date === "string" && row.due_date < asOfDate,
-  );
+  const [year, month] = asOfDate.slice(0, 7).split("-").map(Number);
+  const thisMonthKey = asOfDate.slice(0, 7);
+  const lastMonthKey =
+    month === 1
+      ? `${year - 1}-12`
+      : `${year}-${String(month - 1).padStart(2, "0")}`;
+  const sumOrZero = (values: Array<string | undefined>) =>
+    values.length === 0 ? "0.00" : sumKnownMoney(values);
+  const metrics = (list: SalesDocument[]): InvoiceMetrics => ({
+    total: sumOrZero(list.map(invoiceTotal)),
+    paid: sumOrZero(list.map(invoicePaidAmount)),
+    pending: sumOrZero(list.map(invoiceBalance)),
+    overdue: sumOrZero(
+      list
+        .filter((row) => isOverdueInvoice(row, asOfDate))
+        .map(invoiceBalance),
+    ),
+  });
+  const inMonth = (key: string) =>
+    invoices.filter((row) => row.document_date.startsWith(key));
   return {
     count: invoices.length,
-    total: sumKnownMoney(invoices.map(invoiceTotal)),
-    paid: sumKnownMoney(invoices.map(invoicePaidAmount)),
-    outstanding: sumKnownMoney(invoices.map(invoiceBalance)),
-    overdue: sumKnownMoney(overdueInvoices.map(invoiceBalance)),
+    all: metrics(invoices),
+    thisMonth: metrics(inMonth(thisMonthKey)),
+    lastMonth: metrics(inMonth(lastMonthKey)),
   };
 }
+
+function monthTrend(
+  current: string | undefined,
+  previous: string | undefined,
+): { percent: number; direction: "up" | "down" | "flat" } | null {
+  if (current === undefined || previous === undefined) return null;
+  const before = Number(previous);
+  const now = Number(current);
+  if (!Number.isFinite(before) || !Number.isFinite(now) || before === 0)
+    return null;
+  const percent = ((now - before) / before) * 100;
+  return {
+    percent: Math.abs(percent),
+    direction: percent > 0.004 ? "up" : percent < -0.004 ? "down" : "flat",
+  };
+}
+
+type SvgIconProps = { path: string; size?: number };
+function SvgIcon({ path, size = 16 }: SvgIconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
+const listIconPaths = {
+  search: "M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-4.3-4.3",
+  filter: "M3 5h18l-7 8v6l-4 2v-8z",
+  chevron: "M6 9l6 6 6-6",
+  check: "M5 12l5 5 9-10",
+  columns: "M4 4h16v16H4zM9.5 4v16M14.5 4v16",
+  invoice:
+    "M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h4",
+  paid: "M9 12l2 2 4-4M12 21a9 9 0 100-18 9 9 0 000 18z",
+  pending: "M6 2h12M6 22h12M7 2v4l5 6-5 6v4M17 2v4l-5 6 5 6v4",
+  overdue: "M12 8v5M12 16.5h.01M12 21a9 9 0 100-18 9 9 0 000 18z",
+  trendUp: "M3 17l6-6 4 4 8-8M15 7h6v6",
+  trendDown: "M3 7l6 6 4-4 8 8M15 17h6v-6",
+};
 
 export function SalesListPage({ permissions, companyId, role }: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -645,6 +852,15 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(25);
   const [density, setDensity] = useState<"comfortable" | "compact">("compact");
+  const [activeTab, setActiveTab] = useState<InvoiceTab>("all");
+  const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<InvoiceSortKey>("latest");
+  const [hiddenColumns, setHiddenColumns] = useState<Set<InvoiceColumn>>(
+    () => new Set(),
+  );
+  const [showFilters, setShowFilters] = useState(false);
+  const [openMenu, setOpenMenu] = useState<"sort" | "columns" | null>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
     null,
   );
@@ -762,6 +978,23 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     return () => controller.abort();
   }, [companyId]);
 
+  useEffect(() => {
+    if (!openMenu) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!controlsRef.current?.contains(event.target as Node))
+        setOpenMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenu(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMenu]);
+
   const setFilter = (
     key: "document_type" | "status" | "party_id" | "from_date" | "to_date",
     value: string,
@@ -776,13 +1009,20 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     setPreviousCursors([]);
   };
 
+  const panelFilterCount =
+    (typeParam !== "sales_invoice" ? 1 : 0) +
+    (partyParam !== "" ? 1 : 0) +
+    (fromDate !== "" ? 1 : 0) +
+    (toDate !== "" ? 1 : 0);
   const hasFilters =
     typeParam !== "all" ||
     statusParam !== "all" ||
     partyParam !== "" ||
     fromDate !== "" ||
     toDate !== "" ||
-    attentionFilter !== "";
+    attentionFilter !== "" ||
+    activeTab !== "all" ||
+    search.trim() !== "";
   const clearFilters = () => {
     const next = new URLSearchParams(searchParams);
     [
@@ -794,6 +1034,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       "attention",
     ].forEach((key) => next.delete(key));
     setSearchParams(next);
+    setActiveTab("all");
+    setSearch("");
     setCursor("");
     setPreviousCursors([]);
   };
@@ -843,182 +1085,356 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const newDocumentType = isSalesDocumentCreationType(typeParam)
     ? typeParam
     : "sales_invoice";
+  const today = new Date().toISOString().slice(0, 10);
   const ready = !loading && !error;
-  const invoiceOverview = invoicePageSummary(
-    visibleRows,
-    new Date().toISOString().slice(0, 10),
-  );
+  const invoiceOverview = invoicePageSummary(visibleRows, today);
   const showInvoiceOverview =
     ready &&
     invoiceOverview.count > 0 &&
     (typeParam === "all" || typeParam === "sales_invoice") &&
     (statusParam === "all" || statusParam === "issued");
-  const statusCounts = {
-    all: rows.length,
-    draft: rows.filter((row) => row.status === "draft").length,
-    issued: rows.filter((row) => row.status === "issued").length,
-    cancelled: rows.filter((row) => row.status === "cancelled").length,
-  };
+
+  const searchTerm = search.trim().toLowerCase();
+  const shownRows = sortInvoices(
+    visibleRows.filter((row) => {
+      if (!matchesInvoiceTab(row, activeTab, today)) return false;
+      if (!searchTerm) return true;
+      return [
+        row.document_number,
+        row.number,
+        row.party?.display_name,
+        row.party?.gstin,
+        row.reference,
+        documentTypeLabel(row.document_type),
+      ]
+        .filter((value): value is string => typeof value === "string")
+        .some((value) => value.toLowerCase().includes(searchTerm));
+    }),
+    sortKey,
+  );
+  const showColumn = (column: InvoiceColumn) => !hiddenColumns.has(column);
+  const toggleColumn = (column: InvoiceColumn) =>
+    setHiddenColumns((current) => {
+      const next = new Set(current);
+      if (next.has(column)) next.delete(column);
+      else next.add(column);
+      return next;
+    });
+  const sortLabel =
+    invoiceSortOptions.find((option) => option.value === sortKey)?.label ??
+    "Latest";
+
+  const statCards: Array<{
+    key: string;
+    tone: "total" | "paid" | "pending" | "overdue";
+    label: string;
+    value: string | undefined;
+    trend: ReturnType<typeof monthTrend>;
+    icon: string;
+    higherIsBad?: boolean;
+  }> = [
+    {
+      key: "total",
+      tone: "total",
+      label: "Total Invoices",
+      value: invoiceOverview.all.total,
+      trend: monthTrend(
+        invoiceOverview.thisMonth.total,
+        invoiceOverview.lastMonth.total,
+      ),
+      icon: listIconPaths.invoice,
+    },
+    {
+      key: "paid",
+      tone: "paid",
+      label: "Paid Invoices",
+      value: invoiceOverview.all.paid,
+      trend: monthTrend(
+        invoiceOverview.thisMonth.paid,
+        invoiceOverview.lastMonth.paid,
+      ),
+      icon: listIconPaths.paid,
+    },
+    {
+      key: "pending",
+      tone: "pending",
+      label: "Pending Invoices",
+      value: invoiceOverview.all.pending,
+      trend: monthTrend(
+        invoiceOverview.thisMonth.pending,
+        invoiceOverview.lastMonth.pending,
+      ),
+      icon: listIconPaths.pending,
+      higherIsBad: true,
+    },
+    {
+      key: "overdue",
+      tone: "overdue",
+      label: "Overdue Invoices",
+      value: invoiceOverview.all.overdue,
+      trend: monthTrend(
+        invoiceOverview.thisMonth.overdue,
+        invoiceOverview.lastMonth.overdue,
+      ),
+      icon: listIconPaths.overdue,
+      higherIsBad: true,
+    },
+  ];
+
   return (
     <section className="page-content invoice-list-page" aria-label="Invoices">
       <MockModeBanner />
-      <div className="invoice-toolbar" aria-label="Invoice filters">
-        <label className="invoice-form-field">
-          <span>Document type</span>
-          <select
-            aria-label="Document type"
-            value={typeParam}
-            onChange={(event) => setFilter("document_type", event.target.value)}
+
+      {showInvoiceOverview ? (
+        <section className="invoice-stats" aria-label="Invoice summary">
+          {statCards.map((card) => {
+            const trend = card.trend;
+            const good =
+              trend && trend.direction !== "flat"
+                ? (trend.direction === "up") !== Boolean(card.higherIsBad)
+                : null;
+            return (
+              <article
+                className={`invoice-stat-card is-${card.tone}`}
+                key={card.key}
+              >
+                <div className="invoice-stat-top">
+                  <div className="invoice-stat-copy">
+                    <span>{card.label}</span>
+                    <strong>
+                      {card.value === undefined
+                        ? "—"
+                        : formatIndianRupees(card.value)}
+                    </strong>
+                  </div>
+                  <span className="invoice-stat-icon" aria-hidden="true">
+                    <SvgIcon path={card.icon} size={18} />
+                  </span>
+                </div>
+                <p
+                  className={`invoice-stat-trend ${
+                    good === null ? "" : good ? "is-good" : "is-bad"
+                  }`}
+                >
+                  {trend ? (
+                    <>
+                      <span className="invoice-stat-trend-value">
+                        <SvgIcon
+                          path={
+                            trend.direction === "down"
+                              ? listIconPaths.trendDown
+                              : listIconPaths.trendUp
+                          }
+                          size={14}
+                        />
+                        {trend.percent.toFixed(2)}%
+                      </span>{" "}
+                      from last month
+                    </>
+                  ) : (
+                    "No data for last month"
+                  )}
+                </p>
+              </article>
+            );
+          })}
+        </section>
+      ) : null}
+
+      <div className="invoice-tabs" role="tablist" aria-label="Invoice views">
+        {invoiceTabs.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.value}
+            className={activeTab === tab.value ? "is-active" : ""}
+            onClick={() => setActiveTab(tab.value)}
           >
-            {typeTabs.map((tab) => (
-              <option key={tab.value} value={tab.value}>
-                {tab.label}
-              </option>
-            ))}
-          </select>
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="invoice-controls" ref={controlsRef}>
+        <label className="invoice-search-box">
+          <span className="sr-only">Search invoices</span>
+          <SvgIcon path={listIconPaths.search} />
+          <input
+            type="search"
+            placeholder="Search"
+            aria-label="Search invoices"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
         </label>
-        <fieldset
-          className="invoice-status-filter"
-          aria-describedby="invoice-status-count-scope"
+        <button
+          type="button"
+          className="invoice-control-button"
+          aria-expanded={showFilters}
+          aria-controls="invoice-filter-panel"
+          onClick={() => setShowFilters((value) => !value)}
         >
-          <legend>Status</legend>
-          {statusFilters.map((item) => (
+          <SvgIcon path={listIconPaths.filter} />
+          Filter
+          {panelFilterCount > 0 ? (
+            <span className="invoice-control-badge">{panelFilterCount}</span>
+          ) : null}
+        </button>
+
+        <div className="invoice-controls-right">
+          <div className="invoice-menu">
             <button
-              key={item.value}
               type="button"
-              aria-label={`${item.label}, ${statusCounts[item.value as keyof typeof statusCounts]} on this page`}
-              aria-pressed={statusParam === item.value}
-              onClick={() => setFilter("status", item.value)}
+              className="invoice-control-button"
+              aria-haspopup="menu"
+              aria-expanded={openMenu === "sort"}
+              onClick={() =>
+                setOpenMenu((current) => (current === "sort" ? null : "sort"))
+              }
             >
-              {item.label}
-              <span aria-hidden="true">
-                {statusCounts[item.value as keyof typeof statusCounts]}
+              <span>
+                Sort By : <strong>{sortLabel}</strong>
               </span>
+              <SvgIcon path={listIconPaths.chevron} />
             </button>
-          ))}
-        </fieldset>
-        <span id="invoice-status-count-scope" className="sr-only">
-          Status counts represent the current page of results.
-        </span>
-        <label className="invoice-form-field">
-          <span>From date</span>
-          <input
-            aria-label="From date"
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFilter("from_date", event.target.value)}
-          />
-        </label>
-        <label className="invoice-form-field">
-          <span>To date</span>
-          <input
-            aria-label="To date"
-            type="date"
-            value={toDate}
-            onChange={(event) => setFilter("to_date", event.target.value)}
-          />
-        </label>
-        <label className="invoice-form-field">
-          <span>Customer</span>
-          <select
-            aria-label="Filter by customer"
-            value={partyParam}
-            onChange={(event) => setFilter("party_id", event.target.value)}
-          >
-            <option value="">All customers</option>
-            {parties.map((party) => (
-              <option key={party.id} value={party.id}>
-                {party.display_name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="invoice-density" role="group" aria-label="Row density">
-          <span>Rows</span>
-          {(["comfortable", "compact"] as const).map((value) => (
+            {openMenu === "sort" ? (
+              <div className="invoice-menu-panel" role="menu">
+                {invoiceSortOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={sortKey === option.value}
+                    onClick={() => {
+                      setSortKey(option.value);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <span className="invoice-menu-check">
+                      {sortKey === option.value ? (
+                        <SvgIcon path={listIconPaths.check} size={14} />
+                      ) : null}
+                    </span>
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="invoice-menu">
             <button
-              key={value}
               type="button"
-              aria-pressed={density === value}
-              onClick={() => setDensity(value)}
+              className="invoice-control-button"
+              aria-haspopup="menu"
+              aria-expanded={openMenu === "columns"}
+              onClick={() =>
+                setOpenMenu((current) =>
+                  current === "columns" ? null : "columns",
+                )
+              }
             >
-              {value === "comfortable" ? "Comfortable" : "Compact"}
+              <SvgIcon path={listIconPaths.columns} />
+              Column
+              <SvgIcon path={listIconPaths.chevron} />
             </button>
-          ))}
+            {openMenu === "columns" ? (
+              <div className="invoice-menu-panel" role="menu">
+                {invoiceColumnOptions.map((option) => (
+                  <label key={option.value} className="invoice-menu-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={showColumn(option.value)}
+                      onChange={() => toggleColumn(option.value)}
+                    />
+                    {option.label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      {showInvoiceOverview ? (
-        <section
-          className="invoice-overview"
-          aria-labelledby="invoice-overview-title"
+      {showFilters ? (
+        <div
+          id="invoice-filter-panel"
+          className="invoice-toolbar"
+          aria-label="Invoice filters"
         >
-          <header className="invoice-overview-header">
-            <div>
-              <h2 id="invoice-overview-title">Invoice overview</h2>
-              <p>
-                {invoiceOverview.count} issued invoice
-                {invoiceOverview.count === 1 ? "" : "s"} on this page
-              </p>
-            </div>
-            <span>Page summary</span>
-          </header>
-          <div className="invoice-overview-grid">
-            {[
-              {
-                label: "Invoice value",
-                value: invoiceOverview.total,
-                detail: "Issued this page",
-                icon: "▤",
-                tone: "total",
-              },
-              {
-                label: "Paid amount",
-                value: invoiceOverview.paid,
-                detail: "Payments recorded",
-                icon: "✓",
-                tone: "paid",
-              },
-              {
-                label: "Outstanding",
-                value: invoiceOverview.outstanding,
-                detail: "Balance still due",
-                icon: "◷",
-                tone: "outstanding",
-              },
-              {
-                label: "Overdue",
-                value: invoiceOverview.overdue,
-                detail: "Past due balance",
-                icon: "!",
-                tone: "overdue",
-              },
-            ].map((card) => (
-              <article
-                className={`invoice-overview-card is-${card.tone}`}
-                key={card.label}
+          <label className="invoice-form-field">
+            <span>Document type</span>
+            <select
+              aria-label="Document type"
+              value={typeParam}
+              onChange={(event) =>
+                setFilter("document_type", event.target.value)
+              }
+            >
+              {typeTabs.map((tab) => (
+                <option key={tab.value} value={tab.value}>
+                  {tab.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="invoice-form-field">
+            <span>From date</span>
+            <input
+              aria-label="From date"
+              type="date"
+              value={fromDate}
+              onChange={(event) => setFilter("from_date", event.target.value)}
+            />
+          </label>
+          <label className="invoice-form-field">
+            <span>To date</span>
+            <input
+              aria-label="To date"
+              type="date"
+              value={toDate}
+              onChange={(event) => setFilter("to_date", event.target.value)}
+            />
+          </label>
+          <label className="invoice-form-field">
+            <span>Customer</span>
+            <select
+              aria-label="Filter by customer"
+              value={partyParam}
+              onChange={(event) => setFilter("party_id", event.target.value)}
+            >
+              <option value="">All customers</option>
+              {parties.map((party) => (
+                <option key={party.id} value={party.id}>
+                  {party.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div
+            className="invoice-density"
+            role="group"
+            aria-label="Row density"
+          >
+            <span>Rows</span>
+            {(["comfortable", "compact"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={density === value}
+                onClick={() => setDensity(value)}
               >
-                <div className="invoice-overview-copy">
-                  <span>{card.label}</span>
-                  <strong>
-                    {card.value === undefined
-                      ? "—"
-                      : formatIndianRupees(card.value)}
-                  </strong>
-                  <small>{card.detail}</small>
-                </div>
-                <span className="invoice-overview-icon" aria-hidden="true">
-                  {card.icon}
-                </span>
-              </article>
+                {value === "comfortable" ? "Comfortable" : "Compact"}
+              </button>
             ))}
           </div>
-        </section>
+        </div>
       ) : null}
 
       <div className="invoice-list-meta">
         <p aria-live="polite">
-          {visibleRows.length}{" "}
+          {shownRows.length}{" "}
           {typeParam === "sales_invoice" ? "invoices" : "documents"} on this
           page
         </p>
@@ -1078,7 +1494,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             Retry
           </button>
         </div>
-      ) : visibleRows.length === 0 ? (
+      ) : shownRows.length === 0 ? (
         <div className="invoice-state-panel">
           <span className="invoice-empty-mark" aria-hidden="true">
             □
@@ -1124,23 +1540,31 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                 <th scope="col">Number</th>
                 <th scope="col">Customer</th>
                 <th scope="col">Date</th>
-                <th scope="col">Due date</th>
-                <th scope="col" className="is-numeric">
-                  Amount
-                </th>
-                <th scope="col" className="is-numeric">
-                  Paid amount
-                </th>
-                <th scope="col" className="is-numeric">
-                  Balance
-                </th>
-                <th scope="col">Status</th>
-                <th scope="col">Payment status</th>
+                {showColumn("due_date") ? <th scope="col">Due date</th> : null}
+                {showColumn("amount") ? (
+                  <th scope="col" className="is-numeric">
+                    Amount
+                  </th>
+                ) : null}
+                {showColumn("paid") ? (
+                  <th scope="col" className="is-numeric">
+                    Paid amount
+                  </th>
+                ) : null}
+                {showColumn("balance") ? (
+                  <th scope="col" className="is-numeric">
+                    Balance
+                  </th>
+                ) : null}
+                {showColumn("status") ? <th scope="col">Status</th> : null}
+                {showColumn("payment_status") ? (
+                  <th scope="col">Payment status</th>
+                ) : null}
                 <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map((row) => {
+              {shownRows.map((row) => {
                 const customerName =
                   row.party?.display_name ?? `Customer ${row.party_id}`;
                 const amount =
@@ -1154,14 +1578,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   row.status === "draft" &&
                   row.approval_status === "pending" &&
                   !unexpectedAdminApproval;
-                const overdue =
-                  row.status === "issued" &&
-                  row.due_date !== undefined &&
-                  row.due_date !== null &&
-                  row.due_date < new Date().toISOString().slice(0, 10) &&
-                  row.balance !== undefined &&
-                  row.balance !== null &&
-                  compareMoney(row.balance, "0.00") > 0;
+                const overdue = isOverdueInvoice(row, today);
                 const detailPath = `/invoices/${encodeURIComponent(row.id)}`;
                 return (
                   <tr key={row.id}>
@@ -1199,55 +1616,68 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                     <td className="invoice-date">
                       {formatDisplayDate(row.document_date)}
                     </td>
-                    <td className="invoice-date">
-                      {overdue ? (
-                        <span className="invoice-overdue">
-                          Overdue · {formatDisplayDate(row.due_date ?? "")}
+                    {showColumn("due_date") ? (
+                      <td className="invoice-date">
+                        {overdue ? (
+                          <span className="invoice-overdue">
+                            Overdue · {formatDisplayDate(row.due_date ?? "")}
+                          </span>
+                        ) : row.due_date ? (
+                          formatDisplayDate(row.due_date)
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    ) : null}
+                    {showColumn("amount") ? (
+                      <td className="invoice-amount">
+                        {typeof amount === "string"
+                          ? formatIndianRupees(amount)
+                          : "—"}
+                      </td>
+                    ) : null}
+                    {showColumn("paid") ? (
+                      <td className="invoice-amount">
+                        {paidAmount === undefined
+                          ? "—"
+                          : formatIndianRupees(paidAmount)}
+                      </td>
+                    ) : null}
+                    {showColumn("balance") ? (
+                      <td className="invoice-amount">
+                        {row.balance !== undefined && row.balance !== null
+                          ? formatIndianRupees(row.balance)
+                          : "—"}
+                      </td>
+                    ) : null}
+                    {showColumn("status") ? (
+                      <td>
+                        <span
+                          className={`status-chip invoice-status ${pendingApproval ? "pending" : row.status}`}
+                        >
+                          <span aria-hidden="true">
+                            {row.status === "issued"
+                              ? "✓"
+                              : row.status === "cancelled"
+                                ? "×"
+                                : "○"}
+                          </span>
+                          {pendingApproval
+                            ? "Pending Approval"
+                            : row.status[0].toUpperCase() +
+                              row.status.slice(1)}
                         </span>
-                      ) : row.due_date ? (
-                        formatDisplayDate(row.due_date)
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="invoice-amount">
-                      {typeof amount === "string"
-                        ? formatIndianRupees(amount)
-                        : "—"}
-                    </td>
-                    <td className="invoice-amount">
-                      {paidAmount === undefined
-                        ? "—"
-                        : formatIndianRupees(paidAmount)}
-                    </td>
-                    <td className="invoice-amount">
-                      {row.balance !== undefined && row.balance !== null
-                        ? formatIndianRupees(row.balance)
-                        : "—"}
-                    </td>
-                    <td>
-                      <span
-                        className={`status-chip invoice-status ${pendingApproval ? "pending" : row.status}`}
-                      >
-                        <span aria-hidden="true">
-                          {row.status === "issued"
-                            ? "✓"
-                            : row.status === "cancelled"
-                              ? "×"
-                              : "○"}
+                      </td>
+                    ) : null}
+                    {showColumn("payment_status") ? (
+                      <td>
+                        <span
+                          className={`status-chip invoice-payment-status ${paidStatus.toLowerCase().replaceAll(" ", "-")}`}
+                        >
+                          {paidStatus}
                         </span>
-                        {pendingApproval
-                          ? "Pending Approval"
-                          : row.status[0].toUpperCase() + row.status.slice(1)}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`status-chip invoice-payment-status ${paidStatus.toLowerCase().replaceAll(" ", "-")}`}
-                      >
-                        {paidStatus}
-                      </span>
-                    </td>
+                      </td>
+                    ) : null}
                     <td>
                       <details className="invoice-row-menu">
                         <summary
