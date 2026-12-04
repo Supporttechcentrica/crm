@@ -1042,7 +1042,6 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [previousCursors, setPreviousCursors] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(25);
-  const [density, setDensity] = useState<"comfortable" | "compact">("compact");
   const [activeTab, setActiveTab] = useState<InvoiceTab>("all");
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<InvoiceSortKey>("latest");
@@ -1641,23 +1640,6 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               ))}
             </select>
           </label>
-          <div
-            className="invoice-density"
-            role="group"
-            aria-label="Row density"
-          >
-            <span>Rows</span>
-            {(["comfortable", "compact"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={density === value}
-                onClick={() => setDensity(value)}
-              >
-                {value === "comfortable" ? "Comfortable" : "Compact"}
-              </button>
-            ))}
-          </div>
         </div>
       ) : null}
 
@@ -1761,7 +1743,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         </div>
       ) : (
         <div
-          className={`invoice-table-scroll ${density === "compact" ? "is-compact" : ""}`}
+          className="invoice-table-scroll is-compact"
         >
           <table className="invoice-table">
             <thead>
@@ -2077,6 +2059,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         <EmailDialog
           companyId={companyId}
           documentId={emailDocument.id}
+          documentType={emailDocument.document_type}
           defaultEmail={emailDocument.party?.email}
           onClose={() => setEmailDocument(null)}
         />
@@ -2273,11 +2256,13 @@ function SharesList({
 function EmailDialog({
   companyId,
   documentId,
+  documentType,
   defaultEmail,
   onClose,
 }: {
   companyId: string;
   documentId: string;
+  documentType: string;
   defaultEmail?: string | null;
   onClose: () => void;
 }) {
@@ -2285,17 +2270,23 @@ function EmailDialog({
   const [busy, setBusy] = useState(false);
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [uploadOutcome, setUploadOutcome] = useState<boolean | null>(null);
   const [queued, setQueued] = useState<SalesShare | null>(null);
   const [conflict, setConflict] = useState("");
   const [countdown, setCountdown] = useState<number | null>(null);
   const keyRef = useRef<string | null>(null);
   const addressRef = useRef<string>(override);
 
-  const effectiveAddress = override.trim() || defaultEmail || "";
+  const sendsPreviewPdf = documentType === "sales_invoice";
+  const hasDefaultEmail = Boolean(defaultEmail?.trim());
+  const allowOverride = !sendsPreviewPdf || !hasDefaultEmail;
+  const effectiveAddress =
+    (allowOverride ? override.trim() : "") || defaultEmail?.trim() || "";
   const hint =
     effectiveAddress && !isValidEmail(effectiveAddress)
       ? "Enter an address in name@example.com format."
       : "";
+  const canSend = Boolean(effectiveAddress && isValidEmail(effectiveAddress));
 
   useEffect(() => {
     if (countdown === null || countdown <= 0) return;
@@ -2358,23 +2349,56 @@ function EmailDialog({
     setServerErrors([]);
     setConflict("");
     setMessage("");
-    if (override.trim() !== addressRef.current) {
-      addressRef.current = override.trim();
-      keyRef.current = null;
-    }
-    if (!keyRef.current) keyRef.current = newIdempotencyKey();
+    setUploadOutcome(null);
 
     setBusy(true);
     try {
       const source = await getSalesDataSource();
-      const result = await source.email(
-        companyId,
-        documentId,
-        effectiveAddress ? { email: effectiveAddress } : {},
-        keyRef.current,
-      );
-      setQueued(result);
-      setMessage("Email queued.");
+      if (sendsPreviewPdf) {
+        const document = await source.get(companyId, documentId);
+        const { pdfInput, seller } = await loadSalesPdfContext(
+          document,
+          companyId,
+        );
+        const html = await buildFrontendDocumentPdfHtml(
+          pdfInput,
+          seller,
+          companyId,
+        );
+        const pdf = await generateFrontendPdfBlob(html);
+        const filename = pdfFilename(
+          document.document_number ?? document.number,
+          "invoice",
+        );
+        const upload = await uploadGeneratedPdf(
+          companyId,
+          pdf,
+          filename,
+          "invoice",
+          documentId,
+          hasDefaultEmail ? undefined : effectiveAddress,
+        );
+        setUploadOutcome(upload.emailSent);
+        setMessage(
+          upload.emailSent
+            ? "Invoice emailed with the print-preview layout."
+            : "Preview PDF uploaded, but no email was sent because no recipient is available.",
+        );
+      } else {
+        if (override.trim() !== addressRef.current) {
+          addressRef.current = override.trim();
+          keyRef.current = null;
+        }
+        if (!keyRef.current) keyRef.current = newIdempotencyKey();
+        const result = await source.email(
+          companyId,
+          documentId,
+          effectiveAddress ? { email: effectiveAddress } : {},
+          keyRef.current,
+        );
+        setQueued(result);
+        setMessage("Email queued.");
+      }
     } catch (caught) {
       if (caught instanceof ApiError) {
         if (caught.status === 409) {
@@ -2415,7 +2439,7 @@ function EmailDialog({
   return (
     <div className="sx-modal-backdrop" role="presentation">
       <div
-        className="sx-modal"
+        className="sx-modal sx-email-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="email-title"
@@ -2427,28 +2451,47 @@ function EmailDialog({
           <div>
             <h2 id="email-title">Email document</h2>
             <p className="sx-muted-text">
-              Queue a document email to your customer.
+              Send a PDF copy of this document to your customer.
             </p>
           </div>
         </div>
         <div className="sx-modal-body">
           <div className="sx-recipient">
-            <span className="sx-recipient-label">Default address</span>
-            <strong>{defaultEmail || "No party email"}</strong>
+            <span className="sx-recipient-label">Default recipient</span>
+            <strong>
+              {defaultEmail || "No email saved for this customer"}
+            </strong>
+          </div>
+          <div className="sx-email-attachment">
+            <Icon name="file" />
+            <span>
+              {sendsPreviewPdf
+                ? "The invoice print-preview PDF will be attached"
+                : "PDF document attached automatically"}
+            </span>
           </div>
           <label className="sx-field">
             <span>Email override</span>
             <input
               type="email"
               aria-label="Email override"
+              placeholder="name@example.com"
               value={override}
+              disabled={!allowOverride}
               onChange={(event) => {
                 setOverride(event.target.value);
                 keyRef.current = null;
               }}
             />
             <small className={hint ? "sx-field-error" : "sx-field-hint"}>
-              {hint || "The server is authoritative for address validation."}
+              {hint ||
+                (sendsPreviewPdf
+                  ? hasDefaultEmail
+                    ? "The preview-matched PDF will go to the customer's saved email."
+                    : "Enter an email address; it will be used only if the customer has no saved email."
+                  : defaultEmail
+                    ? "Leave blank to use the default recipient."
+                    : "Enter an email address to send this document.")}
             </small>
           </label>
           {serverErrors.map((item) => (
@@ -2472,7 +2515,16 @@ function EmailDialog({
             </div>
           ) : null}
           {message ? (
-            <p role="status" className="sx-alert is-info">
+            <p
+              role="status"
+              className={`sx-alert ${
+                uploadOutcome === true
+                  ? "is-success"
+                  : uploadOutcome === false
+                    ? "is-warning"
+                    : "is-info"
+              }`}
+            >
               {message}
             </p>
           ) : null}
@@ -2511,7 +2563,9 @@ function EmailDialog({
             <button
               type="button"
               className="sx-btn sx-btn-primary"
-              disabled={busy || (countdown !== null && countdown > 0)}
+              disabled={
+                busy || !canSend || (countdown !== null && countdown > 0)
+              }
               onClick={() => void submit()}
             >
               {busy ? "Sending…" : "Send email"}
@@ -3555,6 +3609,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         <EmailDialog
           companyId={companyId}
           documentId={document.id}
+          documentType={document.document_type}
           defaultEmail={document.party?.email}
           onClose={() => setEmailOpen(false)}
         />

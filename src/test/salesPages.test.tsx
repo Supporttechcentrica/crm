@@ -171,6 +171,28 @@ const issuedDocument: SalesDocument = {
   totals: { subtotal: "1000.00", tax_total: "180.00", grand_total: "1180.00" },
 };
 
+const invoiceWithLines: SalesDocument = {
+  ...issuedDocument,
+  lines: [
+    {
+      id: "line-1",
+      variant_id: "v-1",
+      variant: { id: "v-1", name: "Consulting", tracking_mode: "none" },
+      description: "Consulting hours",
+      quantity: "2.000",
+      unit_price: "500.00",
+      discount_percent: "0.00",
+      hsn_sac_code: "998313",
+      taxable_value: "1000.00",
+      cgst_amount: "90.00",
+      sgst_amount: "90.00",
+      igst_amount: "0.00",
+      cess_amount: "0.00",
+      line_total: "1180.00",
+    },
+  ],
+};
+
 const draftDocument: SalesDocument = {
   ...issuedDocument,
   status: "draft",
@@ -781,10 +803,8 @@ describe("sales screens", () => {
     expect(await screen.findByLabelText("Document type")).toHaveValue(
       "sales_invoice",
     );
-    expect(screen.getByRole("button", { name: "Compact" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.queryByRole("button", { name: "Compact" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comfortable" })).not.toBeInTheDocument();
     expect(mocks.list).toHaveBeenLastCalledWith(
       "C-1",
       expect.objectContaining({ document_type: "sales_invoice" }),
@@ -2542,6 +2562,7 @@ it("shows email and WhatsApp output actions only for issued documents", async ()
 it("emails with default and override addresses and blocks double submit", async () => {
   mocks.get.mockResolvedValue({
     ...issuedDocument,
+    document_type: "sales_quote",
     party: {
       id: "party-1",
       display_name: "Customer",
@@ -2577,9 +2598,121 @@ it("emails with default and override addresses and blocks double submit", async 
   expect(await screen.findByText(/Queued delivery/)).toBeVisible();
 });
 
+it("requires a valid recipient before allowing an email send", async () => {
+  mocks.get.mockResolvedValue(invoiceWithLines);
+  mocks.sellerSettings.mockImplementation(async (path: string) => {
+    if (path === "/api/v1/company") {
+      return {
+        data: {
+          legal_name: "Example Company",
+          gstin: "27AAAAA0000A1Z5",
+          address: "1 Business Road",
+          city: "Mumbai",
+          state_code: "27",
+          postal_code: "400001",
+        },
+      };
+    }
+    if (path === "/api/v1/company/seller-settings") {
+      return { data: { seller_settings: {} } };
+    }
+    return { data: {} };
+  });
+  mocks.uploadGeneratedPdf.mockResolvedValue({
+    id: "saved-invoice",
+    emailSent: true,
+  });
+  renderDetail(["output.manage"]);
+  await screen.findByText("SI-2026-27-000001");
+  fireEvent.click(screen.getByText("Share"));
+  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+
+  const send = screen.getByRole("button", { name: "Send email" });
+  expect(send).toBeDisabled();
+  expect(
+    screen.getByText(
+      "Enter an email address; it will be used only if the customer has no saved email.",
+    ),
+  ).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText("Email override"), {
+    target: { value: "recipient@example.com" },
+  });
+  expect(send).toBeEnabled();
+  fireEvent.click(send);
+  expect(
+    await screen.findByText("Invoice emailed with the print-preview layout."),
+  ).toBeVisible();
+  expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
+    "C-1",
+    expect.any(Blob),
+    "SI-2026-27-000001.pdf",
+    "invoice",
+    "doc-1",
+    "recipient@example.com",
+  );
+  const [invoiceHtml] = mocks.generatePdfBlob.mock.calls[0] as [string];
+  expect(invoiceHtml).toContain("Example Company");
+  expect(invoiceHtml).toContain("TAX INVOICE");
+  expect(mocks.email).not.toHaveBeenCalled();
+});
+
+it("emails an invoice to its saved recipient using the print-preview PDF", async () => {
+  mocks.get.mockResolvedValue({
+    ...invoiceWithLines,
+    party: {
+      id: "party-1",
+      display_name: "Customer",
+      email: "owner@example.com",
+    },
+  });
+  mocks.sellerSettings.mockImplementation(async (path: string) => {
+    if (path === "/api/v1/company") {
+      return {
+        data: {
+          legal_name: "Example Company",
+          gstin: "27AAAAA0000A1Z5",
+          address: "1 Business Road",
+          city: "Mumbai",
+          state_code: "27",
+          postal_code: "400001",
+        },
+      };
+    }
+    if (path === "/api/v1/company/seller-settings") {
+      return { data: { seller_settings: {} } };
+    }
+    return { data: {} };
+  });
+  mocks.uploadGeneratedPdf.mockResolvedValue({
+    id: "saved-invoice",
+    emailSent: true,
+  });
+  renderDetail(["output.manage"]);
+  await screen.findByText("SI-2026-27-000001");
+  fireEvent.click(screen.getByText("Share"));
+  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+
+  expect(screen.getByLabelText("Email override")).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Send email" }));
+  expect(
+    await screen.findByText("Invoice emailed with the print-preview layout."),
+  ).toBeVisible();
+  expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
+    "C-1",
+    expect.any(Blob),
+    "SI-2026-27-000001.pdf",
+    "invoice",
+    "doc-1",
+    undefined,
+  );
+  expect(mocks.email).not.toHaveBeenCalled();
+});
+
 it("shows email 409 and 429 paths without auto replay", async () => {
   mocks.get.mockResolvedValue({
     ...issuedDocument,
+    document_type: "sales_quote",
     party: {
       id: "party-1",
       display_name: "Customer",
@@ -2608,7 +2741,15 @@ it("shows email 409 and 429 paths without auto replay", async () => {
 
 it("polls shares every 10 seconds and stops on sent", async () => {
   vi.useFakeTimers();
-  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_quote",
+    party: {
+      id: "party-1",
+      display_name: "Customer",
+      email: "owner@example.com",
+    },
+  });
   mocks.email.mockResolvedValue({
     id: "share-1",
     channel: "email",
@@ -3096,7 +3237,10 @@ it("clears unsaved sales builder fields when the company changes", async () => {
 
 it("aborts pending share polling and clears share state on company switch", async () => {
   vi.useFakeTimers();
-  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    document_type: "sales_quote",
+  });
   mocks.email.mockResolvedValue({
     id: "share-queued",
     channel: "email",

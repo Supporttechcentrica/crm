@@ -31,11 +31,13 @@ export async function uploadGeneratedPdf(
   filename: string,
   documentType: PdfDocumentType,
   documentId: string,
+  email?: string,
 ): Promise<{ id: string; emailSent: boolean }> {
   const form = new FormData();
   form.append("file", pdf, filename);
   form.append("document_type", documentType);
   form.append("document_id", documentId);
+  if (email?.trim()) form.append("email", email.trim());
   const response = await apiUpload<unknown>(
     "/api/v1/documents/pdf-upload",
     form,

@@ -1,0 +1,513 @@
+/* ==========================================================================
+   Sidebar + mobile drawer
+   Scoped with .shell-v2 (added in AppShell) so it overrides older sidebar
+   rules without !important. Breakpoint (860px) must match MOBILE_QUERY in
+   AppShell.tsx.
+   ========================================================================== */
+
+/* ---- sidebar palette (follows the app's light / dark theme) ---- */
+.app-shell.shell-v2 {
+  --sb-bg: #e8def5;
+  --sb-border: #ebe8f5;
+  --sb-text: #5b6475;
+  --sb-text-hover: #1b1630;
+  --sb-label: #8a8fa3;
+  --sb-hover: #f5f2ff;
+  --sb-active-bg: #eee7ff;
+  --sb-active-text: #5b2fd6;
+  --sb-marker: #7a3cff;
+  --sb-badge-bg: #f0ecfb;
+  --sb-danger: #c62828;
+  --sb-danger-bg: #fdecec;
+}
+
+:root[data-theme="dark"] .app-shell.shell-v2 {
+  --sb-bg: #151224;
+  --sb-border: #262239;
+  --sb-text: #a8a3c2;
+  --sb-text-hover: #f3f0ff;
+  --sb-label: #7a7596;
+  --sb-hover: rgb(255 255 255 / 6%);
+  --sb-active-bg: rgb(139 92 255 / 18%);
+  --sb-active-text: #d4c5ff;
+  --sb-marker: #9b7bff;
+  --sb-badge-bg: rgb(255 255 255 / 8%);
+  --sb-danger: #ff8f8f;
+  --sb-danger-bg: rgb(255 90 90 / 12%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .app-shell.shell-v2 {
+    --sb-bg: #151224;
+    --sb-border: #262239;
+    --sb-text: #a8a3c2;
+    --sb-text-hover: #f3f0ff;
+    --sb-label: #7a7596;
+    --sb-hover: rgb(255 255 255 / 6%);
+    --sb-active-bg: rgb(139 92 255 / 18%);
+    --sb-active-text: #d4c5ff;
+    --sb-marker: #9b7bff;
+    --sb-badge-bg: rgb(255 255 255 / 8%);
+    --sb-danger: #ff8f8f;
+    --sb-danger-bg: rgb(255 90 90 / 12%);
+  }
+}
+
+.app-shell.shell-v2 {
+  --sb-w: 224px;
+  --sb-w-collapsed: 68px;
+  --sb-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: var(--sb-w) minmax(0, 1fr);
+  transition: grid-template-columns 220ms var(--sb-ease);
+}
+
+.app-shell.shell-v2.is-collapsed {
+  grid-template-columns: var(--sb-w-collapsed) minmax(0, 1fr);
+}
+
+.app-shell.shell-v2 > .main-content {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  margin-left: 0;
+}
+
+/* ---- sidebar shell: pinned to the viewport on desktop ---- */
+.app-shell.shell-v2 > .sidebar {
+  position: fixed;
+  z-index: 20;
+  inset: 0 auto 0 0;
+  display: flex;
+  overflow: hidden;
+  width: var(--sb-w);
+  height: 100vh;
+  height: 100dvh;
+  flex-direction: column;
+  padding: 0;
+  border-right: 1px solid var(--sb-border);
+  background: color-mix(in srgb, var(--sb-bg) 84%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+  box-shadow: 8px 0 24px rgb(34 22 62 / 6%);
+  transition: width 220ms var(--sb-ease);
+}
+
+.app-shell.shell-v2.is-collapsed > .sidebar {
+  width: var(--sb-w-collapsed);
+}
+
+.shell-v2 .brand-wrap {
+  display: flex;
+  height: 56px;
+  flex: none;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.shell-v2 .brand-toggle {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  height: 40px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
+}
+
+.shell-v2 .brand-toggle:hover {
+  background: var(--sb-hover);
+}
+
+.shell-v2 .brand-toggle:focus-visible,
+.shell-v2 .nav-link:focus-visible,
+.shell-v2 .mobile-menu-button:focus-visible {
+  outline: 2px solid var(--sb-marker);
+  outline-offset: 2px;
+}
+
+.shell-v2 .brand-logo {
+  width: auto;
+  max-width: 100%;
+  height: 40px;
+  object-fit: contain;
+}
+
+.shell-v2 .brand-mark img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+/* ---- navigation ---- */
+.shell-v2 .nav {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 9px;
+  scrollbar-width: none; /* looks fixed; still reachable on very short screens */
+}
+
+.shell-v2 .nav::-webkit-scrollbar {
+  display: none;
+}
+
+/* short laptop screens: tighten so everything fits without scrolling */
+@media (min-width: 861px) and (max-height: 760px) {
+  .shell-v2 .nav-link {
+    min-height: 34px;
+  }
+
+  .shell-v2 .nav-group + .nav-group {
+    margin-top: 6px;
+  }
+
+  .shell-v2 .nav-group-label {
+    padding: 4px 12px;
+  }
+}
+
+.shell-v2 .nav-group {
+  display: grid;
+  gap: 2px;
+}
+
+.shell-v2 .nav-group + .nav-group {
+  margin-top: 7px;
+}
+
+.shell-v2 .nav-group-label {
+  padding: 4px 10px;
+  color: var(--sb-label);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.shell-v2 .nav-link {
+  position: relative;
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--sb-text);
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 550;
+  text-align: left;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.shell-v2 .nav-link:hover {
+  color: var(--sb-text-hover);
+  background: var(--sb-hover);
+}
+
+.shell-v2 .nav-link.active {
+  border: 0;
+  color: var(--sb-active-text);
+  background: var(--sb-active-bg);
+  box-shadow: none;
+  font-weight: 650;
+}
+
+/* active marker grows in from the middle */
+.shell-v2 .nav-link::before {
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--sb-marker);
+  content: "";
+  transform: scaleY(0);
+  transition: transform 200ms var(--sb-ease);
+}
+
+.shell-v2 .nav-link.active::before {
+  transform: scaleY(1);
+}
+
+.shell-v2 .nav-icon {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  transition: transform 180ms var(--sb-ease);
+}
+
+.shell-v2 .nav-icon [data-nav-icon] {
+  display: grid;
+}
+
+.shell-v2 .nav-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.shell-v2 .nav-link:hover .nav-icon {
+  transform: translateX(2px);
+}
+
+.shell-v2 .nav-link.active:hover .nav-icon {
+  transform: none;
+}
+
+.shell-v2 .nav-link-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-v2 .nav-link-label,
+.shell-v2 .nav-group-label {
+  animation: sidebar-fade 200ms ease-out both;
+}
+
+.shell-v2 .prototype-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--sb-label);
+  background: var(--sb-badge-bg);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.shell-v2 .nav-sign-out {
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  margin-top: auto;
+  border: 0;
+  background-color: color-mix(in srgb, var(--sb-bg) 84%, transparent);
+}
+
+.shell-v2 .nav-sign-out:hover {
+  color: var(--sb-danger);
+  background-color: color-mix(in srgb, var(--sb-bg) 84%, transparent);
+  background-image: linear-gradient(var(--sb-danger-bg), var(--sb-danger-bg));
+}
+
+/* ---- icon-only (desktop collapsed) ---- */
+.shell-v2.is-collapsed .brand-wrap {
+  justify-content: center;
+  padding: 0;
+}
+
+.shell-v2.is-collapsed .brand-toggle {
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+}
+
+.shell-v2.is-collapsed .nav {
+  align-items: center;
+  gap: 6px;
+}
+
+.shell-v2.is-collapsed .nav-group {
+  position: relative;
+  justify-items: center;
+  gap: 6px;
+}
+
+.shell-v2.is-collapsed .nav-group + .nav-group {
+  margin-top: 0;
+}
+
+/* divider sits in the middle of the gap, so every icon keeps the same pitch */
+.shell-v2.is-collapsed .nav-group + .nav-group::before {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 20px;
+  height: 1px;
+  margin-left: -10px;
+  background: var(--sb-border);
+  content: "";
+}
+
+.shell-v2.is-collapsed .nav-link {
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
+.shell-v2.is-collapsed .nav-link::before {
+  top: 8px;
+  bottom: 8px;
+  left: -16px;
+}
+
+.shell-v2.is-collapsed .nav-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.shell-v2.is-collapsed .nav-link:hover .nav-icon {
+  transform: none;
+}
+
+.shell-v2.is-collapsed .nav-sign-out {
+  width: 36px;
+}
+
+/* short screens: same even rhythm, just tighter, so it still fits */
+@media (min-width: 861px) and (max-height: 700px) {
+  .shell-v2.is-collapsed .nav,
+  .shell-v2.is-collapsed .nav-group {
+    gap: 4px;
+  }
+
+  .shell-v2.is-collapsed .nav-group + .nav-group::before {
+    top: -3px;
+  }
+
+  .shell-v2.is-collapsed .nav-link,
+  .shell-v2.is-collapsed .nav-sign-out {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+  }
+}
+
+/* ---- mobile bar + backdrop (hidden on desktop) ---- */
+.shell-v2 .mobile-bar {
+  display: none;
+}
+
+@keyframes sidebar-fade {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sidebar-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---- mobile: off-canvas drawer ---- */
+@media (max-width: 860px) {
+  .app-shell.shell-v2 {
+    display: block;
+  }
+
+  .app-shell.shell-v2 > .sidebar {
+    position: fixed;
+    z-index: 50;
+    inset: 0 auto 0 0;
+    width: min(84vw, 300px);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 240ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s linear 240ms;
+  }
+
+  .app-shell.shell-v2.is-nav-open > .sidebar {
+    box-shadow: 0 20px 50px rgb(15 18 30 / 28%);
+    transform: none;
+    visibility: visible;
+    transition:
+      transform 240ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s;
+  }
+
+  .shell-v2 .sidebar-backdrop {
+    position: fixed;
+    z-index: 45;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    background: rgb(15 18 30 / 45%);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    animation: sidebar-backdrop-in 200ms ease-out both;
+  }
+
+  .shell-v2 .mobile-bar {
+    position: sticky;
+    z-index: 15;
+    top: 8px;
+    display: flex;
+    height: 56px;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+  }
+
+  .shell-v2 .mobile-menu-button {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 10px;
+    color: var(--color-text);
+    background: var(--color-surface);
+    cursor: pointer;
+  }
+
+  .shell-v2 .mobile-menu-button svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .shell-v2 .mobile-bar-logo {
+    width: auto;
+    height: 28px;
+    object-fit: contain;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.shell-v2,
+  .app-shell.shell-v2 * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

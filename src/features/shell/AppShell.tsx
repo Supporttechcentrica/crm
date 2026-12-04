@@ -11,6 +11,7 @@ import { can, type Permission } from "../../shared/permissions";
 import { useTheme } from "../../shared/theme";
 import { ThemeControl } from "../../shared/ThemeControl";
 import { AppTopbar, type TopbarCompany } from "./topbar";
+import "./sidebar.css";
 
 export { DashboardPage } from "./DashboardPage";
 
@@ -402,6 +403,21 @@ function SessionTimeRemaining({ expiresAt }: { expiresAt?: string | null }) {
   );
 }
 
+const MOBILE_QUERY = "(max-width: 860px)"; // keep in sync with sidebar.css
+
+function useIsMobile(): boolean {
+  const [isMobile, setIsMobile] = useState(
+    () => window.matchMedia(MOBILE_QUERY).matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia(MOBILE_QUERY);
+    const update = () => setIsMobile(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return isMobile;
+}
+
 export function AppShell({
   userName,
   userEmail,
@@ -419,6 +435,14 @@ export function AppShell({
   const { resolved: theme, setChoice } = useTheme();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  // The drawer is open only for the path it was opened on, so navigating
+  // (or leaving the mobile layout) closes it without any extra effect.
+  const [drawerPath, setDrawerPath] = useState<string | null>(null);
+  const isMobile = useIsMobile();
+  const drawerOpen = isMobile && drawerPath === location.pathname;
+  const iconOnly = collapsed && !isMobile;
+  const closeDrawer = () => setDrawerPath(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
   const page =
     pageDetails[location.pathname] ??
@@ -481,6 +505,23 @@ export function AppShell({
     heading?.focus({ preventScroll: true });
   }, [location.pathname, page.title]);
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    navLinkRefs.current[0]?.focus();
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setDrawerPath(null);
+      menuButtonRef.current?.focus();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [drawerOpen]);
+
   const onNavKeyDown = (
     event: KeyboardEvent<HTMLAnchorElement>,
     index: number,
@@ -509,21 +550,31 @@ export function AppShell({
   let navIndex = 0;
 
   return (
-    <div className={`app-shell${collapsed ? " is-collapsed" : ""}`}>
+    <div
+      className={`app-shell shell-v2${iconOnly ? " is-collapsed" : ""}${drawerOpen ? " is-nav-open" : ""}`}
+    >
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      <aside className="sidebar">
+      <aside className="sidebar" id="app-sidebar">
         <div className="brand-wrap">
           <button
             type="button"
             className="brand-toggle"
-            aria-label={collapsed ? "Expand menu" : "Collapse menu"}
-            aria-expanded={!collapsed}
-            title={collapsed ? "Expand menu" : "Collapse menu"}
-            onClick={() => setCollapsed((value) => !value)}
+            aria-label={
+              isMobile
+                ? "Close menu"
+                : iconOnly
+                  ? "Expand menu"
+                  : "Collapse menu"
+            }
+            aria-expanded={isMobile ? undefined : !iconOnly}
+            title={isMobile ? "Close menu" : iconOnly ? "Expand menu" : "Collapse menu"}
+            onClick={() =>
+              isMobile ? closeDrawer() : setCollapsed((value) => !value)
+            }
           >
-            {!collapsed ? (
+            {!iconOnly ? (
               <img
                 className="brand-logo"
                 src="/centrica-one-logo.png"
@@ -553,7 +604,7 @@ export function AppShell({
             .filter((group) => group.items.length > 0)
             .map((group) => (
               <div className="nav-group" key={group.label}>
-                {!collapsed ? (
+                {!iconOnly ? (
                   <span className="nav-group-label">{group.label}</span>
                 ) : null}
                 {group.items.map((item) => {
@@ -562,8 +613,8 @@ export function AppShell({
                     <NavLink
                       key={item.to}
                       to={item.to}
-                      aria-label={collapsed ? item.label : undefined}
-                      title={collapsed ? item.label : undefined}
+                      aria-label={iconOnly ? item.label : undefined}
+                      title={iconOnly ? item.label : undefined}
                       className={({ isActive }) =>
                         isActive ? "nav-link active" : "nav-link"
                       }
@@ -571,14 +622,15 @@ export function AppShell({
                         navLinkRefs.current[index] = element;
                       }}
                       onKeyDown={(event) => onNavKeyDown(event, index)}
+                      onClick={closeDrawer}
                     >
                       <span className="nav-icon" aria-hidden="true">
                         <NavIcon name={item.icon} />
                       </span>
-                      {!collapsed ? (
+                      {!iconOnly ? (
                         <span className="nav-link-label">{item.label}</span>
                       ) : null}
-                      {!collapsed && item.prototype ? (
+                      {!iconOnly && item.prototype ? (
                         <span className="prototype-badge" aria-hidden="true">
                           Prototype
                         </span>
@@ -591,20 +643,53 @@ export function AppShell({
           <button
             type="button"
             className="nav-link nav-sign-out"
-            aria-label={collapsed ? "Sign out" : undefined}
+            aria-label={iconOnly ? "Sign out" : undefined}
             onClick={onLogout}
           >
             <span className="nav-icon" aria-hidden="true">
               <NavIcon name="signOut" />
             </span>
-            {!collapsed ? (
+            {!iconOnly ? (
               <span className="nav-link-label">Sign out</span>
             ) : null}
           </button>
         </nav>
       </aside>
+      {drawerOpen ? (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close menu"
+          tabIndex={-1}
+          onClick={closeDrawer}
+        />
+      ) : null}
 
       <main className="main-content" id="main-content">
+        <div className="mobile-bar">
+          <button
+            type="button"
+            ref={menuButtonRef}
+            className="mobile-menu-button"
+            aria-label="Open menu"
+            aria-controls="app-sidebar"
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerPath(location.pathname)}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <img className="mobile-bar-logo" src="/centrica-one-logo.png" alt="" />
+        </div>
         <AppTopbar
           trail={[
             {

@@ -117,7 +117,9 @@ describe("dashboard page", () => {
     expect(
       screen.getByRole("heading", { name: "Needs attention" }),
     ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Cash flow" })).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Cash flow" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Recent activity" }),
     ).toBeVisible();
@@ -128,8 +130,8 @@ describe("dashboard page", () => {
       screen.getByRole("heading", { name: "Receivables ageing" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("heading", { name: "Payables ageing" }),
-    ).toBeVisible();
+      screen.queryByRole("heading", { name: "Payables ageing" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Top Customers" }),
     ).toBeVisible();
@@ -262,7 +264,7 @@ describe("dashboard page", () => {
     ).toHaveAttribute("href", "/invoices?status=issued&attention=no-due-date");
   });
 
-  it("renders net cash flow for the selected period and preserves zero values", async () => {
+  it("keeps payables ageing and cash flow hidden when their metrics are available", async () => {
     stubDashboardMetrics({
       cash_flow: {
         available: true,
@@ -278,14 +280,27 @@ describe("dashboard page", () => {
           to_date: "2026-11-27",
         },
       },
+      payables_aging: {
+        available: true,
+        value: [
+          { bucket: "current", invoice_count: 1, amount: "840.00" },
+          { bucket: "1_30", invoice_count: 0, amount: "0.00" },
+          { bucket: "31_60", invoice_count: 0, amount: "0.00" },
+          { bucket: "61_90", invoice_count: 0, amount: "0.00" },
+          { bucket: "over_90", invoice_count: 0, amount: "0.00" },
+        ],
+      },
     });
 
     renderDashboard();
 
-    expect(await screen.findByText("No net change")).toBeVisible();
-    expect(screen.getAllByText("₹ 0.00").length).toBeGreaterThan(0);
-    expect(screen.getByText("Net posted journal movement.")).toBeVisible();
-    expect(screen.getByText("INR · 2026-11-01 to 2026-11-27")).toBeVisible();
+    await screen.findByRole("heading", { name: "Total Revenue" });
+    expect(
+      screen.queryByRole("heading", { name: "Payables ageing" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Cash flow" }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders normalized recent activity fields without exposing raw payloads", async () => {
@@ -341,71 +356,13 @@ describe("dashboard page", () => {
     expect(screen.queryByText(/sensitive_note|must not render/)).toBeNull();
   });
 
-  it("shows genuine empty states when supported feeds return empty arrays", async () => {
-    stubDashboardMetrics({
-      cash_flow: {
-        value: null,
-        available: false,
-        reason: "no_data_in_period",
-      },
-      recent_activity: { value: [], available: true },
-    });
-
+  it("shows the empty recent activity state", async () => {
     renderDashboard();
 
-    expect(
-      await screen.findByText("No posted data is available for this period."),
-    ).toBeVisible();
-    expect(screen.getByText("No activity for this period.")).toBeVisible();
-    expect(
-      screen.queryByText("The cash flow feed is not supported yet."),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("The recent activity feed is not supported yet."),
-    ).not.toBeInTheDocument();
+    expect(await screen.findByText("No activity for this period.")).toBeVisible();
   });
 
-  it("shows not-supported cash flow state from the API", async () => {
-    renderDashboard();
-
-    expect(
-      await screen.findByText("The cash flow feed is not supported yet."),
-    ).toBeVisible();
-    expect(
-      screen.queryByText("You do not have permission to view this metric."),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows permission-specific states instead of unsupported states", async () => {
-    stubDashboardMetrics({
-      cash_flow: {
-        value: null,
-        available: false,
-        reason: "permission_required",
-      },
-      recent_activity: {
-        value: null,
-        available: false,
-        reason: "permission_required",
-      },
-    });
-
-    renderDashboard();
-
-    expect(
-      await screen.findByText(
-        "You do not have permission to view this metric.",
-      ),
-    ).toBeVisible();
-    expect(
-      screen.queryByText("The cash flow feed is not supported yet."),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("The recent activity feed is not supported yet."),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows the existing loading treatment for both dashboard cards", () => {
+  it("keeps the removed widgets out of the dashboard loading state", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => new Promise<Response>(() => undefined)),
@@ -413,13 +370,15 @@ describe("dashboard page", () => {
 
     renderDashboard();
 
-    expect(screen.getByRole("heading", { name: "Cash flow" })).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Recent activity" }),
-    ).toBeVisible();
     expect(
       document.querySelector(".dashboard-body[aria-busy='true']"),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Payables ageing" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Cash flow" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the dashboard API error and retries the summary request", async () => {
@@ -445,7 +404,7 @@ describe("dashboard page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(
-      await screen.findByText("The cash flow feed is not supported yet."),
+      await screen.findByRole("heading", { name: "Total Revenue" }),
     ).toBeVisible();
     expect(
       fetchMock.mock.calls.filter(([input]) =>

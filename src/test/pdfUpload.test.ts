@@ -97,6 +97,31 @@ describe("generated PDF upload", () => {
     ).resolves.toEqual({ id: "saved-2", emailSent: true });
   });
 
+  it("sends an optional fallback recipient with the uploaded PDF", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ data: { id: "saved-3", email_sent: true } }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await uploadGeneratedPdf(
+      "C-7",
+      new Blob(["pdf bytes"], { type: "application/pdf" }),
+      "invoice.pdf",
+      "invoice",
+      "INV-4",
+      "  fallback@example.com ",
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.body as FormData).get("email")).toBe("fallback@example.com");
+  });
+
   it.each([
     ["invoice", "/api/v1/invoices/INV-4/documents"],
     ["purchase_invoice", "/api/v1/purchases/documents/PI-2/documents"],

@@ -27,7 +27,7 @@
    -------------------------------------------------------------------------- */
 
 @keyframes dbx-enter {
-  from { opacity: 0; transform: translateY(22px) scale(0.97); filter: blur(5px); }
+  from { opacity: 0; transform: translateY(22px) scale(0.97); filter: blur(2px); }
   to { opacity: 1; transform: none; filter: blur(0); }
 }
 
@@ -589,8 +589,8 @@
    -------------------------------------------------------------------------- */
 
 @keyframes dbx-scroll-in {
-  from { opacity: 0; transform: translateY(60px) scale(0.95); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
+  from { opacity: 0; transform: translateY(24px) scale(0.99); }
+  to { opacity: 1; transform: none; }
 }
 
 @supports (animation-timeline: view()) {
@@ -598,7 +598,7 @@
   .dashboard-body .dx-card.dx-invoices {
     animation: dbx-scroll-in linear backwards;
     animation-timeline: view();
-    animation-range: entry 0% entry 45%;
+    animation-range: entry 0% entry 35%;
   }
 }
 

@@ -3,7 +3,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
@@ -30,7 +29,6 @@ import {
   useRecentInvoices,
   type RecentInvoiceStatus,
 } from "./useRecentInvoices";
-import { getPaymentDataSource } from "../payments/paymentDataSource";
 import "../prototypes/executive.css";
 import "./dashboard.css";
 import "./dashboard-motion.css";
@@ -1348,99 +1346,6 @@ function AgingTable({
   );
 }
 
-function PayablesAgingView({
-  companyId,
-  asOfDate,
-  rows,
-  metric,
-}: {
-  companyId: string;
-  asOfDate: string;
-  rows?: AgingRow[];
-  metric: MetricState;
-}) {
-  const [drilldownResult, setDrilldownResult] = useState<{
-    key: string;
-    rows: Array<{
-      id: string;
-      number: string;
-      balance: string;
-      bucket?: string;
-    }>;
-  } | null>(null);
-  const hasBalance = Boolean(
-    rows &&
-    rows.length > 0 &&
-    Number(addMoney(...rows.map((row) => row.amount))) !== 0,
-  );
-  const drilldownKey = JSON.stringify([companyId, asOfDate]);
-  const currentDrilldown =
-    drilldownResult?.key === drilldownKey ? drilldownResult.rows : [];
-  const drilldownLoading =
-    metric.available && hasBalance && drilldownResult?.key !== drilldownKey;
-
-  useEffect(() => {
-    if (!metric.available || !hasBalance) return;
-    const controller = new AbortController();
-    void getPaymentDataSource()
-      .then((source) =>
-        source.outstanding(
-          companyId,
-          { direction: "payable", as_of_date: asOfDate, per_page: "5" },
-          controller.signal,
-        ),
-      )
-      .then((result) =>
-        setDrilldownResult({
-          key: drilldownKey,
-          rows: result.data.slice(0, 5).map((row) => ({
-            id: String(row.document_id ?? row.invoice_id ?? row.id ?? ""),
-            number:
-              row.document_number ??
-              row.number ??
-              (row.id !== undefined ? `#${row.id}` : "Payable"),
-            balance: row.balance ?? row.grand_total ?? row.total ?? "0.00",
-            bucket: row.aging_bucket,
-          })),
-        }),
-      )
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setDrilldownResult({ key: drilldownKey, rows: [] });
-        }
-      });
-    return () => controller.abort();
-  }, [asOfDate, companyId, drilldownKey, hasBalance, metric.available]);
-
-  return (
-    <>
-      <AgingTable
-        title="Payables ageing"
-        unit="bill"
-        rows={rows}
-        metric={metric}
-        emptyMessage="No outstanding payables in this aging view."
-        emptyDetail={`You have no open bills as of ${asOfDate}.`}
-      />
-      {hasBalance && drilldownLoading ? (
-        <p className="payables-open-status">Loading payable invoices…</p>
-      ) : hasBalance && currentDrilldown.length > 0 ? (
-        <section className="payables-open" aria-label="Open payable invoices">
-          <h3>Open invoices</h3>
-          <ul>
-            {currentDrilldown.map((row) => (
-              <li key={`${row.id}-${row.number}`}>
-                <span>{row.number}</span>
-                <strong>{formatIndianRupees(row.balance)}</strong>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </>
-  );
-}
-
 function NeedsAttentionView({
   metrics,
   canViewInvoices,
@@ -1576,136 +1481,6 @@ function NeedsAttentionView({
           );
         })}
       </ul>
-    </div>
-  );
-}
-
-const CASH_FLOW_GHOST_BARS: Array<[number, number]> = [
-  [42, 26],
-  [60, 38],
-  [36, 52],
-  [72, 44],
-  [54, 32],
-  [84, 58],
-  [66, 40],
-];
-
-function CashFlowPlaceholder({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="cf-ghost" role="status">
-      <div className="cf-top">
-        <span className="cf-badge">
-          <i aria-hidden="true" />
-          Coming soon
-        </span>
-        <span className="cf-legend" aria-hidden="true">
-          <span className="is-in">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M7 7l10 10M17 9v8H9" />
-            </svg>
-            Money in
-          </span>
-          <span className="is-out">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M7 17L17 7M9 7h8v8" />
-            </svg>
-            Money out
-          </span>
-        </span>
-      </div>
-
-      <div className="cf-chart" aria-hidden="true">
-        {CASH_FLOW_GHOST_BARS.map(([moneyIn, moneyOut], index) => (
-          <span
-            className="cf-group"
-            key={index}
-            style={{ "--i": index } as CSSProperties}
-          >
-            <i className="cf-bar is-in" style={{ height: `${moneyIn}%` }} />
-            <i className="cf-bar is-out" style={{ height: `${moneyOut}%` }} />
-          </span>
-        ))}
-      </div>
-
-      <div className="cf-copy">
-        <span className="cf-icon" aria-hidden="true">
-          <WidgetGlyph name="cash" />
-        </span>
-        <span>
-          <strong>{title}</strong>
-          <span>{children}</span>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function CashFlowView({
-  metric,
-  currency,
-  fromDate,
-  toDate,
-}: {
-  metric: DashboardSummaryMetrics["cash_flow"];
-  currency: string;
-  fromDate: string;
-  toDate: string;
-}) {
-  if (!metric.available) {
-    if (metric.reason === "not_supported") {
-      return (
-        <CashFlowPlaceholder title="Cash flow is on the way">
-          The cash flow feed is not supported yet.
-        </CashFlowPlaceholder>
-      );
-    }
-    return <UnavailableWidget metric={metric} />;
-  }
-  const netAmount = metric.value.amount;
-  const numericAmount = Number(netAmount);
-  const direction =
-    numericAmount > 0
-      ? "Cash increased"
-      : numericAmount < 0
-        ? "Cash decreased"
-        : "No net change";
-
-  return (
-    <div className="dashboard-cash-flow">
-      <p className="dashboard-cash-flow-period">
-        {currency} · {fromDate} to {toDate}
-      </p>
-      <div
-        className="dashboard-cash-flow-net"
-        role="status"
-        aria-label={`Net cash movement: ${formatIndianRupees(netAmount)}`}
-      >
-        <div className="dashboard-cash-flow-net-result">
-          <span>{direction}</span>
-          <strong>{formatIndianRupees(netAmount)}</strong>
-        </div>
-        {metric.value.basis ? <small>{metric.value.basis}</small> : null}
-      </div>
     </div>
   );
 }
@@ -2900,21 +2675,6 @@ function DashboardPageContent({
           ) : null}
         </DashboardWidget>
         <DashboardWidget
-          title="Payables ageing"
-          subtitle="Open bills by days past due"
-          icon="payables"
-          tone="payables"
-          size="half"
-          className="dashboard-ageing-widget dashboard-payables-widget"
-        >
-          <PayablesAgingView
-            companyId={data.meta.company_id}
-            asOfDate={data.meta.as_of_date}
-            rows={getAgingRows(metrics.payables_aging)}
-            metric={metrics.payables_aging}
-          />
-        </DashboardWidget>
-        <DashboardWidget
           title="Needs attention"
           subtitle="Items waiting on you"
           icon="alert"
@@ -2927,21 +2687,6 @@ function DashboardPageContent({
             canViewInvoices={
               permissionsAvailable && can("sales.view", permissions)
             }
-          />
-        </DashboardWidget>
-        <DashboardWidget
-          title="Cash flow"
-          subtitle="Net cash movement"
-          icon="cash"
-          tone="cash"
-          size="half"
-          className="dashboard-compact-widget"
-        >
-          <CashFlowView
-            metric={metrics.cash_flow}
-            currency={data.meta.currency}
-            fromDate={data.meta.from_date}
-            toDate={data.meta.to_date}
           />
         </DashboardWidget>
       </div>
@@ -3332,9 +3077,7 @@ export function DashboardSummaryView({
           {(
             [
               ["Receivables ageing", "half"],
-              ["Payables ageing", "half"],
               ["Needs attention", "half"],
-              ["Cash flow", "half"],
             ] as const
           ).map(([title, size]) => (
             <DashboardWidget key={title} title={title} size={size}>
