@@ -822,7 +822,7 @@ const listIconPaths = {
 export function SalesListPage({ permissions, companyId, role }: Props) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const requestedType = searchParams.get("document_type") ?? "all";
+  const requestedType = searchParams.get("document_type") ?? "sales_invoice";
   const typeParam = typeTabs.some((tab) => tab.value === requestedType)
     ? requestedType
     : historyOnlyDocumentTypes.includes(requestedType)

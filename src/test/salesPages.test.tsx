@@ -634,14 +634,17 @@ describe("sales screens", () => {
 
   it("renders list totals, filters, and cursor navigation", async () => {
     renderBuilder("/invoices");
-    expect(await screen.findByLabelText("Document type")).toHaveValue("all");
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(await screen.findByLabelText("Document type")).toHaveValue(
+      "sales_invoice",
+    );
     expect(screen.getByRole("button", { name: "Compact" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     expect(mocks.list).toHaveBeenLastCalledWith(
       "C-1",
-      expect.objectContaining({ document_type: "all" }),
+      expect.objectContaining({ document_type: "sales_invoice" }),
       expect.any(AbortSignal),
     );
     expect(await screen.findByText("SI-2026-27-000001")).toBeVisible();
@@ -750,6 +753,23 @@ describe("sales screens", () => {
     expect(await screen.findByText("SI-NO-DUE-DATE")).toBeVisible();
     expect(screen.queryByText("SI-2026-27-000001")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  });
+
+  it("defaults the invoice list to invoices", async () => {
+    renderSales("/invoices", null);
+
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith(
+        "C-1",
+        expect.objectContaining({ document_type: "sales_invoice" }),
+        expect.any(AbortSignal),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(await screen.findByLabelText("Document type")).toHaveValue(
+      "sales_invoice",
+    );
   });
 
   it("keeps delivery challans under all types without offering a filter", async () => {
