@@ -1,0 +1,658 @@
+/* ==========================================================================
+   Dashboard — motion & glow (single file, replaces dashboard-animations.css
+   and dashboard-fx.css). Import after dashboard.css.
+   Visual-only: no layout properties are changed.
+   Pairs with useDashboardFx.ts (spotlight, tilt, count-up).
+   ========================================================================== */
+
+@property --glow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.dashboard-body {
+  --glow: 122 60 255;
+  --glow-2: 11 177 214;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  position: relative;
+  isolation: isolate;
+}
+
+/* --------------------------------------------------------------------------
+   1. Entrance — one keyframe, staggered. fill-mode is "backwards" so the
+      finished animation never freezes a transform and blocks hover effects.
+   -------------------------------------------------------------------------- */
+
+@keyframes dbx-enter {
+  from { opacity: 0; transform: translateY(22px) scale(0.97); filter: blur(5px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+
+@keyframes dbx-slide {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: none; }
+}
+
+.dashboard-body > *,
+.dashboard-body .dx-trio > *,
+.dashboard-body .dashboard-layout > * {
+  animation: dbx-enter 650ms var(--ease) backwards;
+}
+
+.dashboard-body > :nth-child(2) { animation-delay: 80ms; }
+.dashboard-body > :nth-child(3) { animation-delay: 160ms; }
+.dashboard-body > :nth-child(4) { animation-delay: 240ms; }
+.dashboard-body > :nth-child(5) { animation-delay: 320ms; }
+.dashboard-body .dx-trio > :nth-child(1),
+.dashboard-body .dashboard-layout > :nth-child(1) { animation-delay: 260ms; }
+.dashboard-body .dx-trio > :nth-child(2),
+.dashboard-body .dashboard-layout > :nth-child(2) { animation-delay: 340ms; }
+.dashboard-body .dx-trio > :nth-child(3),
+.dashboard-body .dashboard-layout > :nth-child(3) { animation-delay: 420ms; }
+.dashboard-body .dashboard-layout > :nth-child(4) { animation-delay: 500ms; }
+
+:is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list) > * {
+  animation: dbx-slide 550ms var(--ease) backwards;
+  animation-delay: 450ms;
+}
+.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list) > :nth-child(2) { animation-delay: 520ms; }
+.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list) > :nth-child(3) { animation-delay: 590ms; }
+.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list) > :nth-child(4) { animation-delay: 660ms; }
+.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list) > :nth-child(n + 5) { animation-delay: 730ms; }
+
+/* --------------------------------------------------------------------------
+   2. Ambient background — static aurora that follows the cursor,
+      plus a one-time scan line on load
+   -------------------------------------------------------------------------- */
+
+@keyframes dbx-scan {
+  0% { top: -160px; opacity: 1; }
+  85% { opacity: 1; }
+  100% { top: 100%; opacity: 0; }
+}
+
+.dashboard-body::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(520px circle at var(--gx, 50%) var(--gy, 12%), rgb(var(--glow) / 15%), transparent 65%),
+    radial-gradient(42% 26% at 10% 6%, rgb(var(--glow-2) / 14%), transparent 70%),
+    radial-gradient(44% 30% at 94% 40%, rgb(var(--glow) / 13%), transparent 70%);
+  content: "";
+  pointer-events: none;
+}
+
+.dashboard-body::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  height: 150px;
+  border-bottom: 1px solid rgb(var(--glow) / 90%);
+  background: linear-gradient(180deg, transparent, rgb(var(--glow) / 32%));
+  box-shadow: 0 10px 44px rgb(var(--glow) / 50%);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  animation: dbx-scan 1800ms cubic-bezier(0.55, 0, 0.35, 1) 150ms 1 both;
+}
+
+/* --------------------------------------------------------------------------
+   3. Hero — welcome banner and revenue card (the only always-on motion)
+   -------------------------------------------------------------------------- */
+
+@keyframes dbx-drift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes dbx-sheen {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  55%, 100% { transform: translateX(260%) skewX(-18deg); }
+}
+
+@keyframes dbx-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+
+@keyframes dbx-particles {
+  to { background-position: 0 -140px; }
+}
+
+@keyframes dbx-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes dbx-text-sheen {
+  from { background-position: 200% 0; }
+  to { background-position: -100% 0; }
+}
+
+.dashboard-body .dashboard-welcome {
+  position: relative;
+  background: linear-gradient(112deg, #7a3cff, #a51df1, #4f46e5, #7a3cff);
+  background-size: 300% 300%;
+  box-shadow: 0 14px 38px -14px rgb(var(--glow) / 60%);
+  animation:
+    dbx-enter 650ms var(--ease) backwards,
+    dbx-drift 14s ease-in-out infinite;
+}
+
+.dashboard-body .dashboard-welcome::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 20%), transparent);
+  content: "";
+  pointer-events: none;
+  animation: dbx-sheen 7s ease-in-out 1.5s infinite;
+}
+
+.dashboard-body .dashboard-welcome::after {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, #fff, transparent),
+    radial-gradient(1.5px 1.5px at 90px 80px, rgb(255 255 255 / 80%), transparent),
+    radial-gradient(2px 2px at 160px 20px, rgb(255 255 255 / 70%), transparent),
+    radial-gradient(1.5px 1.5px at 60px 110px, #fff, transparent);
+  background-size: 200px 140px;
+  content: "";
+  opacity: 0.6;
+  pointer-events: none;
+  animation: dbx-particles 10s linear infinite;
+}
+
+.dashboard-body .dashboard-welcome-copy,
+.dashboard-body .dashboard-welcome-art {
+  position: relative;
+  z-index: 1;
+}
+
+.dashboard-body .dashboard-welcome-art {
+  filter: drop-shadow(0 10px 16px rgb(0 0 0 / 26%));
+  animation: dbx-float 5s ease-in-out infinite;
+}
+
+.dashboard-body .ov-revenue {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #7a3cff, #a51df1, #5b32c9, #7a3cff);
+  background-size: 300% 300%;
+  box-shadow: 0 14px 38px -12px rgb(var(--glow) / 60%);
+  animation:
+    dbx-enter 650ms var(--ease) backwards,
+    dbx-drift 12s ease-in-out infinite;
+}
+
+.dashboard-body .ov-revenue::before {
+  position: absolute;
+  top: -90px;
+  right: -70px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 255 255 / 26%), transparent 65%);
+  content: "";
+  pointer-events: none;
+}
+
+.dashboard-body .ov-revenue::after {
+  position: absolute;
+  right: -60px;
+  bottom: -80px;
+  width: 220px;
+  height: 220px;
+  border: 1px dashed rgb(255 255 255 / 26%);
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+  animation: dbx-spin 30s linear infinite;
+}
+
+.dashboard-body .ov-revenue > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dashboard-body .ov-revenue-value {
+  background: linear-gradient(100deg, #fff 30%, #ffd9ff 42%, #9ff3ff 50%, #fff 60%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 12px rgb(255 255 255 / 40%));
+  animation: dbx-text-sheen 5s linear infinite;
+}
+
+.dashboard-body .dashboard-welcome h2 {
+  text-shadow: 0 0 20px rgb(255 255 255 / 30%);
+}
+
+.dashboard-body .ov-dots i.on {
+  box-shadow: 0 0 9px 2px rgb(255 255 255 / 65%);
+}
+
+.dashboard-body .ov-revenue-cta {
+  position: relative;
+  overflow: hidden;
+}
+
+.dashboard-body .ov-revenue-cta::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 30%), transparent);
+  content: "";
+  transform: translateX(-130%) skewX(-18deg);
+  transition: transform 700ms var(--ease);
+}
+
+.dashboard-body .ov-revenue-cta:hover::after {
+  transform: translateX(380%) skewX(-18deg);
+}
+
+.dashboard-body .ov-revenue-cta-arrow {
+  transition: transform 250ms var(--spring), background-color 160ms ease-out;
+}
+
+.dashboard-body .ov-revenue-cta:hover .ov-revenue-cta-arrow {
+  background: rgb(255 255 255 / 36%);
+  transform: translateX(5px) scale(1.08);
+}
+
+/* --------------------------------------------------------------------------
+   4. Cards — hover lift, cursor spotlight, 3D tilt, neon edge (hover only)
+   -------------------------------------------------------------------------- */
+
+@keyframes dbx-border-spin {
+  to { --glow-angle: 360deg; }
+}
+
+.dashboard-body .dx-card,
+.dashboard-body .dashboard-widget,
+.dashboard-body .ov-invoices {
+  position: relative;
+  transition:
+    transform 320ms var(--ease),
+    box-shadow 320ms ease-out,
+    border-color 320ms ease-out;
+}
+
+/* spotlight (--mx / --my come from useDashboardFx) */
+.dashboard-body .dx-card::before,
+.dashboard-body .dashboard-widget::before,
+.dashboard-body .ov-invoices::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    380px circle at var(--mx, 50%) var(--my, 50%),
+    rgb(var(--glow) / 15%),
+    rgb(var(--glow-2) / 6%) 40%,
+    transparent 70%
+  );
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease-out;
+}
+
+/* neon edge — only animates while hovered, so idle cost is zero */
+.dashboard-body .dx-card::after,
+.dashboard-body .ov-invoices::after {
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--glow-angle),
+    transparent 0deg,
+    rgb(var(--glow) / 95%) 70deg,
+    rgb(var(--glow-2) / 95%) 140deg,
+    transparent 220deg
+  );
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease-out;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.dashboard-body .dx-card:hover::before,
+.dashboard-body .dashboard-widget:hover::before,
+.dashboard-body .ov-invoices:hover::before,
+.dashboard-body .dx-card:hover::after,
+.dashboard-body .ov-invoices:hover::after {
+  opacity: 1;
+}
+
+.dashboard-body .dx-card:hover::after,
+.dashboard-body .ov-invoices:hover::after {
+  animation: dbx-border-spin 4s linear infinite;
+}
+
+.dashboard-body .dx-card:hover,
+.dashboard-body .dashboard-widget:hover,
+.dashboard-body .ov-invoices:hover,
+.dashboard-body .ov-revenue:hover {
+  border-color: rgb(var(--glow) / 35%);
+  box-shadow:
+    0 18px 42px -16px rgb(var(--glow) / 40%),
+    0 0 0 1px rgb(var(--glow) / 12%);
+  transform: perspective(1100px) rotateX(var(--ry, 0deg)) rotateY(var(--rx, 0deg))
+    translateY(-5px);
+  transition:
+    transform 90ms linear,
+    box-shadow 320ms ease-out,
+    border-color 320ms ease-out;
+}
+
+/* table card stays flat so text never goes soft */
+.dashboard-body .dx-card.dx-invoices:hover {
+  transform: translateY(-3px);
+  transition:
+    transform 320ms var(--ease),
+    box-shadow 320ms ease-out;
+}
+
+.dashboard-body .dx-card-arrow {
+  transition: transform 250ms var(--spring), background-color 140ms ease-out,
+    border-color 140ms ease-out, color 140ms ease-out, box-shadow 200ms ease-out;
+}
+.dashboard-body .dx-card-arrow:hover {
+  transform: rotate(-45deg) scale(1.1);
+  box-shadow: 0 0 16px rgb(var(--glow) / 60%);
+}
+
+/* --------------------------------------------------------------------------
+   5. Lists and rows — small, consistent hover feedback
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .dx-customer {
+  transition: transform 260ms var(--spring), box-shadow 260ms ease-out;
+}
+.dashboard-body .dx-customer:hover {
+  transform: translateX(6px);
+  box-shadow: 0 10px 26px -12px color-mix(in srgb, var(--a) 55%, transparent);
+}
+
+.dashboard-body .dx-customer-avatar,
+.dashboard-body .dx-activity-icon,
+.dashboard-body .dx-quick-icon,
+.dashboard-body .dx-invoice-avatar {
+  position: relative;
+  transition: transform 280ms var(--spring);
+}
+.dashboard-body .dx-customer:hover .dx-customer-avatar,
+.dashboard-body .dx-activity-item:hover .dx-activity-icon,
+.dashboard-body .dx-quick:hover .dx-quick-icon,
+.dashboard-body .dx-invoices-table tbody tr:hover .dx-invoice-avatar {
+  transform: scale(1.14) rotate(-6deg);
+}
+
+/* rank #1 customer: spinning gold halo (single element) */
+.dashboard-body .dx-customer--0 .dx-customer-avatar::after {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(from var(--glow-angle), #ffd34d, transparent 40%, #ff9a3d 60%, transparent 85%, #ffd34d);
+  content: "";
+  pointer-events: none;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  animation: dbx-border-spin 3s linear infinite;
+}
+
+/* timeline connector: light flows down */
+@keyframes dbx-flow {
+  to { background-position: 0 40px, 0 0; }
+}
+
+.dashboard-body .dx-activity-item:not(:last-child)::after {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 10px, rgb(255 255 255 / 50%) 18px, transparent 26px),
+    linear-gradient(180deg, color-mix(in srgb, var(--c) 28%, transparent), color-mix(in srgb, var(--c-next) 55%, transparent));
+  background-size: 100% 40px, 100% 100%;
+  animation: dbx-flow 2s linear infinite;
+}
+
+/* quick actions */
+.dashboard-body .dx-quick {
+  position: relative;
+  overflow: hidden;
+  transition: transform 260ms var(--spring), box-shadow 260ms ease-out, filter 140ms ease-out;
+}
+.dashboard-body .dx-quick::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 34%), transparent);
+  content: "";
+  pointer-events: none;
+  transform: translateX(-140%) skewX(-18deg);
+  transition: transform 800ms var(--ease);
+}
+.dashboard-body .dx-quick:hover {
+  transform: translateY(-3px) scale(1.02);
+  box-shadow: 0 16px 30px -10px var(--q), 0 0 24px -2px color-mix(in srgb, var(--q) 65%, transparent);
+}
+.dashboard-body .dx-quick:hover::after {
+  transform: translateX(420%) skewX(-18deg);
+}
+.dashboard-body .dx-quick:active {
+  transform: scale(0.98);
+}
+.dashboard-body .dx-quick:hover .dx-quick-arrow {
+  transform: translateX(4px) scale(1.1);
+}
+
+/* table rows + attention rows + overview stats */
+.dashboard-body .dx-invoices-table tbody tr {
+  transition: background-color 160ms ease-out, box-shadow 200ms ease-out;
+}
+.dashboard-body .dx-invoices-table tbody tr:hover {
+  box-shadow: inset 3px 0 0 rgb(var(--glow));
+}
+
+.dashboard-body .attention-row {
+  transition: transform 240ms var(--spring), border-color 160ms ease-out;
+}
+.dashboard-body .attention-row.is-clickable:hover {
+  transform: translateX(5px);
+}
+
+.dashboard-body .ov-stat {
+  transition: transform 220ms var(--spring);
+}
+.dashboard-body .ov-stat:hover {
+  transform: translateY(-3px);
+}
+
+.dashboard-body .ov-trend {
+  transition: box-shadow 260ms ease-out, transform 260ms var(--ease);
+}
+.dashboard-body .ov-trend:hover {
+  box-shadow: 0 10px 30px -10px rgb(var(--glow) / 50%);
+  transform: translateY(-2px);
+}
+
+.dashboard-body .dx-invoices-all {
+  transition: transform 220ms var(--spring), box-shadow 220ms ease-out, filter 140ms ease-out;
+}
+.dashboard-body .dx-invoices-all:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px -6px rgb(var(--glow) / 65%);
+}
+
+/* the only "alerting" pulses: overdue/unpaid badges and the overdue dot */
+@keyframes dbx-alert {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 12px 1px rgb(224 36 36 / 80%); }
+}
+
+.dashboard-body .dx-status.is-overdue,
+.dashboard-body .dx-status.is-unpaid {
+  animation: dbx-alert 1.8s ease-in-out infinite;
+}
+
+@keyframes dbx-ping {
+  0% { box-shadow: 0 0 0 0 currentColor; }
+  80%, 100% { box-shadow: 0 0 0 8px transparent; }
+}
+
+.dashboard-body .ov-dot.is-red {
+  color: #e02424;
+  animation: dbx-ping 1.8s ease-out infinite;
+}
+
+/* --------------------------------------------------------------------------
+   6. Charts — draw / grow once on load
+   -------------------------------------------------------------------------- */
+
+@keyframes dbx-grow-y {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes dbx-grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes dbx-reveal {
+  from { clip-path: inset(-10px 100% -10px -10px); }
+  to { clip-path: inset(-10px -10px -10px -10px); }
+}
+
+@keyframes dbx-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dbx-bar-glow {
+  0%, 100% { box-shadow: 0 0 6px 0 rgb(var(--glow) / 35%); }
+  50% { box-shadow: 0 0 16px 3px rgb(var(--glow) / 70%); }
+}
+
+.dashboard-body .ov-bars span {
+  transform-origin: bottom;
+  animation: dbx-grow-y 800ms var(--ease) 700ms backwards;
+  transition: filter 160ms ease-out;
+}
+.dashboard-body .ov-bars span:hover {
+  filter: brightness(1.25);
+}
+.dashboard-body .ov-bars span:nth-child(2) { animation-delay: 760ms; }
+.dashboard-body .ov-bars span:nth-child(3) { animation-delay: 820ms; }
+.dashboard-body .ov-bars span:nth-child(4) { animation-delay: 880ms; }
+.dashboard-body .ov-bars span:nth-child(5) { animation-delay: 940ms; }
+.dashboard-body .ov-bars span:nth-child(6) { animation-delay: 1000ms; }
+.dashboard-body .ov-bars span:nth-child(n + 7) { animation-delay: 1060ms; }
+
+.dashboard-body .ov-bars span.is-latest {
+  animation:
+    dbx-grow-y 800ms var(--ease) 1100ms backwards,
+    dbx-bar-glow 2.8s ease-in-out 2s infinite;
+}
+
+.dashboard-body .ageing-segment,
+.dashboard-body .ageing-meter > span {
+  transform-origin: left;
+  animation: dbx-grow-x 900ms var(--ease) 700ms backwards;
+}
+
+.dashboard-body .cash-flow-bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: dbx-grow-y 800ms var(--ease) 800ms backwards;
+}
+
+.dashboard-body .financial-flow-line {
+  clip-path: inset(-10px 100% -10px -10px);
+  animation: dbx-reveal 1600ms var(--ease) 600ms forwards;
+}
+.dashboard-body .financial-flow-line.billed {
+  filter: drop-shadow(0 0 5px var(--flow-billed));
+}
+.dashboard-body .financial-flow-line.collections {
+  filter: drop-shadow(0 0 5px var(--flow-collections));
+  animation-delay: 850ms;
+}
+.dashboard-body .financial-flow-area {
+  animation: dbx-fade 1000ms ease-out 1500ms backwards;
+}
+.dashboard-body .financial-flow-point {
+  animation: dbx-fade 400ms ease-out 2000ms backwards;
+  transition: r 160ms var(--spring);
+}
+
+.dashboard-body .stat-card-spark-line {
+  clip-path: inset(-10px 100% -10px -10px);
+  animation: dbx-reveal 1400ms var(--ease) 500ms forwards;
+}
+
+.dashboard-body a.stat-card:hover,
+.dashboard-body .metric-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 32px -14px color-mix(in srgb, var(--tone, var(--tone-neutral)) 60%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   7. Scroll reveal for below-the-fold sections (progressive enhancement)
+   -------------------------------------------------------------------------- */
+
+@keyframes dbx-scroll-in {
+  from { opacity: 0; transform: translateY(60px) scale(0.95); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+
+@supports (animation-timeline: view()) {
+  .dashboard-body .dashboard-layout > *,
+  .dashboard-body .dx-card.dx-invoices {
+    animation: dbx-scroll-in linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% entry 45%;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   8. Accessibility and touch
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-body *,
+  .dashboard-body *::before,
+  .dashboard-body *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .dashboard-body::after {
+    display: none;
+  }
+
+  .dashboard-body .financial-flow-line,
+  .dashboard-body .stat-card-spark-line {
+    clip-path: none;
+  }
+}
+
+@media (hover: none) {
+  .dashboard-body .dx-card:hover,
+  .dashboard-body .dashboard-widget:hover,
+  .dashboard-body .ov-invoices:hover,
+  .dashboard-body .ov-revenue:hover {
+    transform: none;
+  }
+}

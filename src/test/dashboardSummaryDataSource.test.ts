@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
-import { getDashboardSummary } from "../features/shell/dashboardSummaryDataSource";
+import {
+  getDashboardSummary,
+  getRecentActivity,
+} from "../features/shell/dashboardSummaryDataSource";
 import { dashboardSummaryFixture } from "./fixtures/dashboardSummary";
 
 describe("dashboard summary data source", () => {
@@ -39,6 +42,48 @@ describe("dashboard summary data source", () => {
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       "Bearer test-bearer",
     );
+  });
+
+  it("requests and validates live recent activity", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: "invoice-88",
+              type: "invoice_generated",
+              title: "Invoice generated",
+              description: "Invoice INV-2026-0088 generated for Acme Traders",
+              occurred_at: "2026-12-04T09:50:00+00:00",
+              actor: { id: 12, name: "Priya Sharma" },
+              entity: { type: "invoice", id: "88", label: "INV-2026-0088" },
+              related_entity: {
+                type: "customer",
+                id: "38",
+                label: "Acme Traders",
+              },
+              amount: { value: "25000.00", currency: "INR" },
+            },
+          ],
+          meta: { limit: 10, generated_at: "2026-12-04T10:00:00+00:00" },
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getRecentActivity("company-1", 10);
+
+    expect(result.data[0]?.type).toBe("invoice_generated");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      "/api/v1/dashboard/recent-activity?limit=10",
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("X-Company-ID"),
+    ).toBe("company-1");
   });
 
   it("reports invalid response paths without exposing response values", async () => {

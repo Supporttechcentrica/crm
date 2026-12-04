@@ -400,7 +400,7 @@ describe("application system flows", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Invoices" }));
     await screen.findByRole("heading", { name: "Invoices" });
-    fireEvent.click(screen.getByRole("link", { name: "Create invoice" }));
+    fireEvent.click(screen.getByRole("link", { name: "Create Invoice" }));
     expect(
       await screen.findByRole("heading", { name: /Create tax invoice/i }),
     ).toBeVisible();

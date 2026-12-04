@@ -88,19 +88,11 @@ const topCustomerSchema = z
   })
   .passthrough();
 
-const cashFlowAmountSchema = z
+const cashFlowValueSchema = z
   .object({
-    value: moneySchema.nullable(),
-    available: z.boolean(),
-  })
-  .passthrough();
-
-const cashFlowBucketSchema = z
-  .object({
-    period_start: dateSchema,
-    period_end: dateSchema,
-    money_in: cashFlowAmountSchema,
-    money_out: cashFlowAmountSchema,
+    amount: moneySchema,
+    comparison: z.unknown().optional(),
+    basis: z.string().optional(),
   })
   .passthrough();
 
@@ -113,12 +105,18 @@ const activityValueSchema = z.union([
 const recentActivityEventSchema = z
   .object({
     id: z.union([z.string(), z.number()]).optional(),
+    type: z.string().optional(),
+    title: z.string().optional(),
+    description: z.string().optional(),
     label: z.string().nullable().optional(),
     action: z.string().nullable().optional(),
     event_type: z.string().nullable().optional(),
     actor: activityValueSchema.nullable().optional(),
     subject: activityValueSchema.nullable().optional(),
     reference: activityValueSchema.nullable().optional(),
+    entity: activityValueSchema.nullable().optional(),
+    related_entity: activityValueSchema.nullable().optional(),
+    amount: activityValueSchema.nullable().optional(),
     timestamp: z.string().nullable().optional(),
     event_at: z.string().nullable().optional(),
     occurred_at: z.string().nullable().optional(),
@@ -222,7 +220,30 @@ const summaryMetricSchemas = {
       })
       .passthrough(),
   ),
-  cash_flow: metricSchema(z.array(cashFlowBucketSchema)),
+  cash_flow: z.union([
+    z
+      .object({
+        available: z.literal(true),
+        value: cashFlowValueSchema,
+        metric_type: z.literal("flow").optional(),
+        currency: z.string().optional(),
+        period: z
+          .object({
+            from_date: dateSchema,
+            to_date: dateSchema,
+          })
+          .passthrough()
+          .optional(),
+      })
+      .passthrough(),
+    z
+      .object({
+        available: z.literal(false),
+        value: z.null(),
+        reason: reasonSchema,
+      })
+      .passthrough(),
+  ]),
   attention_items: metricSchema(z.array(z.unknown())),
   recent_activity: metricSchema(z.array(recentActivityEventSchema)),
   reconciliation_exceptions: metricSchema(z.array(z.unknown())),
@@ -270,9 +291,24 @@ const dashboardSummarySchema = z
 
 export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;
 export type DashboardSummaryMetrics = DashboardSummary["metrics"];
-export type DashboardCashFlowBucket = z.infer<typeof cashFlowBucketSchema>;
 export type DashboardRecentActivityEvent = z.infer<
   typeof recentActivityEventSchema
+>;
+
+const recentActivityResponseSchema = z
+  .object({
+    data: z.array(recentActivityEventSchema),
+    meta: z
+      .object({
+        limit: z.number().optional(),
+        generated_at: z.string().datetime({ offset: true }).optional(),
+      })
+      .passthrough(),
+  })
+  .passthrough();
+
+export type RecentActivityResponse = z.infer<
+  typeof recentActivityResponseSchema
 >;
 
 export type DashboardSummaryFilters = {
@@ -293,6 +329,35 @@ function contractError(invalidPaths: string[] = []): ApiError {
     kind: "contract",
     message: `The server response does not match the dashboard contract.${detail}`,
   });
+}
+
+export async function getRecentActivity(
+  companyId: string,
+  limit = 10,
+  signal?: AbortSignal,
+): Promise<RecentActivityResponse> {
+  const response = await apiRequest<unknown>(
+    `/api/v1/dashboard/recent-activity?limit=${encodeURIComponent(String(limit))}`,
+    {
+      scope: "company",
+      companyId,
+      signal,
+    },
+  );
+  const parsed = recentActivityResponseSchema.safeParse(response);
+  if (!parsed.success) {
+    const invalidPaths = [
+      ...new Set(
+        parsed.error.issues
+          .slice(0, 8)
+          .map((issue) =>
+            issue.path.length ? issue.path.map(String).join(".") : "response",
+          ),
+      ),
+    ];
+    throw contractError(invalidPaths);
+  }
+  return parsed.data;
 }
 
 export async function getDashboardSummary(

@@ -1169,7 +1169,7 @@ describe("sales screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No matching documents")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Create invoice" }),
+      screen.queryByRole("button", { name: "Create Invoice" }),
     ).not.toBeInTheDocument();
   });
 

@@ -1519,7 +1519,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               className="primary-button"
               onClick={() => navigate(`/invoices/new?type=${newDocumentType}`)}
             >
-              Create invoice
+              Create Invoice
             </button>
           ) : null}
         </div>

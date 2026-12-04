@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutiveDashboardPage } from "../features/prototypes/ExecutivePage";
@@ -66,7 +72,12 @@ describe("executive dashboard", () => {
       screen.getByRole("group", { name: "Executive reporting period" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("heading", { name: "Revenue vs collections" }),
+      screen.getByRole("heading", { name: "Financial Flow" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("group", {
+        name: "Billed sales and collections over time",
+      }),
     ).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "Top customers by outstanding" }),
@@ -78,8 +89,11 @@ describe("executive dashboard", () => {
     expect(screen.getByRole("link", { name: /Billed sales/ })).toBeVisible();
 
     fireEvent.click(screen.getByText("View exact values"));
-    expect(screen.getByText("₹ 400.00")).toBeVisible();
-    expect(screen.getByText("₹ 200.00")).toBeVisible();
+    const trendValues = screen.getByRole("region", {
+      name: "Financial flow values",
+    });
+    expect(within(trendValues).getByText("₹ 400.00")).toBeVisible();
+    expect(within(trendValues).getByText("₹ 200.00")).toBeVisible();
     expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
   });
 

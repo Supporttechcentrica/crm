@@ -676,7 +676,7 @@ export function AppShell({
             {invoiceListPage ? (
               <div className="page-header-actions">
                 <NavLink className="primary-button" to="/invoices/new">
-                  Create invoice
+                  Create Invoice
                 </NavLink>
               </div>
             ) : null}

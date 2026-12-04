@@ -24,6 +24,7 @@ import {
   type OutstandingRow,
   type Payment,
 } from "../payments/paymentDataSource";
+import { PartyDocumentsSection } from "./PartyDocumentsSection";
 import {
   addMoney,
   compareMoney,
@@ -1745,6 +1746,11 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
           </>
         ) : null}
       </section>
+      <PartyDocumentsSection
+        party={party}
+        companyId={companyId}
+        permissions={permissions}
+      />
       {confirm ? (
         <div className="system-dialog-backdrop" role="presentation">
           <section

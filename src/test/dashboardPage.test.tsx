@@ -15,7 +15,17 @@ describe("dashboard page", () => {
     sessionStorage.setItem("finance-crm:token", "test-bearer");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), window.location.origin);
+        if (url.pathname === "/api/v1/dashboard/recent-activity") {
+          return new Response(
+            JSON.stringify({ data: [], meta: { limit: 10 } }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
         const companyId =
           new Headers(init?.headers).get("X-Company-ID") ?? "company-1";
         return new Response(
@@ -56,8 +66,19 @@ describe("dashboard page", () => {
 
   function stubDashboardMetrics(metricOverrides: Record<string, unknown>) {
     const fetchMock = vi.fn(
-      async (_input: RequestInfo | URL, init?: RequestInit) =>
-        responseWithMetrics(init, metricOverrides),
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), window.location.origin);
+        if (url.pathname === "/api/v1/dashboard/recent-activity") {
+          return new Response(
+            JSON.stringify({ data: [], meta: { limit: 10 } }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
+        return responseWithMetrics(init, metricOverrides);
+      },
     );
     vi.stubGlobal("fetch", fetchMock);
     return fetchMock;
@@ -75,7 +96,7 @@ describe("dashboard page", () => {
     );
   }
 
-  it("shows grouped live finance metrics alongside the dashboard reports", async () => {
+  it("shows the current finance summary and dashboard widgets", async () => {
     const { container } = render(
       <MemoryRouter>
         <DashboardPage
@@ -87,32 +108,10 @@ describe("dashboard page", () => {
     );
 
     expect(
-      (
-        await screen.findAllByText(
-          "CGST ₹ 45.00 · SGST ₹ 45.00 · IGST ₹ 0.00 · Cess ₹ 0.00",
-        )
-      ).length,
-    ).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("heading", { name: "Your finance snapshot" }),
+      await screen.findByRole("heading", { name: "Total Revenue" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Create invoice" }),
-    ).toHaveAttribute("href", "/invoices/new");
-    expect(container.querySelectorAll(".dashboard-summary-group")).toHaveLength(
-      3,
-    );
-    expect(container.querySelectorAll(".dashboard-summary-item")).toHaveLength(
-      12,
-    );
-    expect(
-      screen.getByRole("heading", { name: "Sales activity" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Account balances" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Other activity" }),
+      screen.getByRole("region", { name: "Revenue and invoice overview" }),
     ).toBeVisible();
     expect(container.querySelector(".dashboard-layout")).toBeInTheDocument();
     expect(
@@ -120,33 +119,118 @@ describe("dashboard page", () => {
     ).toBeVisible();
     expect(screen.getByRole("heading", { name: "Cash flow" })).toBeVisible();
     expect(
-      screen.getByText("The cash flow feed is not supported yet."),
-    ).toBeVisible();
-    expect(
       screen.getByRole("heading", { name: "Recent activity" }),
     ).toBeVisible();
     expect(
-      screen.getByText("The recent activity feed is not supported yet."),
+      screen.getByRole("heading", { name: "Recent Invoices" }),
     ).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "Receivables ageing" }),
     ).toBeVisible();
     expect(
+      screen.getByRole("heading", { name: "Payables ageing" }),
+    ).toBeVisible();
+    expect(
       screen.getByRole("heading", { name: "Top Customers" }),
     ).toBeVisible();
-    expect(screen.getByText("Acme Retail")).toBeVisible();
-    expect(screen.getByText("Outstanding: ₹ 600.00")).toBeVisible();
-    expect(screen.getByText("#1")).toBeVisible();
+    const topCustomers = screen.getByRole("region", { name: "Top Customers" });
+    expect(within(topCustomers).getByText("Acme Retail")).toBeVisible();
+    expect(within(topCustomers).getByText("₹ 600.00")).toBeVisible();
     expect(
       screen.queryByRole("link", { name: "View all customers" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("22 Invoice")).not.toBeInTheDocument();
-    expect(screen.getAllByText("₹ 90.00")).toHaveLength(3);
     expect(
-      screen.getAllByText("This data is not available from the backend yet.")
-        .length,
-    ).toBeGreaterThan(1);
+      screen.queryByRole("heading", { name: "Financial Flow" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Revenue Target/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
+  });
+
+  it("shows a revenue card and compact invoice overview without a target", async () => {
+    renderDashboard();
+
+    expect(
+      await screen.findByRole("heading", { name: "Total Revenue" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Invoice Overview" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "View invoices" })).toHaveAttribute(
+      "href",
+      "/invoices",
+    );
+    expect(screen.queryByText(/Revenue Target/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Financial Flow" }),
+    ).not.toBeInTheDocument();
+    const invoiceOverview = screen.getByRole("region", {
+      name: "Invoice Overview",
+    });
+    expect(within(invoiceOverview).getByText("Open invoices")).toBeVisible();
+    expect(within(invoiceOverview).getByText("Overdue")).toBeVisible();
+    expect(within(invoiceOverview).getByText("Draft invoices")).toBeVisible();
+    expect(
+      within(invoiceOverview).getByText("Pending approvals"),
+    ).toBeVisible();
+  });
+
+  it("loads financial years and filters the dashboard summary by selection", async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), window.location.origin);
+        if (url.pathname === "/api/v1/financial-years") {
+          return new Response(
+            JSON.stringify([
+              {
+                id: "fy-2025",
+                name: "FY 2025-26",
+                start_date: "2025-04-01",
+                end_date: "2026-03-31",
+                status: "closed",
+              },
+              {
+                id: "fy-2026",
+                name: "FY 2026-27",
+                start_date: "2026-04-01",
+                end_date: "2027-03-31",
+                status: "open",
+                is_current: true,
+              },
+            ]),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
+        const companyId =
+          new Headers(init?.headers).get("X-Company-ID") ?? "company-1";
+        return new Response(
+          JSON.stringify(dashboardSummaryFixture(companyId)),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        );
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderDashboard();
+
+    const financialYearPicker = await screen.findByRole("button", {
+      name: "Financial year",
+    });
+    expect(financialYearPicker).toHaveTextContent("FY 2026-27");
+
+    fireEvent.click(financialYearPicker);
+    fireEvent.click(await screen.findByRole("option", { name: "FY 2025-26" }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("financial_year_id=fy-2025"),
+        ),
+      ).toBe(true);
+    });
   });
 
   it("links attention items to the matching invoice views", async () => {
@@ -161,91 +245,116 @@ describe("dashboard page", () => {
     );
 
     await screen.findByRole("heading", { name: "Needs attention" });
+    const attention = screen.getByRole("region", { name: "Needs attention" });
     expect(
-      screen.getByRole("link", { name: /Pending approvals/ }),
+      within(attention).getByRole("link", { name: /Pending approvals/ }),
     ).toHaveAttribute(
       "href",
       "/invoices?status=draft&attention=pending-approval",
     );
     expect(
-      screen.getByRole("link", { name: /Draft invoices/ }),
+      within(attention).getByRole("link", { name: /Draft invoices/ }),
     ).toHaveAttribute("href", "/invoices?status=draft");
     expect(
-      screen.getByRole("link", { name: /Invoices without due date/ }),
+      within(attention).getByRole("link", {
+        name: /Invoices without due date/,
+      }),
     ).toHaveAttribute("href", "/invoices?status=issued&attention=no-due-date");
   });
 
-  it("renders supported cash flow buckets in the company currency and preserves zero values", async () => {
+  it("renders net cash flow for the selected period and preserves zero values", async () => {
     stubDashboardMetrics({
       cash_flow: {
-        value: [
-          {
-            period_start: "2026-11-01",
-            period_end: "2026-11-07",
-            money_in: { value: "0.00", available: true },
-            money_out: { value: "125.50", available: true },
-          },
-        ],
         available: true,
+        value: {
+          amount: "0.00",
+          comparison: {},
+          basis: "Net posted journal movement.",
+        },
+        metric_type: "flow",
+        currency: "INR",
+        period: {
+          from_date: "2026-11-01",
+          to_date: "2026-11-27",
+        },
       },
     });
 
     renderDashboard();
 
-    const cashFlowDetails = within(
-      await screen.findByRole("table", { name: "Cash flow details" }),
-    );
-    expect(cashFlowDetails.getByText("₹ 0.00")).toBeVisible();
-    expect(cashFlowDetails.getByText("₹ 125.50")).toBeVisible();
+    expect(await screen.findByText("No net change")).toBeVisible();
+    expect(screen.getAllByText("₹ 0.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("Net posted journal movement.")).toBeVisible();
     expect(screen.getByText("INR · 2026-11-01 to 2026-11-27")).toBeVisible();
-    expect(
-      cashFlowDetails.getByRole("columnheader", { name: "Money in" }),
-    ).toBeVisible();
-    expect(
-      cashFlowDetails.getByRole("columnheader", { name: "Money out" }),
-    ).toBeVisible();
   });
 
   it("renders normalized recent activity fields without exposing raw payloads", async () => {
-    stubDashboardMetrics({
-      recent_activity: {
-        value: [
-          {
-            id: "event-1",
-            label: "Invoice issued",
-            actor: { display_name: "Asha Khan" },
-            subject: "Sales invoice",
-            reference: "SI-2026-27-000001",
-            timestamp: "2026-11-27T09:30:00+05:30",
-            outcome: "success",
-            payload: { sensitive_note: "must not render" },
-          },
-        ],
-        available: true,
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), window.location.origin);
+        if (url.pathname === "/api/v1/dashboard/recent-activity") {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: "invoice-88",
+                  type: "invoice_generated",
+                  title: "Invoice generated",
+                  description:
+                    "Invoice INV-2026-0088 generated for Acme Traders",
+                  occurred_at: "2026-11-27T09:30:00+05:30",
+                  actor: { id: 12, name: "Asha Khan" },
+                  entity: {
+                    type: "invoice",
+                    id: "88",
+                    label: "SI-2026-27-000001",
+                  },
+                  related_entity: {
+                    type: "customer",
+                    id: "38",
+                    label: "Acme Traders",
+                  },
+                  amount: { value: "25000.00", currency: "INR" },
+                  payload: { sensitive_note: "must not render" },
+                },
+              ],
+              meta: { limit: 10 },
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
+        return responseWithMetrics(init);
       },
-    });
+    );
+    vi.stubGlobal("fetch", fetchMock);
 
     renderDashboard();
 
-    expect(await screen.findByText("Invoice issued")).toBeVisible();
+    expect(await screen.findByText("Invoice generated")).toBeVisible();
     expect(screen.getByText("Asha Khan", { exact: false })).toBeVisible();
-    expect(screen.getByText("Sales invoice")).toBeVisible();
-    expect(screen.getByText("Reference SI-2026-27-000001")).toBeVisible();
-    expect(screen.getByText("Successful")).toBeVisible();
-    expect(screen.getByText(/27 Nov 2026/)).toBeVisible();
+    expect(
+      screen.getByText(/Invoice INV-2026-0088 generated for Acme Traders/),
+    ).toBeVisible();
     expect(screen.queryByText(/sensitive_note|must not render/)).toBeNull();
   });
 
   it("shows genuine empty states when supported feeds return empty arrays", async () => {
     stubDashboardMetrics({
-      cash_flow: { value: [], available: true },
+      cash_flow: {
+        value: null,
+        available: false,
+        reason: "no_data_in_period",
+      },
       recent_activity: { value: [], available: true },
     });
 
     renderDashboard();
 
     expect(
-      await screen.findByText("No cash flow data for this period"),
+      await screen.findByText("No posted data is available for this period."),
     ).toBeVisible();
     expect(screen.getByText("No activity for this period.")).toBeVisible();
     expect(
@@ -256,14 +365,11 @@ describe("dashboard page", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows not-supported states from the API without inferring access from role", async () => {
+  it("shows not-supported cash flow state from the API", async () => {
     renderDashboard();
 
     expect(
       await screen.findByText("The cash flow feed is not supported yet."),
-    ).toBeVisible();
-    expect(
-      screen.getByText("The recent activity feed is not supported yet."),
     ).toBeVisible();
     expect(
       screen.queryByText("You do not have permission to view this metric."),
@@ -287,10 +393,10 @@ describe("dashboard page", () => {
     renderDashboard();
 
     expect(
-      await screen.findAllByText(
+      await screen.findByText(
         "You do not have permission to view this metric.",
       ),
-    ).toHaveLength(2);
+    ).toBeVisible();
     expect(
       screen.queryByText("The cash flow feed is not supported yet."),
     ).not.toBeInTheDocument();
@@ -377,7 +483,7 @@ describe("dashboard page", () => {
     ).toHaveAttribute("href", "/invoices/new?type=sales_proforma");
     expect(screen.getByRole("link", { name: /Add Customer/ })).toHaveAttribute(
       "href",
-      "/masters/parties/new",
+      "/masters/customers/new",
     );
     expect(
       screen.queryByRole("link", { name: /Add Product/ }),
@@ -404,7 +510,7 @@ describe("dashboard page", () => {
 
     expect(
       await screen.findByRole("link", { name: "View all customers" }),
-    ).toHaveAttribute("href", "/masters/parties");
+    ).toHaveAttribute("href", "/masters/customers");
     expect(
       screen.getByRole("link", { name: /Acme Retail.*Outstanding: ₹ 600\.00/ }),
     ).toHaveAttribute("href", "/masters/parties/party-1");
@@ -438,57 +544,5 @@ describe("dashboard page", () => {
     expect(
       screen.queryByRole("navigation", { name: "Quick actions" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("shows billed-sales and collections trends with bounded period filters", async () => {
-    render(
-      <MemoryRouter>
-        <DashboardPage
-          companyId="company-1"
-          permissions={["accounting.report.view"]}
-          permissionsAvailable
-        />
-      </MemoryRouter>,
-    );
-
-    expect(
-      await screen.findByRole("group", {
-        name: "Billed sales and collections over time",
-      }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Financial Flow" }),
-    ).toBeVisible();
-    expect(screen.getAllByText("Billed sales").length).toBeGreaterThan(1);
-    expect(screen.getAllByText("Collections").length).toBeGreaterThan(1);
-    expect(
-      screen.getByText(
-        "The current backend provides billed-sales and collections trends; it does not provide an expense trend.",
-      ),
-    ).toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: "5D" }));
-    await waitFor(() => {
-      const calls = vi.mocked(fetch).mock.calls;
-      const [input] = calls[calls.length - 1];
-      expect(String(input)).toContain("from_date=2026-11-23");
-      expect(String(input)).toContain("to_date=2026-11-27");
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "1Y" }));
-    await waitFor(() => {
-      const calls = vi.mocked(fetch).mock.calls;
-      const [input] = calls[calls.length - 1];
-      expect(String(input)).toContain("from_date=2025-12-01");
-      expect(String(input)).toContain("include_all_financial_years=true");
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "FY" }));
-    await waitFor(() => {
-      const calls = vi.mocked(fetch).mock.calls;
-      const [input] = calls[calls.length - 1];
-      expect(String(input)).toContain("from_date=2026-04-01");
-      expect(String(input)).toContain("financial_year_id=fy-2026");
-    });
   });
 });

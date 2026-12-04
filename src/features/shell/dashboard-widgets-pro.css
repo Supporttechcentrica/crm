@@ -1,0 +1,775 @@
+/* ==========================================================================
+   Needs attention + Cash flow — redesigned widgets
+   Import after dashboard-motion.css.
+   ========================================================================== */
+
+.dashboard-body .na,
+.dashboard-body .cf-ghost {
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pro-rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pro-ping {
+  0% { transform: scale(1); opacity: 0.6; }
+  80%, 100% { transform: scale(1.7); opacity: 0; }
+}
+
+@keyframes pro-wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-9deg) scale(1.08); }
+  75% { transform: rotate(7deg) scale(1.08); }
+}
+
+@keyframes pro-breathe {
+  0%, 100% { transform: scaleY(0.82); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes pro-sweep {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(320%); }
+}
+
+@keyframes pro-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* --------------------------------------------------------------------------
+   Needs attention
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .na {
+  display: grid;
+  gap: 14px;
+}
+
+.dashboard-body .na-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, #8b5cf6 22%, var(--color-border));
+  border-radius: 16px;
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, #f59e0b 15%, var(--color-surface)),
+    color-mix(in srgb, #8b5cf6 13%, var(--color-surface)) 58%,
+    color-mix(in srgb, #38bdf8 13%, var(--color-surface))
+  );
+}
+
+.dashboard-body .na-summary-badge {
+  position: relative;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  place-items: center;
+  border-radius: 15px;
+  color: #fff;
+  background: linear-gradient(135deg, #f59e0b, #ef4444 55%, #8b5cf6);
+  box-shadow: 0 10px 24px -8px rgb(239 68 68 / 65%);
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+.dashboard-body .na-summary-badge::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  content: "";
+  z-index: -1;
+  animation: pro-ping 2.2s ease-out infinite;
+}
+
+.dashboard-body .na-summary-badge.is-clear {
+  background: linear-gradient(135deg, #34d399, #10b981 55%, #06b6d4);
+  box-shadow: 0 10px 24px -8px rgb(16 185 129 / 65%);
+}
+
+.dashboard-body .na-summary-badge svg {
+  width: 24px;
+  height: 24px;
+}
+
+.dashboard-body .na-summary-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.dashboard-body .na-summary-copy strong {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.dashboard-body .na-summary-copy > span {
+  color: var(--color-muted);
+  font-size: 12.5px;
+}
+
+.dashboard-body .na-meter {
+  display: flex;
+  height: 8px;
+  gap: 3px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--color-surface-muted);
+}
+
+.dashboard-body .na-meter-seg {
+  min-width: 8px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--t1), var(--t2));
+  transform-origin: left;
+  animation: pro-rise 700ms var(--ease) 500ms backwards;
+}
+
+/* tone tokens shared by meter + rows */
+.dashboard-body .na-amber {
+  --t1: #fbbf24;
+  --t2: #f97316;
+}
+.dashboard-body .na-purple {
+  --t1: #a78bfa;
+  --t2: #7c3aed;
+}
+.dashboard-body .na-blue {
+  --t1: #38bdf8;
+  --t2: #2563eb;
+}
+
+.dashboard-body .na-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-body .na-row {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface);
+  animation: pro-rise 600ms var(--ease) backwards;
+  transition:
+    transform 260ms var(--spring),
+    box-shadow 260ms ease-out,
+    border-color 200ms ease-out;
+}
+
+.dashboard-body .na-row::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--t1), var(--t2));
+  content: "";
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.dashboard-body .na-row::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 28%), transparent);
+  content: "";
+  pointer-events: none;
+  transform: translateX(-120%);
+}
+
+.dashboard-body .na-row:hover::after {
+  animation: pro-sweep 900ms var(--ease);
+}
+
+.dashboard-body .na-row.is-active {
+  border-color: color-mix(in srgb, var(--t2) 35%, var(--color-border));
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--t1) 18%, var(--color-surface)),
+    var(--color-surface) 72%
+  );
+  box-shadow: 0 12px 28px -18px var(--t2);
+}
+
+.dashboard-body .na-row.is-active::before {
+  opacity: 1;
+}
+
+.dashboard-body .na-row:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 34px -16px var(--t2);
+}
+
+.dashboard-body .na-row-inner {
+  display: grid;
+  min-height: 72px;
+  grid-template-columns: 50px minmax(0, 1fr) auto 30px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dashboard-body a.na-row-inner:focus-visible {
+  outline: 2px solid var(--t2);
+  outline-offset: -2px;
+  border-radius: 16px;
+}
+
+.dashboard-body .na-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 15px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  transition: transform 280ms var(--spring);
+}
+
+.dashboard-body .na-icon svg {
+  width: 23px;
+  height: 23px;
+}
+
+.dashboard-body .na-row.is-active .na-icon {
+  color: #fff;
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  box-shadow: 0 10px 20px -8px var(--t2);
+}
+
+.dashboard-body .na-row:hover .na-icon {
+  animation: pro-wiggle 600ms ease-in-out;
+}
+
+.dashboard-body .na-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.dashboard-body .na-copy strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.dashboard-body .na-copy > span {
+  color: var(--color-muted);
+  font-size: 12.5px;
+}
+
+.dashboard-body .na-count {
+  position: relative;
+  display: grid;
+  min-width: 46px;
+  height: 46px;
+  place-items: center;
+  padding: 0 12px;
+  border-radius: 14px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+.dashboard-body .na-row.is-active .na-count {
+  color: #fff;
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  box-shadow: 0 10px 20px -8px var(--t2);
+}
+
+.dashboard-body .na-row.is-active .na-count::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  content: "";
+  z-index: -1;
+  animation: pro-ping 2.4s ease-out infinite;
+}
+
+.dashboard-body .na-go {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  transition:
+    transform 260ms var(--spring),
+    background-color 160ms ease-out,
+    color 160ms ease-out;
+}
+
+.dashboard-body .na-go svg {
+  width: 13px;
+  height: 13px;
+}
+
+.dashboard-body .na-row:hover .na-go {
+  color: #fff;
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  transform: translateX(4px);
+}
+
+/* --------------------------------------------------------------------------
+   Cash flow placeholder
+   -------------------------------------------------------------------------- */
+
+.dashboard-body .cf-ghost {
+  position: relative;
+  display: grid;
+  flex: 1;
+  gap: 16px;
+  align-content: space-between;
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, #38bdf8 25%, var(--color-border));
+  border-radius: 18px;
+  background:
+    radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, #8b5cf6 16%, transparent), transparent 70%),
+    radial-gradient(80% 60% at 0% 100%, color-mix(in srgb, #10b981 13%, transparent), transparent 70%),
+    var(--color-surface-muted);
+}
+
+.dashboard-body .cf-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dashboard-body .cf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 8px;
+  border-radius: 99px;
+  color: #fff;
+  background: linear-gradient(120deg, #6366f1, #8b5cf6 55%, #ec4899);
+  box-shadow: 0 8px 20px -8px rgb(139 92 246 / 80%);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.dashboard-body .cf-badge i {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgb(255 255 255 / 35%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: pro-spin 1.2s linear infinite;
+}
+
+.dashboard-body .cf-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dashboard-body .cf-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.dashboard-body .cf-legend svg {
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.dashboard-body .cf-legend .is-in {
+  color: #047857;
+  background: color-mix(in srgb, #10b981 14%, var(--color-surface));
+}
+.dashboard-body .cf-legend .is-in svg {
+  background: linear-gradient(135deg, #34d399, #059669);
+}
+.dashboard-body .cf-legend .is-out {
+  color: #6d28d9;
+  background: color-mix(in srgb, #8b5cf6 14%, var(--color-surface));
+}
+.dashboard-body .cf-legend .is-out svg {
+  background: linear-gradient(135deg, #a78bfa, #7c3aed);
+}
+
+:root[data-theme="dark"] .dashboard-body .cf-legend .is-in { color: #6ee7b7; }
+:root[data-theme="dark"] .dashboard-body .cf-legend .is-out { color: #c4b5fd; }
+
+.dashboard-body .cf-chart {
+  position: relative;
+  display: flex;
+  height: 124px;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 0 4px;
+  overflow: hidden;
+  border-bottom: 1px dashed var(--color-border-strong);
+  background: repeating-linear-gradient(
+    180deg,
+    transparent 0 30px,
+    color-mix(in srgb, var(--color-border) 70%, transparent) 30px 31px
+  );
+}
+
+.dashboard-body .cf-chart::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 28%;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 35%), transparent);
+  content: "";
+  pointer-events: none;
+  animation: pro-sweep 3.6s ease-in-out infinite;
+}
+
+.dashboard-body .cf-group {
+  display: flex;
+  height: 100%;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+
+.dashboard-body .cf-bar {
+  display: block;
+  width: 42%;
+  max-width: 18px;
+  border-radius: 7px 7px 3px 3px;
+  opacity: 0.7;
+  transform-origin: bottom;
+  animation: pro-breathe 3s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 0.25s);
+}
+
+.dashboard-body .cf-bar.is-in {
+  background: linear-gradient(180deg, #34d399, #059669);
+  box-shadow: 0 0 14px -2px rgb(16 185 129 / 55%);
+}
+
+.dashboard-body .cf-bar.is-out {
+  background: linear-gradient(180deg, #a78bfa, #7c3aed);
+  box-shadow: 0 0 14px -2px rgb(139 92 246 / 55%);
+  animation-delay: calc(var(--i, 0) * 0.25s + 0.4s);
+}
+
+.dashboard-body .cf-copy {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dashboard-body .cf-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  place-items: center;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(135deg, #6366f1, #3b82f6 60%, #06b6d4);
+  box-shadow: 0 10px 22px -8px rgb(59 130 246 / 70%);
+}
+
+.dashboard-body .cf-icon svg {
+  width: 23px;
+  height: 23px;
+}
+
+.dashboard-body .cf-copy strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.dashboard-body .cf-copy span span {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-body .na *,
+  .dashboard-body .cf-ghost * {
+    animation: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Aging widgets
+   -------------------------------------------------------------------------- */
+
+@keyframes pro-age-row {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pro-age-sheen {
+  to {
+    background-position: -180% 0;
+  }
+}
+
+@keyframes pro-age-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--age-row, var(--age-0)) 12%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--age-row, var(--age-0)) 4%, transparent);
+  }
+}
+
+@keyframes pro-age-empty-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--age-0) 8%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 28px -12px color-mix(in srgb, var(--age-1) 45%, transparent);
+  }
+}
+
+@keyframes pro-age-empty-sweep {
+  0%,
+  18% {
+    transform: translateX(-140%) rotate(18deg);
+  }
+  62%,
+  100% {
+    transform: translateX(440%) rotate(18deg);
+  }
+}
+
+.dashboard-body .dashboard-ageing-widget {
+  --age-0: #00a878;
+  --age-1: #168de2;
+  --age-2: #e4a300;
+  --age-3: #f06a3b;
+  --age-4: #e83f77;
+  --ageing-accent: var(--tone-receivables);
+
+  border-color: color-mix(in srgb, var(--ageing-accent) 22%, var(--color-border));
+  background:
+    radial-gradient(
+      70% 45% at 0% 0%,
+      color-mix(in srgb, var(--ageing-accent) 8%, transparent),
+      transparent 74%
+    ),
+    var(--color-surface);
+  box-shadow: 0 16px 38px -32px
+    color-mix(in srgb, var(--ageing-accent) 65%, transparent);
+}
+
+.dashboard-body .dashboard-payables-widget {
+  --ageing-accent: var(--tone-payables);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-0 {
+  background: linear-gradient(90deg, #00a878, #35d39a);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-1 {
+  background: linear-gradient(90deg, #087ec2, #36bbf5);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-2 {
+  background: linear-gradient(90deg, #d89200, #ffd34d);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-3 {
+  background: linear-gradient(90deg, #e6542d, #ff9a50);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-4 {
+  background: linear-gradient(90deg, #d92e62, #ff729d);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-summary-value {
+  color: var(--color-text);
+  background-image: linear-gradient(
+    105deg,
+    var(--color-text) 0%,
+    var(--ageing-accent) 34%,
+    var(--age-1) 56%,
+    var(--color-text) 78%
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: pro-age-sheen 7s ease-in-out infinite alternate;
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-bar {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ageing-accent) 12%, var(--color-border)),
+    0 4px 16px -10px color-mix(in srgb, var(--ageing-accent) 55%, transparent);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-segment,
+.dashboard-body .dashboard-ageing-widget .ageing-meter > span {
+  filter: saturate(1.2);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-table tbody tr:not(.is-total) {
+  --age-row: var(--age-0);
+
+  animation: pro-age-row 480ms var(--ease) backwards;
+  transition:
+    background-color 200ms ease,
+    transform 200ms var(--spring);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-table tbody tr:nth-child(1) {
+  --age-row: var(--age-0);
+
+  animation-delay: 120ms;
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-table tbody tr:nth-child(2) {
+  --age-row: var(--age-1);
+
+  animation-delay: 190ms;
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-table tbody tr:nth-child(3) {
+  --age-row: var(--age-2);
+
+  animation-delay: 260ms;
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-table tbody tr:nth-child(4) {
+  --age-row: var(--age-3);
+
+  animation-delay: 330ms;
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-table tbody tr:nth-child(5) {
+  --age-row: var(--age-4);
+
+  animation-delay: 400ms;
+}
+
+.dashboard-body
+  .dashboard-ageing-widget
+  .ageing-table
+  tbody
+  tr:not(.is-total):hover {
+  background: color-mix(in srgb, var(--age-row) 8%, transparent);
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-dot:not(.is-zero) {
+  animation: pro-age-pulse 3.4s ease-in-out infinite;
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-table tr.is-zero .ageing-dot {
+  animation: none;
+}
+
+.dashboard-body .dashboard-ageing-widget .ageing-chip.is-warn {
+  animation: pro-age-pulse 3.2s ease-in-out infinite;
+}
+
+.dashboard-body
+  .dashboard-ageing-widget
+  .widget-empty-state.is-positive {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--age-0) 36%, var(--color-border));
+  background:
+    radial-gradient(
+      65% 55% at 50% 28%,
+      color-mix(in srgb, #00d7a3 16%, var(--color-surface)),
+      transparent 100%
+    ),
+    radial-gradient(
+      80% 75% at 100% 100%,
+      color-mix(in srgb, #168de2 10%, var(--color-surface)),
+      transparent 85%
+    ),
+    var(--color-surface-muted);
+  animation: pro-age-empty-glow 4.2s ease-in-out infinite;
+}
+
+.dashboard-body
+  .dashboard-ageing-widget
+  .widget-empty-state.is-positive::before {
+  position: absolute;
+  inset: -35% auto -35% -35%;
+  width: 24%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, #fff 42%, transparent),
+    transparent
+  );
+  content: "";
+  pointer-events: none;
+  animation: pro-age-empty-sweep 7s ease-in-out 800ms infinite;
+}
+
+.dashboard-body
+  .dashboard-ageing-widget
+  .widget-empty-state.is-positive
+  > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dashboard-body
+  .dashboard-ageing-widget
+  .widget-empty-state.is-positive
+  .widget-empty-icon {
+  animation: pro-age-pulse 3.6s ease-in-out infinite;
+}
+
+@media (hover: none) {
+  .dashboard-body
+    .dashboard-ageing-widget
+    .ageing-table
+    tbody
+    tr:not(.is-total):hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-body .dashboard-ageing-widget *,
+  .dashboard-body .dashboard-ageing-widget *::before,
+  .dashboard-body .dashboard-ageing-widget *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
