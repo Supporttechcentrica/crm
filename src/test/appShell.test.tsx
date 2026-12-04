@@ -1,10 +1,27 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesignPage } from "../features/design/DesignPage";
 import { PermissionGate } from "../features/permissions/PermissionGate";
 import { AppShell } from "../features/shell/AppShell";
 import { MockPermissionSource } from "../shared/permissions";
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("ui foundations", () => {
   it("shows Sales navigation only when sales.view is available", () => {
@@ -182,6 +199,46 @@ describe("ui foundations", () => {
       screen.getByRole("navigation", { name: "Breadcrumbs" }),
     ).toHaveTextContent(`${group}/${title}`);
     expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["/dashboard", "Your complete financial overview at a glance."],
+    ["/invoices", "Create, manage and track your invoices effortlessly."],
+    [
+      "/masters/customers",
+      "Manage customer relationships and billing information seamlessly.",
+    ],
+    [
+      "/masters/customers/new",
+      "Build stronger connections, one customer at a time.",
+    ],
+    [
+      "/masters/vendors",
+      "Simplify vendor management and financial transactions.",
+    ],
+    [
+      "/masters/reference-data",
+      "Simplify tax management and stay GST compliant.",
+    ],
+    ["/admin/team", "Manage team access, roles and responsibilities."],
+    ["/money/receipts", "Stay updated with every incoming payment."],
+    ["/accounting", "Track every payment with accuracy and confidence."],
+    [
+      "/accounting/journals",
+      "Record daily transactions with precision and ease.",
+    ],
+    [
+      "/prototypes/executive",
+      "Transform financial insights into informed decisions.",
+    ],
+  ])("shows the requested page description on %s", (path, description) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(description)).toBeInTheDocument();
   });
 
   it("does not render the duplicate shell page header on the invoice builder", () => {

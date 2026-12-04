@@ -2361,6 +2361,16 @@ describe("sales screens", () => {
       "You do not have access",
     );
   });
+
+  it("shows the requested description when creating an invoice", async () => {
+    renderBuilder();
+
+    expect(
+      await screen.findByText(
+        "Generate professional invoices in just a few clicks.",
+      ),
+    ).toBeVisible();
+  });
 });
 
 it("uses list response fallbacks, removes cleared filters, and defaults new documents", async () => {

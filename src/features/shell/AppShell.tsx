@@ -271,39 +271,39 @@ const pageDetails: Record<
 > = {
   "/dashboard": {
     title: "Dashboard",
-    description: "",
+    description: "Your complete financial overview at a glance.",
     group: "Overview",
   },
   "/invoices": {
     title: "Invoices",
-    description:
-      "Create tax invoices, quotations, and proforma invoices; manage converted sales documents.",
+    description: "Create, manage and track your invoices effortlessly.",
     group: "Sales",
   },
   "/invoices/new": {
     title: "Create invoice",
-    description:
-      "Create a tax invoice, quotation, or proforma invoice. Other sales documents use conversion flows.",
+    description: "Generate professional invoices in just a few clicks.",
     group: "Sales",
   },
   "/masters/parties": {
     title: "Customers",
-    description: "Search and manage customer master records.",
+    description:
+      "Manage customer relationships and billing information seamlessly.",
     group: "Masters",
   },
   "/masters/customers": {
     title: "Customers",
-    description: "Search and manage customer master records.",
+    description:
+      "Manage customer relationships and billing information seamlessly.",
     group: "Masters",
   },
   "/masters/customers/new": {
     title: "New customer",
-    description: "Create a customer master record.",
+    description: "Build stronger connections, one customer at a time.",
     group: "Masters",
   },
   "/masters/vendors": {
     title: "Vendors",
-    description: "Search and manage vendor master records.",
+    description: "Simplify vendor management and financial transactions.",
     group: "Masters",
   },
   "/masters/vendors/new": {
@@ -318,7 +318,7 @@ const pageDetails: Record<
   },
   "/masters/reference-data": {
     title: "Tax rates",
-    description: "Manage company tax rates used by invoices.",
+    description: "Simplify tax management and stay GST compliant.",
     group: "Masters",
   },
   "/masters/data-exchange": {
@@ -328,7 +328,7 @@ const pageDetails: Record<
   },
   "/admin/team": {
     title: "Team",
-    description: "Manage access to this company.",
+    description: "Manage team access, roles and responsibilities.",
     group: "Admin",
   },
   "/admin/financial-years": {
@@ -343,23 +343,27 @@ const pageDetails: Record<
   },
   "/money/receipts": {
     title: "Record Payment",
-    description: "Record and review customer receipts.",
+    description: "Stay updated with every incoming payment.",
     group: "Money",
   },
   "/money/receipts/new": {
     title: "Create receipt",
-    description: "Create a receipt and allocate it to outstanding invoices.",
+    description: "Stay updated with every incoming payment.",
+    group: "Money",
+  },
+  "/accounting": {
+    title: "Payments",
+    description: "Track every payment with accuracy and confidence.",
     group: "Money",
   },
   "/accounting/journals": {
     title: "Journal vouchers",
-    description: "Create, review, and post company journal entries.",
+    description: "Record daily transactions with precision and ease.",
     group: "Payments",
   },
   "/prototypes/executive": {
     title: "Insights",
-    description:
-      "Company-level sales, collections, balances, and compliance status.",
+    description: "Transform financial insights into informed decisions.",
     group: "Reports",
   },
   "/members": {

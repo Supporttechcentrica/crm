@@ -4513,6 +4513,11 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               </span>
             )}
           </div>
+          {!id && documentType === "sales_invoice" ? (
+            <p className="sx-subtitle">
+              Generate professional invoices in just a few clicks.
+            </p>
+          ) : null}
           <p className="sx-subtitle">
             Totals including tax are calculated by the server when you save.
           </p>
