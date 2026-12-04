@@ -1462,6 +1462,7 @@ function allocationInvoiceId(
 
 type ReceiptFormPageProps = Props & {
   embedded?: boolean;
+  shellPageHeader?: boolean;
   initialPartyId?: string;
   initialInvoiceId?: string;
   initialAmount?: string;
@@ -1473,6 +1474,7 @@ export function ReceiptFormPage({
   companyId,
   permissions,
   embedded = false,
+  shellPageHeader = false,
   initialPartyId,
   initialInvoiceId,
   initialAmount,
@@ -1960,10 +1962,14 @@ export function ReceiptFormPage({
             <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
               <Link to="/money/receipts">Record Payment</Link>
             </nav>
-            <h1>Create Receipt</h1>
-            <p className="receipt-subtitle">
-              Record money received and allocate it to outstanding invoices.
-            </p>
+            {!shellPageHeader ? (
+              <>
+                <h1>Create Receipt</h1>
+                <p className="receipt-subtitle">
+                  Record money received and allocate it to outstanding invoices.
+                </p>
+              </>
+            ) : null}
           </div>
         </header>
       ) : null}

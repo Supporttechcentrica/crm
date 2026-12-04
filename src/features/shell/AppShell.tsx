@@ -348,7 +348,8 @@ const pageDetails: Record<
   },
   "/money/receipts/new": {
     title: "Create Receipt",
-    description: "Stay updated with every incoming payment.",
+    description:
+      "Record money received and allocate it to outstanding invoices.",
     group: "Money",
   },
   "/accounting": {
@@ -573,17 +574,19 @@ export function AppShell({
                   : "Collapse menu"
             }
             aria-expanded={isMobile ? undefined : !iconOnly}
-            title={isMobile ? "Close menu" : iconOnly ? "Expand menu" : "Collapse menu"}
+            title={
+              isMobile
+                ? "Close menu"
+                : iconOnly
+                  ? "Expand menu"
+                  : "Collapse menu"
+            }
             onClick={() =>
               isMobile ? closeDrawer() : setCollapsed((value) => !value)
             }
           >
             {!iconOnly ? (
-              <img
-                className="brand-logo"
-                src="/centrica-one-logo.png"
-                alt=""
-              />
+              <img className="brand-logo" src="/centrica-one-logo.png" alt="" />
             ) : (
               <span className="brand-mark" aria-hidden="true">
                 <img src="/centrica-sidebar-symbol.png" alt="" />
@@ -692,7 +695,11 @@ export function AppShell({
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
           </button>
-          <img className="mobile-bar-logo" src="/centrica-one-logo.png" alt="" />
+          <img
+            className="mobile-bar-logo"
+            src="/centrica-one-logo.png"
+            alt=""
+          />
         </div>
         <AppTopbar
           trail={[

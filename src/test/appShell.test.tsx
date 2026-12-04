@@ -175,9 +175,9 @@ describe("ui foundations", () => {
       element.getAttribute("data-nav-icon"),
     );
     expect(new Set(icons).size).toBe(icons.length);
-    expect(
-      iconElements.every((element) => element.querySelector("svg")),
-    ).toBe(true);
+    expect(iconElements.every((element) => element.querySelector("svg"))).toBe(
+      true,
+    );
 
     const customersLink = screen.getByRole("link", { name: "Customers" });
     expect(customersLink).toHaveAttribute("aria-current", "page");
@@ -222,6 +222,10 @@ describe("ui foundations", () => {
     ],
     ["/admin/team", "Manage team access, roles and responsibilities."],
     ["/money/receipts", "Stay updated with every incoming payment."],
+    [
+      "/money/receipts/new",
+      "Record money received and allocate it to outstanding invoices.",
+    ],
     ["/accounting", "Track every payment with accuracy and confidence."],
     [
       "/accounting/journals",
@@ -369,9 +373,10 @@ describe("ui foundations", () => {
       "src",
       "/centrica-sidebar-symbol.png",
     );
-    expect(
-      screen.getByRole("button", { name: "Expand menu" }),
-    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Expand menu" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     expect(
       screen.getByRole("navigation", { name: "Primary navigation" }),
     ).toBeVisible();

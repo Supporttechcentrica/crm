@@ -1126,6 +1126,7 @@ function AppContent() {
                     key={companyId}
                     companyId={companyId}
                     permissions={effectivePermissions}
+                    shellPageHeader
                   />
                 </Suspense>
               </PermissionGate>

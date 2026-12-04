@@ -61,10 +61,15 @@ function listResult(data: Party[], page: number, lastPage: number) {
 
 function renderReceiptForm(
   permissions: Array<"payment.manage" | "accounting.view"> = ["payment.manage"],
+  shellPageHeader = false,
 ) {
   render(
     <MemoryRouter initialEntries={["/money/receipts/new"]}>
-      <ReceiptFormPage companyId="company-1" permissions={permissions} />
+      <ReceiptFormPage
+        companyId="company-1"
+        permissions={permissions}
+        shellPageHeader={shellPageHeader}
+      />
     </MemoryRouter>,
   );
 }
@@ -99,6 +104,17 @@ describe("receipt customer picker", () => {
     expect(
       screen.getByRole("heading", { name: "Create Receipt", level: 1 }),
     ).toBeVisible();
+  });
+
+  it("keeps the breadcrumb without repeating the shell page heading", () => {
+    renderReceiptForm(["payment.manage"], true);
+
+    expect(
+      screen.queryByRole("heading", { name: "Create Receipt", level: 1 }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Breadcrumb" }),
+    ).toHaveTextContent("Record Payment");
   });
 
   it("shows customer and customer/vendor records in the dropdown and loads more on demand", async () => {
