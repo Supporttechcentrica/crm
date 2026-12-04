@@ -98,7 +98,7 @@
     box-shadow 140ms ease;
 }
 
-.topbar-invoice-search-field:focus-within {
+.topbar-invoice-search-field:has(input:focus-visible) {
   border-color: var(--color-accent-strong);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent-strong) 14%, transparent);
 }
@@ -124,6 +124,12 @@
   background: transparent;
   font: inherit;
   font-size: 13px;
+}
+
+.topbar-invoice-search-field input:focus {
+  border: 0;
+  outline: none;
+  box-shadow: none;
 }
 
 .topbar-invoice-search-field input::placeholder {

@@ -206,6 +206,15 @@ function sumMoney(values: string[]): string {
 }
 
 type AllocationFilter = "all" | "advance" | "settled";
+type ReceiptColumn = "method" | "amount" | "allocation" | "advance" | "status";
+
+const receiptColumnOptions: Array<{ value: ReceiptColumn; label: string }> = [
+  { value: "method", label: "Method" },
+  { value: "amount", label: "Amount" },
+  { value: "allocation", label: "Allocation" },
+  { value: "advance", label: "Advance" },
+  { value: "status", label: "Status" },
+];
 
 export function ReceiptsListPage({ companyId, permissions }: Props) {
   const [searchParams] = useSearchParams();
@@ -218,6 +227,10 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
   const [methodFilter, setMethodFilter] = useState("all");
   const [allocationFilter, setAllocationFilter] =
     useState<AllocationFilter>("all");
+  const [hiddenColumns, setHiddenColumns] = useState<Set<ReceiptColumn>>(
+    () => new Set(),
+  );
+  const [columnsOpen, setColumnsOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void getPaymentDataSource()
@@ -280,6 +293,14 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
 
   const filtersActive =
     query.trim() !== "" || methodFilter !== "all" || allocationFilter !== "all";
+  const showColumn = (column: ReceiptColumn) => !hiddenColumns.has(column);
+  const toggleColumn = (column: ReceiptColumn) =>
+    setHiddenColumns((current) => {
+      const next = new Set(current);
+      if (next.has(column)) next.delete(column);
+      else next.add(column);
+      return next;
+    });
   const createButton = manage ? (
     <Link className="primary-button receipt-create" to="/money/receipts/new">
       <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
@@ -467,6 +488,42 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
               </button>
             ) : null}
             <span className="receipt-toolbar-spacer" />
+            <div className="invoice-controls-right">
+              <div className="invoice-menu">
+                <button
+                  type="button"
+                  className="invoice-control-button"
+                  aria-haspopup="menu"
+                  aria-expanded={columnsOpen}
+                  onClick={() => setColumnsOpen((open) => !open)}
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                    <path d="M3 3h14v14H3zM8 3v14m4-14v14" />
+                  </svg>
+                  Column
+                  <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path d="m4 6 4 4 4-4" />
+                  </svg>
+                </button>
+                {columnsOpen ? (
+                  <div className="invoice-menu-panel" role="menu">
+                    {receiptColumnOptions.map((option) => (
+                      <label
+                        key={option.value}
+                        className="invoice-menu-checkbox"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={showColumn(option.value)}
+                          onChange={() => toggleColumn(option.value)}
+                        />
+                        {option.label}
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </div>
             {createButton}
           </div>
 
@@ -484,11 +541,15 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                       <th>Receipt</th>
                       <th>Date</th>
                       <th>Customer</th>
-                      <th>Method</th>
-                      <th className="receipt-numeric">Amount</th>
-                      <th>Allocation</th>
-                      <th className="receipt-numeric">Advance</th>
-                      <th>Status</th>
+                      {showColumn("method") ? <th>Method</th> : null}
+                      {showColumn("amount") ? (
+                        <th className="receipt-numeric">Amount</th>
+                      ) : null}
+                      {showColumn("allocation") ? <th>Allocation</th> : null}
+                      {showColumn("advance") ? (
+                        <th className="receipt-numeric">Advance</th>
+                      ) : null}
+                      {showColumn("status") ? <th>Status</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -532,51 +593,61 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                               </span>
                             </div>
                           </td>
-                          <td>
-                            <div className="receipt-method-cell">
-                              <span
-                                className="receipt-method"
-                                data-method={row.method}
-                              >
-                                <MethodIcon method={row.method} />
-                                {displayMethod(row.method)}
-                              </span>
-                              <small>{row.reference || "No reference"}</small>
-                            </div>
-                          </td>
-                          <td className="receipt-numeric receipt-amount-cell">
-                            {formatIndianRupees(row.amount)}
-                          </td>
-                          <td>
-                            <div className="receipt-alloc-cell">
-                              <AllocationMeter
-                                allocated={row.allocated}
-                                total={row.amount}
-                              />
-                              <small>
-                                {formatIndianRupees(row.allocated)} allocated
-                              </small>
-                            </div>
-                          </td>
-                          <td
-                            className={`receipt-numeric receipt-advance-cell${hasAdvance ? " has-advance" : ""}`}
-                          >
-                            {hasAdvance ? (
-                              <span className="receipt-advance-pill">
-                                {formatIndianRupees(row.advance)}
-                              </span>
-                            ) : (
-                              <span className="receipt-zero">—</span>
-                            )}
-                          </td>
-                          <td>
-                            <span
-                              className="receipt-status"
-                              data-status={row.payment.status}
+                          {showColumn("method") ? (
+                            <td>
+                              <div className="receipt-method-cell">
+                                <span
+                                  className="receipt-method"
+                                  data-method={row.method}
+                                >
+                                  <MethodIcon method={row.method} />
+                                  {displayMethod(row.method)}
+                                </span>
+                                <small>{row.reference || "No reference"}</small>
+                              </div>
+                            </td>
+                          ) : null}
+                          {showColumn("amount") ? (
+                            <td className="receipt-numeric receipt-amount-cell">
+                              {formatIndianRupees(row.amount)}
+                            </td>
+                          ) : null}
+                          {showColumn("allocation") ? (
+                            <td>
+                              <div className="receipt-alloc-cell">
+                                <AllocationMeter
+                                  allocated={row.allocated}
+                                  total={row.amount}
+                                />
+                                <small>
+                                  {formatIndianRupees(row.allocated)} allocated
+                                </small>
+                              </div>
+                            </td>
+                          ) : null}
+                          {showColumn("advance") ? (
+                            <td
+                              className={`receipt-numeric receipt-advance-cell${hasAdvance ? " has-advance" : ""}`}
                             >
-                              {displayPaymentStatus(row.payment.status)}
-                            </span>
-                          </td>
+                              {hasAdvance ? (
+                                <span className="receipt-advance-pill">
+                                  {formatIndianRupees(row.advance)}
+                                </span>
+                              ) : (
+                                <span className="receipt-zero">—</span>
+                              )}
+                            </td>
+                          ) : null}
+                          {showColumn("status") ? (
+                            <td>
+                              <span
+                                className="receipt-status"
+                                data-status={row.payment.status}
+                              >
+                                {displayPaymentStatus(row.payment.status)}
+                              </span>
+                            </td>
+                          ) : null}
                         </tr>
                       );
                     })}

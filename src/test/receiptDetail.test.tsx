@@ -198,6 +198,20 @@ describe("receipt detail invoice allocations", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("allows receipt list columns to be hidden without changing row data", async () => {
+    renderReceiptList();
+    await screen.findByRole("columnheader", { name: "Method" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Column" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Method" }));
+
+    expect(
+      screen.queryByRole("columnheader", { name: "Method" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Receipt" })).toBeVisible();
+    expect(screen.getByText("RC-001")).toBeVisible();
+  });
+
   it("shows a linked posted journal as issued", async () => {
     mocks.getPayment.mockResolvedValue(
       receipt({

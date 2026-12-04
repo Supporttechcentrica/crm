@@ -290,9 +290,15 @@
 .jv-filter-panel {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: center;
   gap: 0.5rem 1rem;
-  padding: 0 1rem 0.65rem;
+  padding: 0.65rem 1rem;
+}
+
+.jv-filter-panel > .jv-list-controls {
+  align-self: center;
+  margin-left: auto;
+  padding: 0;
 }
 
 .jv-filter-panel > label,
@@ -426,12 +432,133 @@
 
 /* ---------- Tables ---------- */
 
+.jv-list-controls {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 1rem 0.65rem;
+}
+
+.jv-list-controls .invoice-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.jv-list-controls .invoice-menu {
+  position: relative;
+}
+
+.jv-list-controls .invoice-control-button {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jv-list-controls .invoice-control-button:hover,
+.jv-list-controls .invoice-control-button[aria-expanded="true"] {
+  border-color: var(--color-muted);
+  background: var(--color-surface-muted);
+}
+
+.jv-list-controls .invoice-control-button:focus-visible {
+  outline: 2px solid var(--color-accent-strong);
+  outline-offset: 2px;
+}
+
+.jv-list-controls .invoice-control-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.jv-list-controls .invoice-menu-panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  min-width: 200px;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.jv-list-controls .invoice-menu-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--color-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.jv-list-controls .invoice-menu-checkbox:hover {
+  color: var(--color-accent-strong);
+  background: var(--color-accent-tint);
+}
+
+.jv-list-controls .invoice-menu-checkbox input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-accent-strong);
+}
+
 .jv-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--jv-line);
   border-radius: var(--jv-radius);
   background: var(--jv-surface);
   box-shadow: var(--jv-shadow);
+}
+
+.jv-list-table-wrap {
+  min-height: 260px;
+  max-height: min(62vh, 650px);
+  overflow: auto;
+  scrollbar-color: color-mix(in srgb, var(--brand) 48%, var(--color-border))
+    var(--color-surface-muted);
+  scrollbar-width: thin;
+}
+
+.jv-list-table-wrap::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+.jv-list-table-wrap::-webkit-scrollbar-track {
+  border-radius: 99px;
+  background: var(--color-surface-muted);
+}
+
+.jv-list-table-wrap::-webkit-scrollbar-thumb {
+  border: 3px solid var(--color-surface-muted);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--brand) 48%, var(--color-border-strong));
+}
+
+.jv-list-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--brand) 70%, var(--color-border-strong));
 }
 
 .jv-table {
@@ -473,16 +600,51 @@
 
 /* ---------- LIST TABLE: dense, flat rows ---------- */
 
-.jv-table:has(.jv-clickable-row) {
-  font-size: 0.82rem;
+.jv-list-table {
+  font-size: 14px;
 }
 
-.jv-table:has(.jv-clickable-row) thead th {
-  padding: 0.55rem 0.85rem;
+.jv-list-table thead th {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
 }
 
-.jv-table:has(.jv-clickable-row) tbody td {
-  padding: 0.5rem 0.85rem;
+.jv-list-table {
+  min-width: 990px;
+}
+
+.jv-list-table .jv-user {
+  gap: 10px;
+}
+
+.jv-list-table .jv-avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.jv-list-table .jv-narration-heading,
+.jv-list-table .jv-narration-cell {
+  width: 13rem;
+  max-width: 13rem;
+}
+
+.jv-list-table .jv-truncated {
+  max-width: 13rem;
+}
+
+.jv-list-table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  border-bottom-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+
+.jv-list-table tbody td {
+  padding: 6px 10px;
 }
 
 .jv-clickable-row {
@@ -492,7 +654,11 @@
 
 .jv-clickable-row:hover,
 .jv-clickable-row:focus-visible {
-  background: var(--jv-soft);
+  background: color-mix(
+    in srgb,
+    var(--color-accent-strong) 5%,
+    var(--color-surface)
+  );
 }
 
 .jv-clickable-row td {
@@ -505,6 +671,10 @@
   font-size: 0.78rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+
+.jv-list-table .jv-docno {
+  font-size: 13.5px;
 }
 
 .jv-clickable-row:hover .jv-docno {
@@ -523,6 +693,10 @@
   font-size: 0.74rem;
 }
 
+.jv-list-table .jv-ref {
+  font-size: 12.8px;
+}
+
 .jv-method {
   display: inline-block;
   padding: 0.1rem 0.5rem;
@@ -534,9 +708,17 @@
   font-weight: 600;
 }
 
+.jv-list-table .jv-method {
+  font-size: 12.5px;
+}
+
 .jv-amount {
   font-size: 0.86rem;
   font-weight: 600;
+}
+
+.jv-list-table .jv-amount {
+  font-size: 14.8px;
 }
 
 .jv-datetime {
@@ -547,6 +729,10 @@
 .jv-datetime small {
   color: var(--jv-muted);
   font-size: 0.7rem;
+}
+
+.jv-list-table .jv-datetime small {
+  font-size: 12.2px;
 }
 
 .jv-user {
@@ -588,6 +774,10 @@
   white-space: nowrap;
 }
 
+.jv-list-table .jv-status {
+  font-size: 12.5px;
+}
+
 .jv-status.is-draft {
   color: var(--jv-warn);
   background: color-mix(in srgb, #f79009 14%, var(--jv-surface));
@@ -600,6 +790,10 @@
 
 .jv-status > span[aria-hidden="true"] {
   font-size: 0.5rem;
+}
+
+.jv-list-table .jv-status > span[aria-hidden="true"] {
+  font-size: 9px;
 }
 
 /* ---------- Empty / loading ---------- */
@@ -1164,20 +1358,6 @@
 }
 
 /* ---------- Responsive ---------- */
-
-@media (max-width: 1280px) {
-  .jv-table:has(.jv-clickable-row) th:nth-child(8),
-  .jv-table:has(.jv-clickable-row) td:nth-child(8) {
-    display: none;
-  }
-}
-
-@media (max-width: 1080px) {
-  .jv-table:has(.jv-clickable-row) th:nth-child(3),
-  .jv-table:has(.jv-clickable-row) td:nth-child(3) {
-    display: none;
-  }
-}
 
 @media (max-width: 960px) {
   .journal-vouchers:has(> .page-header-actions) {

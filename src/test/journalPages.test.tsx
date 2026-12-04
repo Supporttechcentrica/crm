@@ -409,6 +409,30 @@ afterEach(() => {
 });
 
 describe("journal voucher list and permissions", () => {
+  it("allows journal list columns to be hidden while keeping the table aligned", async () => {
+    renderAt("/accounting/journals");
+    await screen.findByText("Opening entry");
+    const narrationHeader = await screen.findByRole("columnheader", {
+      name: "Narration",
+    });
+    expect(narrationHeader).toBeVisible();
+    expect(
+      screen
+        .getByRole("button", { name: "Column" })
+        .closest(".jv-filter-panel"),
+    ).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Column" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Narration" }));
+
+    expect(
+      screen.queryByRole("columnheader", { name: "Narration" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Number" })).toBeVisible();
+    const row = screen.getAllByRole("row")[1];
+    expect(row.querySelectorAll("td")).toHaveLength(8);
+  });
+
   it("shows page filters, server totals, and date-safe voucher values", async () => {
     mocks.list.mockResolvedValueOnce({
       data: [{ ...baseEntry, payment_method: "bank_transfer" }],

@@ -381,6 +381,27 @@ function useListFilters() {
   return { searchParams, setSearchParams, params, status, update };
 }
 
+type JournalColumn =
+  | "entry_date"
+  | "reference"
+  | "payment_method"
+  | "narration"
+  | "total"
+  | "status"
+  | "created_by"
+  | "issued_at";
+
+const journalColumnOptions: Array<{ value: JournalColumn; label: string }> = [
+  { value: "entry_date", label: "Entry date" },
+  { value: "reference", label: "Reference" },
+  { value: "payment_method", label: "Payment method" },
+  { value: "narration", label: "Narration" },
+  { value: "total", label: "Total" },
+  { value: "status", label: "Status" },
+  { value: "created_by", label: "Created by" },
+  { value: "issued_at", label: "Issued at" },
+];
+
 function ListError({
   error,
   retry,
@@ -424,6 +445,10 @@ export function JournalListPage({ companyId, permissions }: Props) {
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<PageError | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [hiddenColumns, setHiddenColumns] = useState<Set<JournalColumn>>(
+    () => new Set(),
+  );
+  const [columnsOpen, setColumnsOpen] = useState(false);
   const retry = useRetryCountdown();
   const retryStart = retry.start;
 
@@ -480,6 +505,17 @@ export function JournalListPage({ companyId, permissions }: Props) {
     page?.data.filter((entry) => entry.status === "draft").length ?? 0;
   const issuedOnPage =
     page?.data.filter((entry) => entry.status === "posted").length ?? 0;
+  const showColumn = (column: JournalColumn) => !hiddenColumns.has(column);
+  const visibleColumnCount =
+    1 +
+    journalColumnOptions.filter((option) => showColumn(option.value)).length;
+  const toggleColumn = (column: JournalColumn) =>
+    setHiddenColumns((current) => {
+      const next = new Set(current);
+      if (next.has(column)) next.delete(column);
+      else next.add(column);
+      return next;
+    });
 
   const retryList = () => {
     if (retry.remaining > 0) return;
@@ -621,6 +657,41 @@ export function JournalListPage({ companyId, permissions }: Props) {
             <option value="100">100</option>
           </select>
         </label>
+        <div className="invoice-controls jv-list-controls">
+          <div className="invoice-controls-right">
+            <div className="invoice-menu">
+              <button
+                type="button"
+                className="invoice-control-button"
+                aria-haspopup="menu"
+                aria-expanded={columnsOpen}
+                onClick={() => setColumnsOpen((open) => !open)}
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                  <path d="M3 3h14v14H3zM8 3v14m4-14v14" />
+                </svg>
+                Column
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path d="m4 6 4 4 4-4" />
+                </svg>
+              </button>
+              {columnsOpen ? (
+                <div className="invoice-menu-panel" role="menu">
+                  {journalColumnOptions.map((option) => (
+                    <label key={option.value} className="invoice-menu-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={showColumn(option.value)}
+                        onChange={() => toggleColumn(option.value)}
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
 
       {failure ? (
@@ -632,28 +703,40 @@ export function JournalListPage({ companyId, permissions }: Props) {
         />
       ) : null}
 
-      <div className="jv-table-wrap">
-        <table className="jv-table">
+      <div className="jv-table-wrap jv-list-table-wrap">
+        <table className="jv-table jv-list-table">
           <thead>
             <tr>
               <th scope="col">Number</th>
-              <th scope="col">Entry date</th>
-              <th scope="col">Reference</th>
-              <th scope="col">Payment method</th>
-              <th scope="col">Narration</th>
-              <th scope="col" className="jv-number-cell">
-                Total
-              </th>
-              <th scope="col">Status</th>
-              <th scope="col">Created by</th>
-              <th scope="col">Issued at</th>
+              {showColumn("entry_date") ? (
+                <th scope="col">Entry date</th>
+              ) : null}
+              {showColumn("reference") ? <th scope="col">Reference</th> : null}
+              {showColumn("payment_method") ? (
+                <th scope="col">Payment method</th>
+              ) : null}
+              {showColumn("narration") ? (
+                <th scope="col" className="jv-narration-heading">
+                  Narration
+                </th>
+              ) : null}
+              {showColumn("total") ? (
+                <th scope="col" className="jv-number-cell">
+                  Total
+                </th>
+              ) : null}
+              {showColumn("status") ? <th scope="col">Status</th> : null}
+              {showColumn("created_by") ? (
+                <th scope="col">Created by</th>
+              ) : null}
+              {showColumn("issued_at") ? <th scope="col">Issued at</th> : null}
             </tr>
           </thead>
           <tbody>
             {loading ? (
               Array.from({ length: 5 }, (_, index) => (
                 <tr key={`loading-${index}`} aria-hidden="true">
-                  <td colSpan={9}>
+                  <td colSpan={visibleColumnCount}>
                     <span className="jv-skeleton" />
                   </td>
                 </tr>
@@ -663,6 +746,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
                 <JournalListRow
                   key={entry.id}
                   entry={entry}
+                  showColumn={showColumn}
                   onOpen={() =>
                     navigate(
                       `/accounting/journals/${encodeURIComponent(entry.id)}`,
@@ -672,7 +756,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
               ))
             ) : !failure ? (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={visibleColumnCount}>
                   <div className="jv-empty-state">
                     <span className="jv-empty-icon" aria-hidden="true">
                       ▤
@@ -734,9 +818,11 @@ export function JournalListPage({ companyId, permissions }: Props) {
 function JournalListRow({
   entry,
   onOpen,
+  showColumn,
 }: {
   entry: JournalEntry;
   onOpen: () => void;
+  showColumn: (column: JournalColumn) => boolean;
 }) {
   const handleKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -758,54 +844,68 @@ function JournalListRow({
           {entry.document_number ?? "Draft"}
         </span>
       </td>
-      <td>{formatJournalDate(entry.entry_date)}</td>
-      <td>
-        {entry.reference ? (
-          <span className="jv-ref">{entry.reference}</span>
-        ) : (
-          "—"
-        )}
-      </td>
-      <td>
-        {entry.payment_method ? (
-          <span className="jv-method">
-            {storedPaymentMethodLabel(entry.payment_method)}
-          </span>
-        ) : (
-          "—"
-        )}
-      </td>
-      <td title={entry.narration}>
-        <span className="jv-truncated">{entry.narration}</span>
-      </td>
-      <td className="jv-number-cell">
-        <span className="jv-amount">
-          {formatIndianRupees(entry.total_debit)}
-        </span>
-      </td>
-      <td>{statusChip(entry.status)}</td>
-      <td>
-        {entry.creator?.name ? (
-          <span className="jv-user">
-            <span className="jv-avatar" aria-hidden="true">
-              {initials(entry.creator.name)}
+      {showColumn("entry_date") ? (
+        <td>{formatJournalDate(entry.entry_date)}</td>
+      ) : null}
+      {showColumn("reference") ? (
+        <td>
+          {entry.reference ? (
+            <span className="jv-ref">{entry.reference}</span>
+          ) : (
+            "—"
+          )}
+        </td>
+      ) : null}
+      {showColumn("payment_method") ? (
+        <td>
+          {entry.payment_method ? (
+            <span className="jv-method">
+              {storedPaymentMethodLabel(entry.payment_method)}
             </span>
-            {entry.creator.name}
+          ) : (
+            "—"
+          )}
+        </td>
+      ) : null}
+      {showColumn("narration") ? (
+        <td className="jv-narration-cell" title={entry.narration}>
+          <span className="jv-truncated">{entry.narration}</span>
+        </td>
+      ) : null}
+      {showColumn("total") ? (
+        <td className="jv-number-cell">
+          <span className="jv-amount">
+            {formatIndianRupees(entry.total_debit)}
           </span>
-        ) : (
-          "—"
-        )}
-      </td>
-      <td>
-        {posted.time ? (
-          <span className="jv-datetime">
-            {posted.date}
-            <small>{posted.time}</small>
-          </span>
-        ) : (
-          "—"
-        )}
-      </td>
+        </td>
+      ) : null}
+      {showColumn("status") ? <td>{statusChip(entry.status)}</td> : null}
+      {showColumn("created_by") ? (
+        <td>
+          {entry.creator?.name ? (
+            <span className="jv-user">
+              <span className="jv-avatar" aria-hidden="true">
+                {initials(entry.creator.name)}
+              </span>
+              {entry.creator.name}
+            </span>
+          ) : (
+            "—"
+          )}
+        </td>
+      ) : null}
+      {showColumn("issued_at") ? (
+        <td>
+          {posted.time ? (
+            <span className="jv-datetime">
+              {posted.date}
+              <small>{posted.time}</small>
+            </span>
+          ) : (
+            "—"
+          )}
+        </td>
+      ) : null}
     </tr>
   );
 }
