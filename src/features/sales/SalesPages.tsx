@@ -497,13 +497,6 @@ const typeTabs: Array<{ value: string; label: string }> = [
 ];
 const historyOnlyDocumentTypes = ["delivery_challan"];
 
-const statusFilters: Array<{ value: string; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "draft", label: "Draft" },
-  { value: "issued", label: "Issued" },
-  { value: "cancelled", label: "Cancelled" },
-];
-
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
     return error.requestId
