@@ -347,7 +347,7 @@ const pageDetails: Record<
     group: "Money",
   },
   "/money/receipts/new": {
-    title: "Create receipt",
+    title: "Create Receipt",
     description: "Stay updated with every incoming payment.",
     group: "Money",
   },

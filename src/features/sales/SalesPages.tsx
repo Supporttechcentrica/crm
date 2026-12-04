@@ -3366,7 +3366,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               className="sx-btn sx-btn-primary"
               onClick={() => setReceiptOpen(true)}
             >
-              Create receipt
+              Create Receipt
             </button>
           ) : null}
         </div>

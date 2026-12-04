@@ -385,7 +385,6 @@ type JournalColumn =
   | "entry_date"
   | "reference"
   | "payment_method"
-  | "narration"
   | "total"
   | "status"
   | "created_by"
@@ -395,7 +394,6 @@ const journalColumnOptions: Array<{ value: JournalColumn; label: string }> = [
   { value: "entry_date", label: "Entry date" },
   { value: "reference", label: "Reference" },
   { value: "payment_method", label: "Payment method" },
-  { value: "narration", label: "Narration" },
   { value: "total", label: "Total" },
   { value: "status", label: "Status" },
   { value: "created_by", label: "Created by" },
@@ -507,7 +505,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
     page?.data.filter((entry) => entry.status === "posted").length ?? 0;
   const showColumn = (column: JournalColumn) => !hiddenColumns.has(column);
   const visibleColumnCount =
-    1 +
+    2 +
     journalColumnOptions.filter((option) => showColumn(option.value)).length;
   const toggleColumn = (column: JournalColumn) =>
     setHiddenColumns((current) => {
@@ -549,7 +547,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
       {canManage ? (
         <div className="page-header-actions">
           <Link className="primary-button" to="/accounting/journals/new">
-            <span aria-hidden="true">＋</span> Create voucher
+            <span aria-hidden="true">＋</span> Create Voucher
           </Link>
         </div>
       ) : null}
@@ -708,17 +706,13 @@ export function JournalListPage({ companyId, permissions }: Props) {
           <thead>
             <tr>
               <th scope="col">Number</th>
+              <th scope="col">Name</th>
               {showColumn("entry_date") ? (
                 <th scope="col">Entry date</th>
               ) : null}
               {showColumn("reference") ? <th scope="col">Reference</th> : null}
               {showColumn("payment_method") ? (
                 <th scope="col">Payment method</th>
-              ) : null}
-              {showColumn("narration") ? (
-                <th scope="col" className="jv-narration-heading">
-                  Narration
-                </th>
               ) : null}
               {showColumn("total") ? (
                 <th scope="col" className="jv-number-cell">
@@ -772,7 +766,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
                         className="primary-button"
                         to="/accounting/journals/new"
                       >
-                        Create voucher
+                        Create Voucher
                       </Link>
                     ) : null}
                   </div>
@@ -844,6 +838,9 @@ function JournalListRow({
           {entry.document_number ?? "Draft"}
         </span>
       </td>
+      <td className="jv-name-cell" title={entry.name || "Unnamed voucher"}>
+        <span className="jv-truncated">{entry.name || "—"}</span>
+      </td>
       {showColumn("entry_date") ? (
         <td>{formatJournalDate(entry.entry_date)}</td>
       ) : null}
@@ -865,11 +862,6 @@ function JournalListRow({
           ) : (
             "—"
           )}
-        </td>
-      ) : null}
-      {showColumn("narration") ? (
-        <td className="jv-narration-cell" title={entry.narration}>
-          <span className="jv-truncated">{entry.narration}</span>
         </td>
       ) : null}
       {showColumn("total") ? (
@@ -966,6 +958,7 @@ function draftSignature(draft: JournalDraft): string {
     financial_year_id: draft.financial_year_id,
     entry_date: draft.entry_date,
     payment_method: draft.payment_method,
+    name: draft.name,
     reference: draft.reference,
     narration: draft.narration,
     lines: draft.lines.map(({ account_id, description, debit, credit }) => ({
@@ -1837,6 +1830,24 @@ export function JournalFormPage({
                 id="jv-error-payment-method"
                 message={errors.payment_method}
               />
+            </label>
+            <label htmlFor="jv-name">
+              Voucher name
+              <input
+                id="jv-name"
+                value={draft.name}
+                maxLength={100}
+                onChange={(event) =>
+                  updateField("name", event.currentTarget.value)
+                }
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby="jv-name-help jv-error-name"
+                readOnly={readOnly}
+              />
+              <small id="jv-name-help">
+                Use a short name to identify this voucher in the list.
+              </small>
+              <FieldError id="jv-error-name" message={errors.name} />
             </label>
             <label htmlFor="jv-reference">
               Reference
@@ -3002,6 +3013,10 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           ) : null}
         </header>
         <dl className="jv-voucher-meta">
+          <div>
+            <dt>Voucher name</dt>
+            <dd>{entry.name || "—"}</dd>
+          </div>
           <div>
             <dt>Entry date</dt>
             <dd>{formatJournalDate(entry.entry_date)}</dd>

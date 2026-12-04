@@ -32,6 +32,7 @@ const detail: JournalDetail = {
   document_type: "journal",
   document_number: null,
   entry_date: "2026-04-02T00:00:00.000Z",
+  name: "Opening journal",
   payment_method: "cash",
   reference: "ref-1",
   narration: "Opening entry",
@@ -76,6 +77,7 @@ const detail: JournalDetail = {
 const createInput: JournalCreateInput = {
   financial_year_id: "fy-1",
   entry_date: "2026-04-02",
+  name: "Opening journal",
   payment_method: "bank_transfer",
   reference: "ref-1",
   narration: "Opening entry",
@@ -87,6 +89,7 @@ const createInput: JournalCreateInput = {
 
 const updateInput: JournalUpdateInput = {
   entry_date: "2026-04-03",
+  name: "Updated journal",
   payment_method: "cash",
   reference: "ref-2",
   narration: "Updated entry",

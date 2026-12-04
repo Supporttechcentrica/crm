@@ -93,11 +93,11 @@ afterEach(() => {
 });
 
 describe("receipt customer picker", () => {
-  it("labels the receipt creation page Create receipt", () => {
+  it("labels the receipt creation page Create Receipt", () => {
     renderReceiptForm();
 
     expect(
-      screen.getByRole("heading", { name: "Create receipt", level: 1 }),
+      screen.getByRole("heading", { name: "Create Receipt", level: 1 }),
     ).toBeVisible();
   });
 

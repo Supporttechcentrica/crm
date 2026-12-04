@@ -77,6 +77,7 @@ export const journalSchema = z
     document_type: z.literal("journal").optional(),
     document_number: z.string().nullable().optional(),
     entry_date: z.string(),
+    name: z.string().nullable().optional(),
     payment_method: z.string().nullable().optional(),
     reference: z.string().nullable().optional(),
     narration: z.string(),

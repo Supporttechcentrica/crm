@@ -187,7 +187,7 @@ describe("ui foundations", () => {
     ["/invoices/new?type=sales_invoice", "Create invoice", "Sales"],
     ["/invoices/doc-1", "Invoice", "Sales"],
     ["/invoices/doc-1/edit", "Edit invoice", "Sales"],
-    ["/money/receipts/new", "Create receipt", "Money"],
+    ["/money/receipts/new", "Create Receipt", "Money"],
   ])("shows shell metadata for %s", (path, title, group) => {
     render(
       <MemoryRouter initialEntries={[path]}>

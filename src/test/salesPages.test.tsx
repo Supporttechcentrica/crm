@@ -735,7 +735,7 @@ describe("sales screens", () => {
     );
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create receipt" }),
+      await screen.findByRole("button", { name: "Create Receipt" }),
     );
 
     expect(

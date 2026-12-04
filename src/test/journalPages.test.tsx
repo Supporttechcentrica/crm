@@ -135,6 +135,7 @@ const baseEntry: JournalDetail = {
   document_type: "journal",
   document_number: null,
   entry_date: "2026-04-02T00:00:00.000Z",
+  name: "Opening journal",
   reference: "ref-1",
   narration: "Opening entry",
   status: "draft",
@@ -211,6 +212,7 @@ function entryForInput(
         ? input.financial_year_id
         : baseEntry.financial_year_id,
     entry_date: `${input.entry_date}T00:00:00.000Z`,
+    name: input.name,
     payment_method: input.payment_method ?? null,
     reference: input.reference ?? null,
     narration: input.narration,
@@ -283,6 +285,9 @@ function renderAt(
 
 async function fillBalancedDraft(secondAccountValue = "account:income") {
   await screen.findByLabelText(/^Narration/);
+  fireEvent.change(screen.getByLabelText(/^Voucher name/), {
+    target: { value: "Cash opening" },
+  });
   fireEvent.change(screen.getByLabelText(/^Narration/), {
     target: { value: "Cash opening journal" },
   });
@@ -409,13 +414,14 @@ afterEach(() => {
 });
 
 describe("journal voucher list and permissions", () => {
-  it("allows journal list columns to be hidden while keeping the table aligned", async () => {
+  it("keeps the voucher name visible while optional columns can be hidden", async () => {
     renderAt("/accounting/journals");
-    await screen.findByText("Opening entry");
-    const narrationHeader = await screen.findByRole("columnheader", {
-      name: "Narration",
-    });
-    expect(narrationHeader).toBeVisible();
+    await screen.findByText("Opening journal");
+    expect(screen.getByRole("columnheader", { name: "Name" })).toBeVisible();
+    expect(
+      screen.queryByRole("columnheader", { name: "Narration" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Opening entry")).not.toBeInTheDocument();
     expect(
       screen
         .getByRole("button", { name: "Column" })
@@ -423,12 +429,13 @@ describe("journal voucher list and permissions", () => {
     ).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Column" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Narration" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Reference" }));
 
     expect(
-      screen.queryByRole("columnheader", { name: "Narration" }),
+      screen.queryByRole("columnheader", { name: "Reference" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Number" })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Name" })).toBeVisible();
     const row = screen.getAllByRole("row")[1];
     expect(row.querySelectorAll("td")).toHaveLength(8);
   });
@@ -444,7 +451,9 @@ describe("journal voucher list and permissions", () => {
     renderAt(
       "/accounting/journals?status=draft&page=2&per_page=50&financial_year_id=fy-1&from_date=2026-04-01&to_date=2026-04-30",
     );
-    expect(await screen.findByText("Opening entry")).toBeVisible();
+    expect(await screen.findByText("Opening journal")).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Name" })).toBeVisible();
+    expect(screen.getByText("Opening journal")).toBeVisible();
     expect(screen.getAllByText("Draft").length).toBeGreaterThan(0);
     expect(screen.getByText("02 Apr 2026")).toBeVisible();
     expect(screen.getByText("Bank transfer")).toBeVisible();
@@ -461,12 +470,12 @@ describe("journal voucher list and permissions", () => {
       }),
       expect.any(AbortSignal),
     );
-    expect(screen.getByRole("link", { name: "Create voucher" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Create Voucher" })).toBeVisible();
   });
 
   it("updates URL-backed filters and page-number pagination", async () => {
     renderAt("/accounting/journals?page=2");
-    await screen.findByText("Opening entry");
+    await screen.findByText("Opening journal");
     fireEvent.click(screen.getByRole("button", { name: "Issued" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current route").textContent).toContain(
@@ -526,7 +535,8 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals?from_date=2026-04-01&to_date=2026-04-30");
     expect(await screen.findByText("JV-2026-27-000001")).toBeVisible();
     expect(screen.getAllByText("Issued").length).toBeGreaterThan(0);
-    expect(screen.getByText("02 Apr 2026, 3:30 pm IST")).toBeVisible();
+    expect(screen.getAllByText("02 Apr 2026")).toHaveLength(2);
+    expect(screen.getByText("3:30 pm IST")).toBeVisible();
 
     fireEvent.change(screen.getByLabelText("Filter by financial year"), {
       target: { value: "fy-1" },
@@ -580,7 +590,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals", ["accounting.view"]);
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.queryByRole("link", { name: "Create voucher" }),
+      screen.queryByRole("link", { name: "Create Voucher" }),
     ).not.toBeInTheDocument();
   });
 
@@ -595,7 +605,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals");
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.getAllByRole("link", { name: "Create voucher" }).length,
+      screen.getAllByRole("link", { name: "Create Voucher" }).length,
     ).toBeGreaterThan(0);
   });
 
@@ -611,7 +621,7 @@ describe("journal voucher list and permissions", () => {
     expect(await screen.findByText("Wait before retrying.")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("Opening entry")).toBeVisible();
+    expect(await screen.findByText("Opening journal")).toBeVisible();
   });
 
   it("shows a countdown before a throttled list can be retried", async () => {
@@ -632,7 +642,7 @@ describe("journal voucher list and permissions", () => {
 
   it("normalizes invalid URL pagination and status filters", async () => {
     renderAt("/accounting/journals?status=unknown&page=0&per_page=500");
-    await screen.findByText("Opening entry");
+    await screen.findByText("Opening journal");
     expect(mocks.list).toHaveBeenCalledWith(
       "company-1",
       expect.objectContaining({ status: undefined, page: 1, per_page: 25 }),
@@ -652,7 +662,7 @@ describe("journal voucher list and permissions", () => {
     expect(
       await screen.findByText("Financial years unavailable."),
     ).toBeVisible();
-    expect(await screen.findByText("Opening entry")).toBeVisible();
+    expect(await screen.findByText("Opening journal")).toBeVisible();
   });
 
   it("fails closed without view permission and surfaces API denial", async () => {
@@ -935,6 +945,7 @@ describe("journal voucher create and edit", () => {
       "company-1",
       expect.objectContaining({
         financial_year_id: "fy-1",
+        name: "Cash opening",
         narration: "Cash opening journal",
         lines: expect.arrayContaining([
           expect.objectContaining({
@@ -950,11 +961,15 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Updated narration" },
     });
+    fireEvent.change(screen.getByLabelText(/^Voucher name/), {
+      target: { value: "Updated name" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
     const updatePayload = mocks.update.mock.calls[0]?.[2];
     expect(updatePayload).not.toHaveProperty("financial_year_id");
     expect(updatePayload).toMatchObject({
+      name: "Updated name",
       narration: "Updated narration",
       lines: expect.any(Array),
     });
@@ -1007,6 +1022,9 @@ describe("journal voucher create and edit", () => {
 
   it("allows saving an unbalanced draft while keeping Post disabled", async () => {
     renderAt("/accounting/journals/new");
+    fireEvent.change(await screen.findByLabelText(/^Voucher name/), {
+      target: { value: "Unbalanced draft" },
+    });
     await screen.findByLabelText(/^Narration/);
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Unbalanced draft" },

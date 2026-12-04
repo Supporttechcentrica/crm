@@ -68,6 +68,7 @@ function balancedDraft(): JournalDraft {
     financial_year_id: "fy-1",
     entry_date: "2026-04-02",
     payment_method: "",
+    name: " Opening journal ",
     reference: " ref-1 ",
     narration: "  Opening entry ",
     lines: [
@@ -93,6 +94,7 @@ describe("journal voucher money, date, and draft logic", () => {
   it("creates blank rows and normalizes loaded voucher dates without changing the day", () => {
     const empty = createEmptyJournalDraft("2026-04-02", "fy-1");
     expect(empty.financial_year_id).toBe("fy-1");
+    expect(empty.name).toBe("");
     expect(empty.lines).toHaveLength(2);
     expect(empty.lines[0]?.rowId).not.toBe(empty.lines[1]?.rowId);
     expect(newJournalLine()).toMatchObject({
@@ -106,6 +108,7 @@ describe("journal voucher money, date, and draft logic", () => {
       id: "journal-1",
       financial_year_id: "fy-1",
       entry_date: "2026-04-01T00:00:00.000Z",
+      name: "Opening journal",
       narration: "Opening",
       status: "draft",
       total_debit: "1.00",
@@ -123,7 +126,10 @@ describe("journal voucher money, date, and draft logic", () => {
         },
       ],
     };
-    expect(journalToDraft(entry).entry_date).toBe("2026-04-01");
+    expect(journalToDraft(entry)).toMatchObject({
+      entry_date: "2026-04-01",
+      name: "Opening journal",
+    });
     expect(datePart("2026-04-01T00:00:00.000Z")).toBe("2026-04-01");
     expect(formatJournalDate("2026-04-01T00:00:00.000Z")).toBe("01 Apr 2026");
     expect(formatJournalDate("not-a-date")).toBe("—");
@@ -199,6 +205,7 @@ describe("journal voucher money, date, and draft logic", () => {
       ...draft,
       financial_year_id: "",
       entry_date: "2026-02-31",
+      name: " ",
       narration: " ",
       lines: [
         { ...draft.lines[0]!, account_id: "group" },
@@ -209,6 +216,7 @@ describe("journal voucher money, date, and draft logic", () => {
       {
         financial_year_id: "Select an open financial year.",
         entry_date: "Enter a valid entry date.",
+        name: "Enter a voucher name.",
         narration: "Enter a narration.",
         "lines.0.account_id": "Select an active, non-group account.",
         "lines.1.account_id": "Select an active, non-group account.",
@@ -219,6 +227,11 @@ describe("journal voucher money, date, and draft logic", () => {
         year,
       ]).lines,
     ).toBe("A journal voucher needs at least two lines.");
+    expect(
+      validateJournalDraft({ ...draft, name: "x".repeat(101) }, accounts, [
+        year,
+      ]).name,
+    ).toBe("Voucher name must be 100 characters or fewer.");
     expect(
       validateJournalDraft(
         {
@@ -302,6 +315,7 @@ describe("journal voucher money, date, and draft logic", () => {
     expect(created).toEqual({
       financial_year_id: "fy-1",
       entry_date: "2026-04-02",
+      name: "Opening journal",
       reference: "ref-1",
       narration: "Opening entry",
       lines: [

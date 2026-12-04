@@ -1331,6 +1331,8 @@ Items 8–15 remain tracked below. Document lifecycle guidance is `draft`, `issu
 
 14. **Dashboard/executive summary — partial implementation delivered; unsupported feeds remain unavailable.** The current `/dashboard/summary` contract is documented below. Reconciliation exceptions, cash flow, attention items, normalized recent activity, and compliance obligations are still unsupported; do not describe the dashboard or executive view as fully live.
 
+15. **Journal voucher name — backend contract update required.** The current journal API does not document a voucher `name` field. The frontend now submits a required `name` (up to 100 characters) on create/update and expects it in list/detail responses. The backend must persist and return this field before voucher names can reliably survive reloads.
+
 #### Current dashboard/executive summary implementation (Phase 3)
 
 `GET /api/v1/dashboard/summary` keeps its existing path and top-level response keys. It requires authentication, a valid selected `X-Company-ID` membership/scoped token, and `accounting.report.view`. Each widget checks its existing company permission before querying: sales uses `sales.view`; receivables requires `payment.view` + `sales.view`; payables requires `payment.view` + `purchase.view`; collections requires `payment.view` + `sales.view`; cash position requires `payment.view` + `accounting.report.view`; GST estimate requires `compliance.view` + `sales.view` + `purchase.view`; customer credits requires `sales.view` + `party.view`; top customers requires `payment.view` + `party.view`; pending approvals requires `approval.view`. Unauthorized widgets return `value: null`, `available: false`, and `reason: "permission_required"`; legacy aliases are null where access is denied.

@@ -306,7 +306,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
       <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <path d="M8 3v10M3 8h10" />
       </svg>
-      Create receipt
+      Create Receipt
     </Link>
   ) : null;
 
@@ -1960,7 +1960,7 @@ export function ReceiptFormPage({
             <nav className="receipt-breadcrumb" aria-label="Breadcrumb">
               <Link to="/money/receipts">Record Payment</Link>
             </nav>
-            <h1>Create receipt</h1>
+            <h1>Create Receipt</h1>
             <p className="receipt-subtitle">
               Record money received and allocate it to outstanding invoices.
             </p>

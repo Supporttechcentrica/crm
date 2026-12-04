@@ -18,6 +18,7 @@ export type JournalDraft = {
   financial_year_id: string;
   entry_date: string;
   payment_method: string;
+  name: string;
   reference: string;
   narration: string;
   lines: JournalLineDraft[];
@@ -26,6 +27,7 @@ export type JournalDraft = {
 export type JournalCreateInput = {
   financial_year_id: string;
   entry_date: string;
+  name: string;
   payment_method?: string;
   reference?: string;
   narration: string;
@@ -80,6 +82,7 @@ export function createEmptyJournalDraft(
     financial_year_id: financialYearId,
     entry_date: today,
     payment_method: "",
+    name: "",
     reference: "",
     narration: "",
     lines: [newJournalLine(), newJournalLine()],
@@ -91,6 +94,7 @@ export function journalToDraft(entry: JournalDetail): JournalDraft {
     financial_year_id: entry.financial_year_id,
     entry_date: datePart(entry.entry_date),
     payment_method: entry.payment_method ?? "",
+    name: entry.name ?? "",
     reference: entry.reference ?? "",
     narration: entry.narration,
     lines: entry.lines.map((line) =>
@@ -189,6 +193,11 @@ export function validateJournalDraft(
   if (!isDatePart(draft.entry_date)) {
     errors.entry_date = "Enter a valid entry date.";
   }
+  if (!draft.name.trim()) {
+    errors.name = "Enter a voucher name.";
+  } else if (draft.name.trim().length > 100) {
+    errors.name = "Voucher name must be 100 characters or fewer.";
+  }
   if (!draft.narration.trim()) {
     errors.narration = "Enter a narration.";
   }
@@ -254,6 +263,7 @@ export function toJournalCreateInput(draft: JournalDraft): JournalCreateInput {
   return {
     financial_year_id: draft.financial_year_id,
     entry_date: datePart(draft.entry_date),
+    name: draft.name.trim(),
     ...(draft.payment_method.trim()
       ? { payment_method: draft.payment_method.trim() }
       : {}),
@@ -280,6 +290,7 @@ export function toJournalUpdateInput(draft: JournalDraft): JournalUpdateInput {
   const input = toJournalCreateInput(draft);
   return {
     entry_date: input.entry_date,
+    name: input.name,
     payment_method: input.payment_method ?? null,
     reference: input.reference,
     narration: input.narration,

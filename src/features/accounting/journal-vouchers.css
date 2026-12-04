@@ -625,8 +625,7 @@
   font-size: 12px;
 }
 
-.jv-list-table .jv-narration-heading,
-.jv-list-table .jv-narration-cell {
+.jv-list-table .jv-name-cell {
   width: 13rem;
   max-width: 13rem;
 }

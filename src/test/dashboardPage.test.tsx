@@ -26,6 +26,12 @@ describe("dashboard page", () => {
             },
           );
         }
+        if (url.pathname === "/api/v1/sales/documents") {
+          return new Response(JSON.stringify({ data: [], next_cursor: null }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
         const companyId =
           new Headers(init?.headers).get("X-Company-ID") ?? "company-1";
         return new Response(
@@ -77,6 +83,12 @@ describe("dashboard page", () => {
             },
           );
         }
+        if (url.pathname === "/api/v1/sales/documents") {
+          return new Response(JSON.stringify({ data: [], next_cursor: null }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
         return responseWithMetrics(init, metricOverrides);
       },
     );
@@ -89,7 +101,7 @@ describe("dashboard page", () => {
       <MemoryRouter>
         <DashboardPage
           companyId="company-1"
-          permissions={["accounting.report.view"]}
+          permissions={["accounting.report.view", "sales.view"]}
           permissionsAvailable
         />
       </MemoryRouter>,
@@ -168,12 +180,102 @@ describe("dashboard page", () => {
     const invoiceOverview = screen.getByRole("region", {
       name: "Invoice Overview",
     });
-    expect(within(invoiceOverview).getByText("Open invoices")).toBeVisible();
+    expect(within(invoiceOverview).getByText("Paid Invoices")).toBeVisible();
     expect(within(invoiceOverview).getByText("Overdue")).toBeVisible();
-    expect(within(invoiceOverview).getByText("Draft invoices")).toBeVisible();
+    expect(within(invoiceOverview).getByText("Pending")).toBeVisible();
+    expect(within(invoiceOverview).getByText("Cancelled")).toBeVisible();
+  });
+
+  it("counts invoice statuses and percentages across cursor pages", async () => {
+    const invoices = [
+      {
+        id: "paid",
+        status: "issued",
+        paid_amount: "100.00",
+        balance: "0.00",
+        due_date: "2026-11-20",
+      },
+      {
+        id: "pending",
+        status: "issued",
+        paid_amount: "0.00",
+        balance: "100.00",
+        due_date: "2026-12-20",
+      },
+      {
+        id: "overdue",
+        status: "issued",
+        paid_amount: "0.00",
+        balance: "100.00",
+        due_date: "2026-11-10",
+      },
+      {
+        id: "cancelled",
+        status: "cancelled",
+        paid_amount: "0.00",
+        balance: "100.00",
+        due_date: "2026-11-20",
+      },
+    ].map((invoice) => ({
+      document_type: "sales_invoice",
+      document_date: "2026-11-05",
+      party_id: "party-1",
+      totals: { grand_total: "100.00" },
+      ...invoice,
+    }));
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), window.location.origin);
+        if (url.pathname === "/api/v1/dashboard/recent-activity") {
+          return new Response(
+            JSON.stringify({ data: [], meta: { limit: 10 } }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
+        if (url.pathname === "/api/v1/sales/documents") {
+          const secondPage = url.searchParams.get("cursor") === "page-2";
+          return new Response(
+            JSON.stringify({
+              data: secondPage ? invoices.slice(2) : invoices.slice(0, 2),
+              next_cursor: secondPage ? null : "page-2",
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
+        return responseWithMetrics(init);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderDashboard();
+
+    const invoiceOverview = await screen.findByRole("region", {
+      name: "Invoice Overview",
+    });
     expect(
-      within(invoiceOverview).getByText("Pending approvals"),
-    ).toBeVisible();
+      await within(invoiceOverview).findAllByText("25% of total"),
+    ).toHaveLength(4);
+    const paid = await within(invoiceOverview).findByRole("link", {
+      name: /Paid Invoices/,
+    });
+    expect(paid).toHaveTextContent("1");
+    expect(paid).toHaveTextContent("25% of total");
+    for (const label of ["Pending", "Overdue", "Cancelled"]) {
+      const card = within(invoiceOverview).getByRole("link", {
+        name: new RegExp(label),
+      });
+      expect(card).toHaveTextContent("1");
+      expect(card).toHaveTextContent("25% of total");
+    }
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("cursor=page-2"),
+      expect.anything(),
+    );
   });
 
   it("loads financial years and filters the dashboard summary by selection", async () => {
@@ -359,7 +461,9 @@ describe("dashboard page", () => {
   it("shows the empty recent activity state", async () => {
     renderDashboard();
 
-    expect(await screen.findByText("No activity for this period.")).toBeVisible();
+    expect(
+      await screen.findByText("No activity for this period."),
+    ).toBeVisible();
   });
 
   it("keeps the removed widgets out of the dashboard loading state", () => {

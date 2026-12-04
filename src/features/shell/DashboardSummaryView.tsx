@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { can, type Permission } from "../../shared/permissions";
 import {
@@ -29,6 +23,10 @@ import {
   useRecentInvoices,
   type RecentInvoiceStatus,
 } from "./useRecentInvoices";
+import {
+  invoiceStatusPercentage,
+  useInvoiceStatusStats,
+} from "./useInvoiceStatusStats";
 import "../prototypes/executive.css";
 import "./dashboard.css";
 import "./dashboard-motion.css";
@@ -2346,6 +2344,7 @@ function FinancialYearPicker({
 }
 
 function DashboardPageContent({
+  companyId,
   data,
   permissions,
   permissionsAvailable,
@@ -2359,6 +2358,7 @@ function DashboardPageContent({
   onFinancialYearChange,
   onRetryFinancialYears,
 }: {
+  companyId: string;
   userName?: string;
   companyName?: string;
   data: DashboardSummary;
@@ -2391,52 +2391,58 @@ function DashboardPageContent({
     0,
     ...trendBars.map((row) => Number(row.billed_sales)),
   );
+  const canViewInvoiceStatusStats =
+    permissionsAvailable &&
+    can("accounting.report.view", permissions) &&
+    can("sales.view", permissions);
+  const invoiceStatusStats = useInvoiceStatusStats(
+    companyId,
+    data.meta.as_of_date,
+    data.meta.from_date,
+    data.meta.to_date,
+    canViewInvoiceStatusStats && Boolean(companyId),
+  );
+  const statusCounts = invoiceStatusStats.stats;
+  const statusTotal = statusCounts
+    ? statusCounts.paid +
+      statusCounts.pending +
+      statusCounts.overdue +
+      statusCounts.cancelled
+    : 0;
   const overviewStats: Array<{
     label: string;
     count?: number;
     sub?: string;
     dot: string;
     to?: string;
-    metric: MetricState;
   }> = [
     {
-      label: "Open",
-      count: metricCount(metrics.receivables, "invoice_count"),
-      sub: metrics.receivables.available
-        ? `${formatIndianCompact(metrics.receivables.value.amount)} outstanding`
-        : unavailableReason(metrics.receivables.reason),
+      label: "Paid Invoices",
+      count: statusCounts?.paid,
+      sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.paid, statusTotal) : "—"}% of total`,
       dot: "green",
-      to: "/invoices",
-      metric: metrics.receivables,
-    },
-    {
-      label: "Overdue",
-      count: metricCount(metrics.overdue_receivables, "invoice_count"),
-      sub: metrics.overdue_receivables.available
-        ? `${formatIndianCompact(metrics.overdue_receivables.value.amount)} overdue`
-        : unavailableReason(metrics.overdue_receivables.reason),
-      dot: "red",
-      to: "/invoices",
-      metric: metrics.overdue_receivables,
-    },
-    {
-      label: "Draft",
-      count: metricCount(metrics.draft_invoices, "invoice_count"),
-      sub: metrics.draft_invoices.available
-        ? `${formatIndianCompact(metrics.draft_invoices.value.amount)} in draft`
-        : unavailableReason(metrics.draft_invoices.reason),
-      dot: "amber",
-      to: "/invoices?status=draft",
-      metric: metrics.draft_invoices,
+      to: "/invoices?status=issued",
     },
     {
       label: "Pending",
-      count: metricCount(metrics.pending_approvals),
-      sub: metrics.pending_approvals.available
-        ? "Waiting for a decision"
-        : unavailableReason(metrics.pending_approvals.reason),
+      count: statusCounts?.pending,
+      sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.pending, statusTotal) : "—"}% of total`,
+      dot: "amber",
+      to: "/invoices?status=issued",
+    },
+    {
+      label: "Overdue",
+      count: statusCounts?.overdue,
+      sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.overdue, statusTotal) : "—"}% of total`,
+      dot: "red",
+      to: "/invoices?status=issued",
+    },
+    {
+      label: "Cancelled",
+      count: statusCounts?.cancelled,
+      sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.cancelled, statusTotal) : "—"}% of total`,
       dot: "blue",
-      metric: metrics.pending_approvals,
+      to: "/invoices?status=cancelled",
     },
   ];
 
@@ -2607,6 +2613,16 @@ function DashboardPageContent({
                   );
                 })}
               </div>
+              {!canViewInvoiceStatusStats ? (
+                <p className="ov-trend-empty" role="status">
+                  Invoice status counts require invoice-view permission.
+                </p>
+              ) : invoiceStatusStats.error ? (
+                <p className="ov-trend-empty" role="status">
+                  Invoice status counts could not be loaded:{" "}
+                  {invoiceStatusStats.error}
+                </p>
+              ) : null}
             </div>
           </div>
         </section>
@@ -3136,6 +3152,7 @@ export function DashboardSummaryView({
       "";
     return (
       <DashboardPageContent
+        companyId={companyId}
         userName={userName}
         companyName={companyName}
         data={data}
