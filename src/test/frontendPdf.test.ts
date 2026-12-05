@@ -757,6 +757,39 @@ describe("frontend GST document PDFs", () => {
     );
   });
 
+  it("labels draft tax invoice previews without a number but still requires a due date", async () => {
+    const html = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        document: {
+          ...invoice.document,
+          document_number: null,
+          preview_only: true,
+        },
+      },
+      {},
+      "C-1",
+    );
+
+    expect(html).toContain("DRAFT PREVIEW - NOT AN ISSUED TAX INVOICE");
+    expect(html).toContain("DRAFT PREVIEW");
+    await expect(
+      buildFrontendDocumentPdfHtml(
+        {
+          ...invoice,
+          document: {
+            ...invoice.document,
+            document_number: null,
+            due_date: null,
+            preview_only: true,
+          },
+        },
+        {},
+        "C-1",
+      ),
+    ).rejects.toThrow("Missing required fields: document.due_date");
+  });
+
   it("preserves configured seller values when the invoice snapshot has nulls", async () => {
     const html = await buildFrontendDocumentPdfHtml(
       {
@@ -942,8 +975,12 @@ describe("frontend GST document PDFs", () => {
     expect(balanced).not.toContain("Posted at");
     expect(balanced).toContain("<th>Account</th>");
     expect(balanced).toContain(
-      "Powered by</span><strong>CENTRICA ONE</strong>",
+      '<div class="fact"><span class="label">Journal Voucher#:</span><strong>JV-1TC/2026-27/001</strong></div>',
     );
+    expect(balanced).toContain("This is a computer generated document");
+    expect(balanced).toContain("Authorized Signatory");
+    expect(balanced).not.toContain("Powered by");
+    expect(balanced).not.toContain("voucher-details");
     expect(balanced).not.toContain("Prepared by");
     expect(balanced).not.toContain("Authorized signature");
 

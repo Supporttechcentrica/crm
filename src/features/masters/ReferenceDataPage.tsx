@@ -162,6 +162,20 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [confirmRow]);
 
+  useEffect(() => {
+    if (!showForm) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowForm(false);
+        setEditing(null);
+        setFieldErrors({});
+        setActionError("");
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showForm]);
+
   const startCreate = () => {
     setEditing(null);
     setForm(emptyForm);

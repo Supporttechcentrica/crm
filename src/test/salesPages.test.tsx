@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   whatsapp: vi.fn(),
   partyList: vi.fn(),
   partyGet: vi.fn(),
+  partyCreate: vi.fn(),
   outstanding: vi.fn(),
   states: vi.fn(),
   listTaxRates: vi.fn(),
@@ -97,6 +98,7 @@ vi.mock("../features/masters/partyDataSource", () => ({
   getPartyDataSource: vi.fn(async () => ({
     list: mocks.partyList,
     get: mocks.partyGet,
+    create: mocks.partyCreate,
   })),
   getStates: mocks.states,
 }));
@@ -182,6 +184,12 @@ const issuedDocument: SalesDocument = {
   financial_year_id: "fy-1",
   lines: [],
   totals: { subtotal: "1000.00", tax_total: "180.00", grand_total: "1180.00" },
+};
+
+const unpaidIssuedInvoice: SalesDocument = {
+  ...issuedDocument,
+  paid_amount: "0.00",
+  balance: "1180.00",
 };
 
 const invoiceWithLines: SalesDocument = {
@@ -314,6 +322,7 @@ function renderBuilder(
 
 async function fillInvoiceLineDetails() {
   await screen.findByLabelText("Item name");
+  await fillInvoiceDueDate();
   fireEvent.change(screen.getByLabelText("Item name"), {
     target: { value: "Notebook product" },
   });
@@ -323,6 +332,12 @@ async function fillInvoiceLineDetails() {
   await screen.findByRole("option", { name: "GST 18% (18%)" });
   fireEvent.change(screen.getByLabelText("Tax rate"), {
     target: { value: "gst-1" },
+  });
+}
+
+async function fillInvoiceDueDate() {
+  fireEvent.change(await screen.findByLabelText("Due date"), {
+    target: { value: "2999-01-01" },
   });
 }
 
@@ -346,6 +361,7 @@ beforeEach(() => {
     mocks.whatsapp,
     mocks.partyList,
     mocks.partyGet,
+    mocks.partyCreate,
     mocks.outstanding,
     mocks.states,
     mocks.listTaxRates,
@@ -582,6 +598,62 @@ beforeEach(() => {
 });
 
 describe("sales screens", () => {
+  it("creates and selects a customer from the invoice customer drawer", async () => {
+    const newCustomer = {
+      id: "party-new",
+      type: "customer" as const,
+      display_name: "New customer",
+      state_code: "27",
+      is_active: true,
+      addresses: [],
+    };
+    mocks.partyCreate.mockResolvedValue(newCustomer);
+    renderBuilder("/invoices/new?type=sales_invoice", "C-1", [
+      "sales.manage",
+      "party.manage",
+    ]);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create customer" }),
+    );
+    const drawer = await screen.findByRole("dialog", {
+      name: "Create customer",
+    });
+    expect(drawer).toBeVisible();
+    expect(
+      Array.from(
+        drawer.querySelectorAll(".party-form-section h2"),
+        (heading) => heading.textContent,
+      ),
+    ).toEqual(["Tax registration", "Basic details", "Addresses"]);
+    fireEvent.change(screen.getByLabelText(/Display name/), {
+      target: { value: "New customer" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save customer" }));
+
+    await waitFor(() => expect(mocks.partyCreate).toHaveBeenCalledOnce());
+    expect(mocks.partyCreate).toHaveBeenCalledWith(
+      "C-1",
+      expect.objectContaining({
+        type: "customer",
+        display_name: "New customer",
+      }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Create customer" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Party")).toHaveValue("New customer");
+    expect(screen.getByLabelText("Place of supply")).toHaveValue("27");
+  });
+
+  it("hides direct customer creation without party management permission", async () => {
+    renderBuilder();
+    await screen.findByLabelText("Party");
+    expect(
+      screen.queryByRole("button", { name: "Create customer" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows payment state in its own column, separate from document status", async () => {
     mocks.list.mockResolvedValueOnce({
       data: [
@@ -683,6 +755,48 @@ describe("sales screens", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    { action: "draft", editable: true, invoice: draftDocument },
+    { action: "issued", editable: false, invoice: issuedDocument },
+  ])(
+    "shows the correct edit action for an $action invoice in the list",
+    async ({ editable, invoice }) => {
+      mocks.list.mockResolvedValueOnce({
+        data: [invoice],
+        next_cursor: null,
+        prev_cursor: null,
+      });
+      mocks.get.mockResolvedValue(invoice);
+      renderSales("/invoices", null);
+
+      const invoiceRow = await screen.findByRole("row", {
+        name: new RegExp(invoice.document_number ?? "Draft"),
+      });
+      fireEvent.mouseEnter(
+        within(invoiceRow).getByLabelText(
+          `More actions for ${invoice.document_number ?? invoice.number ?? "draft"}`,
+        ),
+      );
+      const menu = await screen.findByRole("group", {
+        name: "Invoice actions",
+      });
+      const editLink = within(menu).queryByRole("link", {
+        name: "Edit invoice",
+      });
+      if (editable) {
+        expect(editLink).toBeVisible();
+        fireEvent.click(
+          within(menu).getByRole("link", { name: "Edit invoice" }),
+        );
+        expect(await screen.findByLabelText("Current route")).toHaveTextContent(
+          "/invoices/doc-1/edit",
+        );
+      } else {
+        expect(editLink).not.toBeInTheDocument();
+      }
+    },
+  );
+
   it("offers payment and share actions in the invoice row menu", async () => {
     mocks.list.mockResolvedValueOnce({
       data: [
@@ -768,7 +882,7 @@ describe("sales screens", () => {
       status: "cancelled" as const,
     };
     mocks.list.mockResolvedValueOnce({
-      data: [issuedDocument],
+      data: [unpaidIssuedInvoice],
       next_cursor: null,
       prev_cursor: null,
     });
@@ -801,6 +915,40 @@ describe("sales screens", () => {
     ).toBeVisible();
     expect(mocks.list).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["partially paid", "500.00", "680.00"],
+    ["fully paid", "0.00", "1180.00"],
+  ])(
+    "hides row cancellation for %s invoices",
+    async (_status, balance, paid) => {
+      mocks.list.mockResolvedValueOnce({
+        data: [
+          {
+            ...issuedDocument,
+            balance,
+            paid_amount: paid,
+          },
+        ],
+        next_cursor: null,
+        prev_cursor: null,
+      });
+      renderSales("/invoices", null);
+
+      const invoiceRow = await screen.findByRole("row", {
+        name: /SI-2026-27-000001/,
+      });
+      fireEvent.mouseEnter(
+        within(invoiceRow).getByLabelText("More actions for SI-2026-27-000001"),
+      );
+      const menu = await screen.findByRole("group", {
+        name: "Invoice actions",
+      });
+      expect(
+        within(menu).queryByRole("button", { name: "Cancel invoice" }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("opens the receipt drawer from invoice details without navigating", async () => {
     mocks.get.mockResolvedValue({
@@ -1297,7 +1445,7 @@ describe("sales screens", () => {
     expect(mocks.listVariants).not.toHaveBeenCalled();
   });
 
-  it("renders server detail totals and offers draft-only controls", async () => {
+  it("renders server detail totals and offers invoice edit controls", async () => {
     mocks.get
       .mockResolvedValueOnce(issuedDocument)
       .mockResolvedValueOnce(draftDocument);
@@ -1317,11 +1465,11 @@ describe("sales screens", () => {
       </MemoryRouter>,
     );
     expect(
-      await screen.findByText("Amounts are calculated by the server."),
+      await screen.findByRole("heading", { name: "Invoice summary" }),
     ).toBeVisible();
     expect(screen.getByText("₹ 1,180.00")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Edit draft" }),
+      screen.queryByRole("button", { name: "Edit invoice" }),
     ).not.toBeInTheDocument();
     firstRender.unmount();
     mocks.get.mockResolvedValue(draftDocument);
@@ -1341,7 +1489,7 @@ describe("sales screens", () => {
       </MemoryRouter>,
     );
     expect(
-      await screen.findByRole("button", { name: "Edit draft" }),
+      await screen.findByRole("button", { name: "Edit invoice" }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Issue invoice" })).toBeVisible();
   });
@@ -1958,6 +2106,7 @@ describe("sales screens", () => {
     fireEvent.change(await screen.findByLabelText("Item name"), {
       target: { value: "Discounted service" },
     });
+    await fillInvoiceDueDate();
     fireEvent.change(screen.getByLabelText("Discount %"), {
       target: { value: "10.00" },
     });
@@ -2068,9 +2217,32 @@ describe("sales screens", () => {
     );
   });
 
+  it("previews a saved draft invoice without an issued document number", async () => {
+    const printPreview = vi
+      .spyOn(
+        await import("../features/sales/frontendPdf"),
+        "printFrontendDocument",
+      )
+      .mockResolvedValue();
+    mocks.get.mockResolvedValue(draftDocument);
+    renderBuilder("/invoices/doc-1/edit");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Preview PDF" }));
+    await waitFor(() => expect(printPreview).toHaveBeenCalledOnce());
+    expect(printPreview.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        document_type: "sales_invoice",
+        document_number: null,
+        preview_only: true,
+        status: "draft",
+      }),
+    );
+  });
+
   it("allows an invoice line without optional HSN/SAC and tax rate", async () => {
     renderBuilder();
     await screen.findByText("Invoice summary");
+    await fillInvoiceDueDate();
     fireEvent.change(screen.getByLabelText("Item name"), {
       target: { value: "Manual service" },
     });
@@ -2086,6 +2258,27 @@ describe("sales screens", () => {
     );
     expect(line).not.toHaveProperty("hsn_sac_code");
     expect(line).not.toHaveProperty("tax_rate_id");
+  });
+
+  it("requires a due date before saving a sales invoice", async () => {
+    renderBuilder();
+    const dueDateInput = await screen.findByLabelText("Due date");
+    expect(dueDateInput).toBeRequired();
+    fireEvent.change(screen.getByLabelText("Item name"), {
+      target: { value: "Consulting service" },
+    });
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    const form = dueDateInput.closest("form");
+    if (!form) throw new Error("Invoice form was not rendered.");
+    fireEvent.submit(form);
+
+    expect(
+      await screen.findByText("Enter a due date for this invoice."),
+    ).toBeVisible();
+    expect(screen.getByText("Enter a due date.")).toBeVisible();
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("adds, removes, duplicates lines, and enforces the 100-line cap", async () => {
@@ -2119,6 +2312,7 @@ describe("sales screens", () => {
   it("allows invoice creation without inventory variant or warehouse data", async () => {
     renderBuilder();
     await screen.findByText("Invoice summary");
+    await fillInvoiceDueDate();
     fireEvent.change(screen.getByLabelText("Item name"), {
       target: { value: "Monthly Retainer" },
     });
@@ -2277,7 +2471,7 @@ describe("sales screens", () => {
     );
   });
 
-  it("loads and saves invoice item fields when editing a draft", async () => {
+  it("loads and saves invoice item fields when editing a draft invoice", async () => {
     mocks.get.mockResolvedValue({
       ...draftDocument,
       lines: [
@@ -2394,25 +2588,43 @@ describe("sales screens", () => {
     );
   });
 
-  it("marks server totals stale after changing a saved draft", async () => {
-    mocks.get.mockResolvedValue(draftDocument);
-    mocks.update.mockResolvedValue({
+  it("updates the live total estimate immediately when a saved invoice price changes", async () => {
+    mocks.get.mockResolvedValue({
       ...draftDocument,
+      lines: [
+        {
+          id: "line-1",
+          item_name: "Monthly Retainer",
+          quantity: "2.000",
+          unit_price: "100.00",
+          discount_percent: "10.00",
+          tax_rate: "18.00",
+          tax_rate_id: "gst-1",
+        },
+      ],
       totals: {
-        subtotal: "100.00",
-        discount_total: "0.00",
-        taxable_value: "100.00",
-        grand_total: "109.00",
+        subtotal: "200.00",
+        discount_total: "20.00",
+        taxable_value: "180.00",
+        tax_total: "32.40",
+        grand_total: "212.40",
       },
     });
     renderBuilder("/invoices/doc-1/edit");
-    await screen.findByRole("button", { name: "Save changes" });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await screen.findByText("Invoice summary");
-    fireEvent.change(screen.getByLabelText(/Notes/), {
-      target: { value: "Updated note" },
+    const summary = await screen.findByText("Invoice summary");
+    const summaryCard = summary.closest<HTMLElement>(".invoice-summary-card");
+    if (!summaryCard) throw new Error("Invoice summary card was not rendered.");
+    fireEvent.change(screen.getByLabelText("Unit price"), {
+      target: { value: "200.00" },
     });
-    expect(screen.getByText("Out of date. Save to recalculate.")).toBeVisible();
+    expect(within(summaryCard).getByText("₹ 424.80")).toBeVisible();
+    expect(
+      within(summaryCard).getByText(
+        "Live estimate updates as you edit. Save to apply changes and confirm server-calculated totals.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Out of date. Save to recalculate.")).toBeNull();
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("marks saved totals stale after edits and uses a new key when changed payload is retried", async () => {
@@ -2589,15 +2801,25 @@ describe("sales screens", () => {
     expect(mocks.deleteDraft).not.toHaveBeenCalled();
   });
 
-  it("shows a read-only state when a non-draft is opened through the edit URL", async () => {
-    mocks.get.mockResolvedValue(issuedDocument);
-    renderBuilder("/invoices/doc-1/edit");
-    expect(await screen.findByText(/not a draft.*read-only/i)).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Save changes" }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Party")).not.toBeInTheDocument();
-  });
+  it.each([
+    {
+      status: "issued",
+      message:
+        "Issued invoices cannot be edited. Use a credit note or return to correct them.",
+    },
+    { status: "cancelled", message: "Cancelled documents are read-only." },
+  ])(
+    "shows a read-only state when a $status invoice is opened through the edit URL",
+    async ({ status, message }) => {
+      mocks.get.mockResolvedValue({ ...issuedDocument, status });
+      renderBuilder("/invoices/doc-1/edit");
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Save changes" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Party")).not.toBeInTheDocument();
+    },
+  );
 
   it("fails closed for missing sales.manage permission", () => {
     render(
@@ -3207,6 +3429,7 @@ it("converts an issued sales order to a sales invoice", async () => {
   mocks.get.mockResolvedValue({
     ...issuedDocument,
     document_type: "sales_order",
+    due_date: undefined,
   });
   mocks.convert.mockResolvedValue({
     ...draftDocument,
@@ -3219,11 +3442,18 @@ it("converts an issued sales order to a sales invoice", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Convert to tax invoice" }),
   );
+  const dueDateInput = screen.getByLabelText("Due date");
+  expect(dueDateInput).toBeRequired();
+  fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(await screen.findByText("Enter a due date.")).toBeVisible();
+  expect(mocks.convert).not.toHaveBeenCalled();
+  fireEvent.change(dueDateInput, { target: { value: "2999-01-01" } });
   fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
 
   expect(await screen.findByText("Editing converted draft")).toBeVisible();
   expect(mocks.convert.mock.calls[0][2]).toMatchObject({
     document_type: "sales_invoice",
+    due_date: "2999-01-01",
   });
 });
 
@@ -3341,7 +3571,9 @@ it.each(["sales_invoice", "sales_quote", "sales_order"])(
   "confirms cancellation of issued %s and handles server refusal",
   async (documentType) => {
     mocks.get.mockResolvedValue({
-      ...issuedDocument,
+      ...(documentType === "sales_invoice"
+        ? unpaidIssuedInvoice
+        : issuedDocument),
       document_type: documentType,
     });
     mocks.cancel.mockRejectedValueOnce(
@@ -3377,7 +3609,7 @@ it.each([
 ])(
   "provides actionable guidance for cancellation HTTP %s errors",
   async (status, serverMessage, guidance) => {
-    mocks.get.mockResolvedValue(issuedDocument);
+    mocks.get.mockResolvedValue(unpaidIssuedInvoice);
     mocks.cancel.mockRejectedValueOnce(
       new ApiError({
         status,
@@ -3421,7 +3653,7 @@ it("marks an issued non-accounting document cancelled after confirmation", async
 });
 
 it("shows a cancellation success message on the invoice detail page", async () => {
-  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.get.mockResolvedValue(unpaidIssuedInvoice);
   mocks.cancel.mockResolvedValue({
     ...issuedDocument,
     status: "cancelled",
@@ -3447,7 +3679,7 @@ it("reconciles an interrupted cancellation without requiring a page refresh", as
     status: "cancelled" as const,
   };
   mocks.get
-    .mockResolvedValueOnce(issuedDocument)
+    .mockResolvedValueOnce(unpaidIssuedInvoice)
     .mockRejectedValueOnce(new Error("Status service temporarily unavailable"))
     .mockResolvedValueOnce(cancelledInvoice);
   mocks.cancel.mockRejectedValueOnce(
@@ -3483,7 +3715,7 @@ it("reconciles an interrupted cancellation without requiring a page refresh", as
 });
 
 it("offers invoice cancellation and points issued returns to credit notes", async () => {
-  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.get.mockResolvedValue(unpaidIssuedInvoice);
   renderDetail(["sales.manage"]);
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
@@ -3508,6 +3740,28 @@ it("offers invoice cancellation and points issued returns to credit notes", asyn
     screen.getByText(/Create a credit note from the original invoice/),
   ).toBeVisible();
 });
+
+it.each([
+  ["partially paid", "500.00", "680.00"],
+  ["fully paid", "0.00", "1180.00"],
+])(
+  "hides invoice cancellation for %s invoices",
+  async (_status, balance, paid) => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      balance,
+      paid_amount: paid,
+    });
+    renderDetail(["sales.manage"]);
+    await screen.findByText(issuedDocument.document_number ?? "");
+    fireEvent.click(screen.getByText("Actions"));
+
+    expect(
+      screen.queryByRole("button", { name: "Cancel invoice" }),
+    ).not.toBeInTheDocument();
+    expect(mocks.cancel).not.toHaveBeenCalled();
+  },
+);
 
 it("renders relationship links only when the API supplies related documents", async () => {
   mocks.get.mockResolvedValue({

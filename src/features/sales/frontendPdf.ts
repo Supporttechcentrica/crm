@@ -77,9 +77,7 @@ export function pdfFilenameBase(value: unknown, fallback: string): string {
       : "";
   const safe = Array.from(raw, (character) => {
     const code = character.charCodeAt(0);
-    return '<>:"/\\|?*'.includes(character) || code <= 0x1f
-      ? "_"
-      : character;
+    return '<>:"/\\|?*'.includes(character) || code <= 0x1f ? "_" : character;
   })
     .join("")
     .replace(/\s+/g, " ")
@@ -448,10 +446,12 @@ function requireTaxInvoiceFields(
     addressText(seller.address) || addressText(seller),
   );
   required("seller.gstin", text(seller.gstin));
-  required(
-    "document.document_number",
-    text(document.document_number, document.number),
-  );
+  if (document.preview_only !== true) {
+    required(
+      "document.document_number",
+      text(document.document_number, document.number),
+    );
+  }
   required("document.document_date", text(document.document_date));
   required("document.due_date", text(document.due_date));
   required(
@@ -696,6 +696,8 @@ export async function buildFrontendDocumentPdfHtml(
   const signature = record(root.signature) ?? seller;
   const footer = record(root.footer) ?? {};
   const type = invoiceType(document.document_type ?? root.document_type);
+  const isDraftPreview =
+    type === "tax_invoice" && document.preview_only === true;
   const title =
     type === "quote"
       ? "QUOTATION"
@@ -706,8 +708,10 @@ export async function buildFrontendDocumentPdfHtml(
     type === "tax_invoice" || type === "quote" || type === "proforma";
   const documentNumber =
     text(document.document_number, document.number) ??
-    (type === "tax_invoice" ? "" : "Draft");
-  const numberCopyLabel = copyLabel(document, type);
+    (type === "tax_invoice" && !isDraftPreview ? "" : "Draft");
+  const numberCopyLabel = isDraftPreview
+    ? "DRAFT PREVIEW"
+    : copyLabel(document, type);
   const grandTotal = String(
     totals.total ??
       totals.grand_total ??
@@ -1073,7 +1077,7 @@ export async function buildFrontendDocumentPdfHtml(
           <span class="inv-title">${title}</span>
           <span class="inv-copy">${escapeHtml(numberCopyLabel)}</span>
         </div>
-        ${type === "proforma" ? '<div class="inv-note">This is not a tax invoice</div>' : ""}
+        ${isDraftPreview ? '<div class="inv-note">DRAFT PREVIEW - NOT AN ISSUED TAX INVOICE</div>' : type === "proforma" ? '<div class="inv-note">This is not a tax invoice</div>' : ""}
 
         <div class="inv-seller">
           <div>
@@ -1206,7 +1210,13 @@ export function buildJournalVoucherPdfHtml(
   const tradeName = text(seller.trade_name);
   const sellerLogo = imageDataUri(seller.logo_data_uri);
   const sellerAddressLines = addressLines(seller.address);
-  const sellerDetails: Array<[string, string | undefined]> = [
+  if (typeof seller.address === "string" || !seller.address) {
+    const region = [text(seller.state_code), text(seller.postal_code)]
+      .filter(Boolean)
+      .join(" ");
+    if (region) sellerAddressLines.push(region);
+  }
+  const sellerFacts: Array<[string, string | undefined]> = [
     ["GSTIN", text(seller.gstin)],
     ["PAN", text(seller.pan)],
     ["Company code", text(seller.company_code)],
@@ -1214,11 +1224,11 @@ export function buildJournalVoucherPdfHtml(
     ["Phone", text(seller.phone, seller.mobile)],
     ["Website", text(seller.website)],
   ];
-  const sellerDetailsHtml = sellerDetails
-    .filter((row): row is [string, string] => Boolean(row[1]))
+  const sellerFactsHtml = sellerFacts
+    .filter((fact): fact is [string, string] => Boolean(fact[1]))
     .map(
       ([label, value]) =>
-        `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`,
+        `<div class="legal-fact"><span class="label">${label}</span>${escapeHtml(value)}</div>`,
     )
     .join("");
   const number = text(document.document_number, document.number) ?? "Draft";
@@ -1232,38 +1242,31 @@ export function buildJournalVoucherPdfHtml(
         .replace(/[_-]+/g, " ")
         .replace(/\b\w/g, (letter) => letter.toUpperCase())
     : "—";
-  const metadata: Array<[string, string]> = [
-    ["Entry date", dateText(document.entry_date ?? document.document_date)],
-    ["Financial year", text(financialYear.name) ?? "—"],
-    ["Reference", text(document.reference) ?? "—"],
-    ["Payment method", paymentMethodLabel],
-    ["Narration", text(document.narration) ?? "—"],
-  ];
-  const metadataHtml = metadata
-    .map(
-      ([label, value]) =>
-        `<div${label === "Narration" ? ' class="narration"' : ""}><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`,
-    )
-    .join("");
+  const status = document.status === "posted" ? "Issued" : "Draft";
   const creator = record(document.creator) ?? {};
   const poster = record(document.poster) ?? {};
-  const auditRows: Array<[string, string]> = [
+  const metadataHtml = [
+    ["Journal Voucher#", number],
+    ["Entry Date", dateText(document.entry_date ?? document.document_date)],
+    ["Status", status],
+    ["Financial Year", text(financialYear.name) ?? "—"],
+    ["Reference", text(document.reference) ?? "—"],
+    ["Payment Method", paymentMethodLabel],
+    ["Narration", text(document.narration) ?? "-"],
     ["Created by", text(creator.name) ?? "—"],
     ["Created at", dateText(document.created_at)],
-  ];
-  if (document.status === "posted") {
-    auditRows.push(
-      ["Issued by", text(poster.name) ?? "—"],
-      ["Issued at", dateText(document.posted_at)],
-    );
-  }
-  const auditHtml = auditRows
+    ...(document.status === "posted"
+      ? [
+          ["Issued by", text(poster.name) ?? "—"],
+          ["Issued at", dateText(document.posted_at)],
+        ]
+      : []),
+  ]
     .map(
       ([label, value]) =>
-        `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`,
+        `<div class="fact"><span class="label">${escapeHtml(label)}:</span><strong>${escapeHtml(value)}</strong></div>`,
     )
     .join("");
-  const issuedStatus = document.status === "posted" ? "Issued" : "Draft";
   const rows = lines
     .map((line, index) => {
       const account = record(line.account) ?? {};
@@ -1277,71 +1280,106 @@ export function buildJournalVoucherPdfHtml(
         [accountCode, accountName].filter(Boolean).join(" - ") ||
         text(line.account_id) ||
         "—";
-      return `<tr><td>${escapeHtml(line.line_number ?? index + 1)}</td><td>${escapeHtml(accountLabel)}</td><td>${escapeHtml(text(account.type, line.account_type) ?? "—")}</td><td>${escapeHtml(text(line.description) ?? "—")}</td><td class="numeric">${money(line.debit)}</td><td class="numeric">${money(line.credit)}</td></tr>`;
+      return `<tr><td>${escapeHtml(line.line_number ?? index + 1)}</td><td>${escapeHtml(accountLabel)}</td><td>${escapeHtml(text(account.type, line.account_type) ?? "—")}</td><td>${escapeHtml(text(line.description) ?? "—")}</td><td class="numeric">${rupee(line.debit)}</td><td class="numeric">${rupee(line.credit)}</td></tr>`;
     })
     .join("");
+  const partyNames = Array.from(
+    new Set(
+      lines
+        .map((line) => {
+          const party = record(line.party) ?? {};
+          return text(party.display_name, line.party_name);
+        })
+        .filter((name): name is string => Boolean(name)),
+    ),
+  );
+  const partyDetailsHtml =
+    partyNames.length > 0
+      ? partyNames
+          .map(
+            (name) =>
+              `<div class="detail-item"><span class="label">Party</span>${escapeHtml(name)}</div>`,
+          )
+          .join("")
+      : `<div class="detail-item"><span class="label">Narration</span>${escapeHtml(text(document.narration) ?? "-")}</div>`;
+  const issuedStamp =
+    document.status === "posted"
+      ? `<svg class="issued-stamp" viewBox="0 0 128 128" role="img" aria-label="Issued stamp"><circle cx="64" cy="64" r="57" fill="#ecfdf3" stroke="#12b76a" stroke-width="4"/><circle cx="64" cy="64" r="49" fill="none" stroke="#12b76a" stroke-width="1.5" stroke-dasharray="3 3"/><path d="m38 64 17 17 36-38" fill="none" stroke="#039855" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><text x="64" y="106" fill="#067647" font-family="Arial,sans-serif" font-size="16" font-weight="700" letter-spacing="2" text-anchor="middle">ISSUED</text></svg>`
+      : "";
 
   return `<!doctype html>
   <html><head><meta charset="utf-8"><title>${escapeHtml(pdfFilenameBase(number, "journal-voucher"))}</title>
   <style>
-    @page { size: A4; margin: 12mm; }
+    @page { size: A4; margin: 15mm 15mm 20mm; }
     * { box-sizing: border-box; }
-    body { margin: 0; color: #101828; font: 10px Arial, sans-serif; }
-    .sheet { display: flex; min-height: 273mm; flex-direction: column; gap: 12px; }
-    .company { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid #e4e7ec; }
-    .company-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .logo { display: block; width: 96px; max-height: 42px; object-fit: contain; }
-    .company h1 { margin: 0; color: #101828; font-size: 16px; line-height: 1.3; }
-    .trade-name, .address { margin: 3px 0 0; color: #475467; font-size: 9px; }
+    body { margin: 0; color: #111; font: 11px/1.4 Arial, sans-serif; }
+    .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+    .seller { flex: 1 1 60%; min-width: 0; line-height: 1.4; }
+    .logo { display: block; max-width: 170px; max-height: 48px; object-fit: contain; margin-bottom: 8px; }
+    .seller-name { display: block; color: #111; font-size: 16px; line-height: 1.3; }
+    .trade-name, .address { margin-top: 2px; color: #333; font-size: 11px; }
     .address { white-space: pre-line; }
-    .company-details, .metadata, .audit { display: grid; margin: 0; }
-    .company-details { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
-    dt { color: #667085; font-size: 7px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-    dd { margin: 2px 0 0; overflow-wrap: anywhere; color: #101828; }
-    .document-heading { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #4338ca; padding-bottom: 9px; }
-    .eyebrow { margin: 0 0 3px; color: #667085; font-size: 8px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
-    .number { margin: 0; color: #101828; font: 700 16px ui-monospace, Consolas, monospace; }
-    .status { border-radius: 999px; padding: 4px 9px; color: #067647; background: #ecfdf3; font-size: 8px; font-weight: 700; }
-    .metadata { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px 12px; padding: 11px 12px; border: 1px solid #e4e7ec; border-radius: 6px; background: #f8f9fc; }
-    .narration { grid-column: 1 / -1; }
+    .legal-facts { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 3px; }
+    .legal-fact { display: flex; gap: 4px; min-width: 0; overflow-wrap: anywhere; color: #222; font-size: 11px; }
+    .label { display: inline; margin: 0; color: #555; font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+    .meta { flex: 0 0 42%; min-width: 220px; text-align: right; }
+    .meta h1 { margin: 0; color: #e72f3a; font-size: 19px; letter-spacing: .08em; }
+    .facts { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
+    .fact { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; min-width: 0; padding: 4px 0; color: #111; font-size: 12px; overflow-wrap: anywhere; }
+    .fact .label { color: #555; }
+    .fact strong { font-weight: 700; }
+    h2 { margin: 18px 0 7px; color: #555; font-size: 12px; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    th { border-bottom: 1px solid #d0d5dd; padding: 7px 6px; color: #475467; background: #f2f4f7; font-size: 7px; letter-spacing: .05em; text-align: left; text-transform: uppercase; }
-    td { border-bottom: 1px solid #e4e7ec; padding: 7px 6px; vertical-align: top; overflow-wrap: anywhere; }
-    tbody tr:nth-child(even) td { background: #fafbfc; }
+    th { border: 1px solid #d8d8d8; background: #f2f2f2; color: #555; text-align: left; font-weight: 700; }
+    th, td { border: 1px solid #d8d8d8; padding: 7px 8px; font-size: 10px; }
+    td { color: #111; overflow-wrap: anywhere; }
+    th:nth-child(1) { width: 7%; }
+    th:nth-child(2) { width: 25%; }
+    th:nth-child(3) { width: 12%; }
+    th:nth-child(4) { width: 26%; }
+    th:nth-child(5), th:nth-child(6) { width: 15%; }
     .numeric { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    tfoot th { border-top: 1px solid #4338ca; border-bottom: 0; color: #101828; background: #f5f3ff; font-size: 9px; letter-spacing: 0; text-transform: none; }
-    .audit { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
-    .authority { margin: 0; color: #667085; font-size: 8px; }
-    .footer { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 8px; border-top: 1px solid #e4e7ec; color: #667085; font-size: 8px; }
-    .footer-document { margin-left: auto; font-family: ui-monospace, Consolas, monospace; }
-    @media print { tr { break-inside: avoid; } }
+    .totals { width: 350px; max-width: 100%; margin: 10px 0 0 auto; }
+    .total-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; color: #555; font-size: 10px; }
+    .grand { color: #111; font-size: 12px; font-weight: 700; }
+    .issued-stamp { display: block; width: 74px; height: 74px; }
+    .closing { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-top: 18px; break-inside: avoid; }
+    .customer-details { min-width: 0; }
+    .customer-details h2 { margin: 0 0 4px; }
+    .detail-item { min-width: 0; color: #111; font-size: 11px; overflow-wrap: anywhere; }
+    .signature { flex: 0 0 150px; text-align: center; }
+    .signature-name { margin-top: 4px; font-size: 10px; font-weight: 700; }
+    .footer { position: fixed; bottom: 0; left: 0; right: 0; color: #111; font-size: 8px; }
+    @media print { tr, .closing { break-inside: avoid; } }
   </style></head><body>
-  <main class="sheet">
-    <header class="company">
-      <div class="company-heading">
-        ${sellerLogo ? `<img class="logo" src="${escapeHtml(sellerLogo)}" alt="">` : ""}
-        <div>
-          <h1>${escapeHtml(sellerName)}</h1>
-          ${tradeName && tradeName !== sellerName ? `<p class="trade-name">Trading as ${escapeHtml(tradeName)}</p>` : ""}
-          ${sellerAddressLines.length ? `<p class="address">${sellerAddressLines.map(escapeHtml).join("<br>")}</p>` : ""}
-        </div>
-      </div>
-      ${sellerDetailsHtml ? `<dl class="company-details">${sellerDetailsHtml}</dl>` : ""}
-    </header>
-    <header class="document-heading">
-      <div><p class="eyebrow">JOURNAL VOUCHER</p><h2 class="number">${escapeHtml(number)}</h2></div>
-      <span class="status">${issuedStatus}</span>
-    </header>
-    <dl class="metadata">${metadataHtml}</dl>
-    <table>
+  <header class="header">
+    <div class="seller">
+      ${sellerLogo ? `<img class="logo" src="${escapeHtml(sellerLogo)}" alt="">` : ""}
+      <strong class="seller-name">${escapeHtml(sellerName)}</strong>
+      ${tradeName && tradeName !== sellerName ? `<div class="trade-name">Trading as ${escapeHtml(tradeName)}</div>` : ""}
+      ${sellerAddressLines.length ? `<div class="address">${sellerAddressLines.map(escapeHtml).join("<br>")}</div>` : ""}
+      ${sellerFactsHtml ? `<div class="legal-facts">${sellerFactsHtml}</div>` : ""}
+    </div>
+    <div class="meta">
+      <h1>JOURNAL VOUCHER</h1>
+    </div>
+  </header>
+  <section class="facts">${metadataHtml}</section>
+  <h2>Journal Entries</h2>
+  <table>
       <thead><tr><th>Line</th><th>Account</th><th>Type</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><th scope="row" colspan="4">Total</th><th class="numeric">${money(debitTotal)}</th><th class="numeric">${money(creditTotal)}</th></tr></tfoot>
-    </table>
-    <dl class="audit">${auditHtml}</dl>
-    <p class="authority">Amounts are as recorded by the server.</p>
-    <footer class="footer"><span>Powered by</span><strong>CENTRICA ONE</strong><span class="footer-document">${escapeHtml(number)}</span></footer>
-  </main>
+  </table>
+  <section class="totals">
+    <div class="total-row"><span>Total Debit</span><strong>${rupee(debitTotal)}</strong></div>
+    <div class="total-row"><span>Total Credit</span><strong>${rupee(creditTotal)}</strong></div>
+    <div class="total-row grand"><span>Voucher Amount</span><strong>${rupee(debitTotal)}</strong></div>
+  </section>
+  <section class="closing">
+    <div class="customer-details"><h2>Party Details:</h2>${partyDetailsHtml}</div>
+    <div class="signature">${issuedStamp}<div class="signature-name">Authorized Signatory</div></div>
+  </section>
+  <footer class="footer">This is a computer generated document and requires no signature.</footer>
   </body></html>`;
 }
 

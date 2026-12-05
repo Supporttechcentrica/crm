@@ -785,9 +785,7 @@ export function PartyListPage({
               </div>
             </div>
             <div className="table-scroll">
-              <table
-                className="masters-table party-masters-table party-records-table"
-              >
+              <table className="masters-table party-masters-table party-records-table">
                 <thead>
                   <tr>
                     <th>Display name</th>
@@ -942,7 +940,15 @@ export function PartyFormPage({
   permissions,
   companyId,
   defaultType,
-}: Props & { defaultType?: PartyKind }) {
+  embedded = false,
+  onCancel,
+  onCreated,
+}: Props & {
+  defaultType?: PartyKind;
+  embedded?: boolean;
+  onCancel?: () => void;
+  onCreated?: (party: Party) => void;
+}) {
   const navigate = useNavigate();
   const { id } = useParams();
   const manage = can("party.manage", permissions);
@@ -1221,7 +1227,13 @@ export function PartyFormPage({
             : null,
       };
       if (id) await source.update(companyId, id, input);
-      else await source.create(companyId, input);
+      else {
+        const createdParty = await source.create(companyId, input);
+        if (onCreated) {
+          onCreated(createdParty);
+          return;
+        }
+      }
       const noticeType = defaultType
         ? defaultType[0].toUpperCase() + defaultType.slice(1)
         : typeLabel(type);
@@ -1245,7 +1257,9 @@ export function PartyFormPage({
   };
 
   return (
-    <section className="masters-page party-form-page">
+    <section
+      className={`masters-page party-form-page${embedded ? " is-embedded" : ""}`}
+    >
       <MockModeBanner />
       {error || Object.keys(fieldErrors).length > 0 ? (
         <div className="error-box" role="alert">
@@ -1290,94 +1304,11 @@ export function PartyFormPage({
         </div>
         <section
           className="party-form-section"
-          aria-labelledby="party-profile-heading"
-        >
-          <header className="party-section-heading">
-            <span className="party-section-number" aria-hidden="true">
-              01
-            </span>
-            <div>
-              <h2 id="party-profile-heading">Basic details</h2>
-              <p>Who they are and how to reach them.</p>
-            </div>
-          </header>
-          <div className="form-grid party-fields-grid party-details-grid">
-            {!defaultType || id ? (
-              <label>
-                <span>Type</span>
-                <select
-                  value={type}
-                  onChange={(event) => setType(event.target.value as PartyType)}
-                >
-                  <option value="customer">Customer</option>
-                  <option value="vendor">Vendor</option>
-                  <option value="both">Customer and vendor</option>
-                </select>
-              </label>
-            ) : null}
-            <label>
-              <span>
-                Display name <strong aria-hidden="true">*</strong>
-              </span>
-              <input
-                required
-                value={displayName}
-                onChange={(event) => {
-                  manuallyEditedGstFields.current.add("tradeName");
-                  setDisplayName(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              <span>Legal name</span>
-              <input
-                value={legalName}
-                onChange={(event) => {
-                  manuallyEditedGstFields.current.add("legalName");
-                  setLegalName(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              <span>Email</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </label>
-            <label>
-              <span>Phone</span>
-              <input
-                inputMode="tel"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-              />
-            </label>
-          </div>
-        </section>
-        {similar.length > 0 ? (
-          <aside className="similar-panel">
-            <strong>Similar existing records</strong>
-            <p>This is a hint, not a duplicate check.</p>
-            <ul>
-              {similar.map((party) => (
-                <li key={party.id}>
-                  <Link to={`/masters/parties/${party.id}`}>
-                    {party.display_name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </aside>
-        ) : null}
-        <section
-          className="party-form-section"
           aria-labelledby="party-tax-heading"
         >
           <header className="party-section-heading">
             <span className="party-section-number" aria-hidden="true">
-              02
+              01
             </span>
             <div>
               <h2 id="party-tax-heading">Tax registration</h2>
@@ -1474,6 +1405,89 @@ export function PartyFormPage({
             registration or checksum validity.
           </p>
         </section>
+        <section
+          className="party-form-section"
+          aria-labelledby="party-profile-heading"
+        >
+          <header className="party-section-heading">
+            <span className="party-section-number" aria-hidden="true">
+              02
+            </span>
+            <div>
+              <h2 id="party-profile-heading">Basic details</h2>
+              <p>Who they are and how to reach them.</p>
+            </div>
+          </header>
+          <div className="form-grid party-fields-grid party-details-grid">
+            {!defaultType || id ? (
+              <label>
+                <span>Type</span>
+                <select
+                  value={type}
+                  onChange={(event) => setType(event.target.value as PartyType)}
+                >
+                  <option value="customer">Customer</option>
+                  <option value="vendor">Vendor</option>
+                  <option value="both">Customer and vendor</option>
+                </select>
+              </label>
+            ) : null}
+            <label>
+              <span>
+                Display name <strong aria-hidden="true">*</strong>
+              </span>
+              <input
+                required
+                value={displayName}
+                onChange={(event) => {
+                  manuallyEditedGstFields.current.add("tradeName");
+                  setDisplayName(event.target.value);
+                }}
+              />
+            </label>
+            <label>
+              <span>Legal name</span>
+              <input
+                value={legalName}
+                onChange={(event) => {
+                  manuallyEditedGstFields.current.add("legalName");
+                  setLegalName(event.target.value);
+                }}
+              />
+            </label>
+            <label>
+              <span>Email</span>
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Phone</span>
+              <input
+                inputMode="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+              />
+            </label>
+          </div>
+        </section>
+        {similar.length > 0 ? (
+          <aside className="similar-panel">
+            <strong>Similar existing records</strong>
+            <p>This is a hint, not a duplicate check.</p>
+            <ul>
+              {similar.map((party) => (
+                <li key={party.id}>
+                  <Link to={`/masters/parties/${party.id}`}>
+                    {party.display_name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        ) : null}
         <section
           className="party-form-section"
           aria-labelledby="party-address-heading"
@@ -1592,7 +1606,7 @@ export function PartyFormPage({
           <button
             type="button"
             className="secondary-button"
-            onClick={() => navigate(-1)}
+            onClick={() => (onCancel ? onCancel() : navigate(-1))}
           >
             Cancel
           </button>

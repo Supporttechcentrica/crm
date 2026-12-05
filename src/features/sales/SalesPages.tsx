@@ -26,6 +26,7 @@ import {
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
+import { PartyFormPage } from "../masters/PartyPages";
 import {
   getPaymentDataSource,
   type OutstandingRow,
@@ -55,6 +56,7 @@ import {
   copyTypeForLabel,
   documentTypeLabel,
   estimateLines,
+  estimateSalesAmounts,
 } from "./salesLogic";
 import {
   buildConversionPayload,
@@ -690,6 +692,14 @@ function invoiceTotal(document: SalesDocument): string | undefined {
   return typeof total === "string" ? total : undefined;
 }
 
+function canEditSalesDocument(document: SalesDocument): boolean {
+  return (
+    document.status === "draft" &&
+    document.document_type !== "delivery_challan" &&
+    document.document_type !== "sales_return"
+  );
+}
+
 function invoicePaidAmount(document: SalesDocument): string | undefined {
   if (document.paid_amount !== undefined && document.paid_amount !== null)
     return document.paid_amount;
@@ -943,6 +953,7 @@ const listIconPaths = {
   check: "M5 12l5 5 9-10",
   columns: "M4 4h16v16H4zM9.5 4v16M14.5 4v16",
   view: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
+  edit: "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z",
   payment:
     "M4 7h15a2 2 0 012 2v10H5a3 3 0 01-3-3V6a3 3 0 013-3h14v4M16 12h5M18.5 15h.01",
   email: "M3 5.5h18v13H3zM3 7l9 6.5L21 7",
@@ -1155,6 +1166,110 @@ function InvoiceReceiptDrawer({
         />
       </section>
     </div>
+  );
+}
+
+function InvoiceCustomerDrawer({
+  companyId,
+  permissions,
+  onClose,
+  onCreated,
+}: {
+  companyId: string;
+  permissions: Permission[];
+  onClose: () => void;
+  onCreated: (party: Party) => void;
+}) {
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = drawerRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) {
+        event.preventDefault();
+        drawerRef.current?.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="invoice-customer-drawer-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        ref={drawerRef}
+        className="invoice-customer-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="invoice-customer-drawer-title"
+        tabIndex={-1}
+      >
+        <header className="invoice-customer-drawer-header">
+          <div>
+            <h2 id="invoice-customer-drawer-title">Create customer</h2>
+            <p>Add the customer and continue building this invoice.</p>
+          </div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            aria-label="Close create customer"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </header>
+        <div className="invoice-customer-drawer-body">
+          <PartyFormPage
+            key={companyId}
+            companyId={companyId}
+            permissions={permissions}
+            defaultType="customer"
+            embedded
+            onCancel={onClose}
+            onCreated={onCreated}
+          />
+        </div>
+      </section>
+    </div>,
+    document.body,
   );
 }
 
@@ -1479,7 +1594,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       !manage ||
       cancelBusy ||
       target.document_type !== "sales_invoice" ||
-      target.status !== "issued"
+      target.status !== "issued" ||
+      invoicePaymentStatus(target) !== "Unpaid"
     )
       return;
     setCancelBusy(true);
@@ -2163,6 +2279,21 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                           </span>
                           View details
                         </Link>
+                        {manage && canEditSalesDocument(row) ? (
+                          <Link
+                            to={`/invoices/${encodeURIComponent(row.id)}/edit`}
+                          >
+                            <span
+                              className="invoice-action-icon"
+                              aria-hidden="true"
+                            >
+                              <SvgIcon path={listIconPaths.edit} size={16} />
+                            </span>
+                            {row.document_type === "sales_invoice"
+                              ? "Edit invoice"
+                              : "Edit draft"}
+                          </Link>
+                        ) : null}
                         {row.document_type === "sales_invoice" &&
                         row.status === "issued" &&
                         receiptBalance !== undefined &&
@@ -2204,7 +2335,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                         ) : null}
                         {manage &&
                         row.document_type === "sales_invoice" &&
-                        row.status === "issued" ? (
+                        row.status === "issued" &&
+                        paidStatus === "Unpaid" ? (
                           <button
                             type="button"
                             disabled={
@@ -3019,6 +3151,10 @@ function ConversionDialog({
     setLineErrors({});
     setMessage("");
     setConflict(false);
+    if (target === "sales_invoice" && !dueDate) {
+      setSummaryErrors(["Enter a due date."]);
+      return;
+    }
     const payload = buildConversionPayload({
       target,
       documentDate,
@@ -3146,6 +3282,7 @@ function ConversionDialog({
                 type="date"
                 value={dueDate}
                 onChange={(event) => setDueDate(event.target.value)}
+                required={target === "sales_invoice"}
               />
             </label>
           ) : null}
@@ -3532,6 +3669,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       !canManage ||
       cancelBusy ||
       document.status !== "issued" ||
+      (document.document_type === "sales_invoice" &&
+        invoicePaymentStatus(document) !== "Unpaid") ||
       !["sales_invoice", "sales_quote", "sales_order"].includes(
         document.document_type,
       )
@@ -3601,7 +3740,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
     canManage &&
     ["sales_invoice", "sales_quote", "sales_order"].includes(
       document.document_type,
-    );
+    ) &&
+    (document.document_type !== "sales_invoice" ||
+      invoicePaymentStatus(document) === "Unpaid");
   const hasOutputActions = downloadable || canEmail;
   const showActions =
     document.status === "issued" && (hasOutputActions || canManage);
@@ -3793,16 +3934,16 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   : "Issue invoice"}
             </button>
           ) : null}
-          {canManage &&
-          document.status === "draft" &&
-          document.document_type !== "delivery_challan" ? (
+          {canManage && canEditSalesDocument(document) ? (
             <button
               type="button"
               className="sx-btn sx-btn-secondary"
               onClick={() => navigate(`/invoices/${document.id}/edit`)}
             >
               <Icon name="edit" />
-              Edit draft
+              {document.document_type === "sales_invoice"
+                ? "Edit invoice"
+                : "Edit draft"}
             </button>
           ) : null}
           {canRecordReceipt ? (
@@ -4243,6 +4384,11 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   >("original");
   const [dueDate, setDueDate] = useState("");
   const [partyId, setPartyId] = useState("");
+  const [customerDrawerOpen, setCustomerDrawerOpen] = useState(false);
+  const closeCustomerDrawer = useCallback(
+    () => setCustomerDrawerOpen(false),
+    [],
+  );
   const [partyCatalog, setPartyCatalog] = useState<{
     companyId: string;
     status: "loading" | "ready" | "error";
@@ -4626,11 +4772,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       .then((row) => {
         if (controller.signal.aborted) return;
         setSavedDocument(row);
-        if (
-          row.status !== "draft" ||
-          row.document_type === "delivery_challan" ||
-          row.document_type === "sales_return"
-        ) {
+        if (!canEditSalesDocument(row)) {
           setReadOnly(true);
           return;
         }
@@ -4886,6 +5028,57 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   };
   const { rows: savedTotalRows, grandTotal: savedGrandTotal } =
     invoiceSummary(savedDocument);
+  const hasUnavailableTaxRate =
+    Boolean(taxRateResult?.error) ||
+    lines.some((line) => {
+      const gstRateId = taxRateIdForLine(line);
+      const hasGstRate = gstRates.some((rate) => rate.id === gstRateId);
+      const hasCessRate = taxRates.some(
+        (rate) => rate.id === line.cess_rate_id && rate.type === "cess",
+      );
+      return (
+        (Boolean(line.tax_rate_id) && !hasGstRate && !line.tax_rate) ||
+        (Boolean(line.cess_rate_id) && !hasCessRate)
+      );
+    });
+  const liveAmountEstimate = hasUnavailableTaxRate
+    ? null
+    : estimateSalesAmounts(
+        lines.map((line) => {
+          const gstRateId = taxRateIdForLine(line);
+          const gstRate = gstRates.find((rate) => rate.id === gstRateId);
+          const cessRate = taxRates.find(
+            (rate) => rate.id === line.cess_rate_id && rate.type === "cess",
+          );
+          return {
+            quantity: line.quantity,
+            unit_price: line.unit_price,
+            discount_percent: line.discount_percent,
+            tax_rate: gstRate?.rate ?? line.tax_rate,
+            cess_rate: cessRate?.rate,
+            tax_inclusive: line.tax_inclusive,
+          };
+        }),
+      );
+  const showLiveEstimate = !savedDocument || stale;
+  const liveEstimateRows: InvoiceSummaryRow[] = liveAmountEstimate
+    ? [
+        {
+          label: "Subtotal before discount",
+          value: liveAmountEstimate.subtotal,
+        },
+        { label: "Discount", value: liveAmountEstimate.discount_total },
+        {
+          label: "Taxable value estimate",
+          value: liveAmountEstimate.taxable_value,
+        },
+        { label: "Tax estimate", value: liveAmountEstimate.tax_total },
+      ]
+    : [];
+  const summaryRows = showLiveEstimate ? liveEstimateRows : savedTotalRows;
+  const summaryGrandTotal = showLiveEstimate
+    ? liveAmountEstimate?.grand_total
+    : savedGrandTotal;
 
   const saveDraft = async () => {
     if (busy) return;
@@ -4895,6 +5088,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     if (!partyId) {
       const message = "Select a customer from the party list.";
       setFieldErrors({ party_id: message });
+      setError(message);
+      setBusy(false);
+      return;
+    }
+    if (documentType === "sales_invoice" && !dueDate) {
+      const message = "Enter a due date for this invoice.";
+      setFieldErrors({ due_date: "Enter a due date." });
       setError(message);
       setBusy(false);
       return;
@@ -5017,9 +5217,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     try {
       const selectedCopyLabel =
         copyLabelForType(copyType) ?? "ORIGINAL FOR RECIPIENT";
+      const isDraftInvoicePreview =
+        savedDocument.document_type === "sales_invoice" &&
+        savedDocument.status === "draft";
       const { pdfInput, seller } = await loadSalesPdfContext(
         {
           ...savedDocument,
+          ...(isDraftInvoicePreview ? { preview_only: true } : {}),
           copy_type: copyType,
           copy_label: selectedCopyLabel,
         },
@@ -5089,7 +5293,12 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               ? "This historical delivery challan is read-only."
               : savedDocument?.document_type === "sales_return"
                 ? "Sales returns are read-only. Historical return records remain available."
-                : "This document is not a draft. Issued and cancelled documents are read-only."}
+                : savedDocument?.status === "issued" &&
+                    savedDocument.document_type === "sales_invoice"
+                  ? "Issued invoices cannot be edited. Use a credit note or return to correct them."
+                  : savedDocument?.status === "cancelled"
+                    ? "Cancelled documents are read-only."
+                    : "This document cannot be edited."}
           </div>
           <button
             type="button"
@@ -5144,6 +5353,20 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     });
     setError("");
     setStale(Boolean(savedDocument));
+  };
+  const handleCustomerCreated = (party: Party) => {
+    setPartyCatalog((current) => ({
+      companyId,
+      status: "ready",
+      parties: [
+        party,
+        ...(current.companyId === companyId
+          ? current.parties.filter((existing) => existing.id !== party.id)
+          : []),
+      ],
+    }));
+    selectParty(party);
+    setCustomerDrawerOpen(false);
   };
   const errorKeys = Object.keys(fieldErrors);
   const countErrors = (test: (key: string) => boolean) =>
@@ -5329,7 +5552,21 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               </div>
               <div className="ib-grid ib-grid-3">
                 <div className="sx-field ib-field ib-span-2 ib-party-field">
-                  <label htmlFor="ib-party-search">Party</label>
+                  <div className="ib-party-field-heading">
+                    <label htmlFor="ib-party-search">Party</label>
+                    {can("party.manage", permissions) ? (
+                      <button
+                        type="button"
+                        className="ib-create-customer"
+                        onClick={() => {
+                          setPartyPickerOpen(false);
+                          setCustomerDrawerOpen(true);
+                        }}
+                      >
+                        Create customer
+                      </button>
+                    ) : null}
+                  </div>
                   <div
                     className="ib-party-picker"
                     ref={partyPickerRef}
@@ -5870,9 +6107,20 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     value={dueDate}
                     onChange={(event) => {
                       setDueDate(event.target.value);
+                      setFieldErrors((current) => {
+                        const next = { ...current };
+                        delete next.due_date;
+                        return next;
+                      });
                       setStale(Boolean(savedDocument));
                     }}
+                    required={documentType === "sales_invoice"}
                   />
+                  {fieldErrors.due_date ? (
+                    <small className="sx-field-error">
+                      {fieldErrors.due_date}
+                    </small>
+                  ) : null}
                 </label>
                 <label className="sx-field ib-field">
                   <span>Reference</span>
@@ -6498,47 +6746,33 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
             </div>
             <div className="sx-card sx-totals invoice-summary-card ib-summary">
               <h2>Invoice summary</h2>
-              {savedDocument ? (
-                <>
-                  {savedTotalRows.map((total) => (
-                    <div className="sx-totals-row" key={total.label}>
-                      <span>{total.label}</span>
-                      <strong>
-                        {total.isText
-                          ? total.value
-                          : formatIndianRupees(total.value)}
-                      </strong>
-                    </div>
-                  ))}
-                  {typeof savedGrandTotal === "string" ? (
-                    <div className="sx-totals-grand">
-                      <span>Grand total</span>
-                      <strong>{formatIndianRupees(savedGrandTotal)}</strong>
-                    </div>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <div className="sx-totals-row ib-placeholder-row">
-                    <span>Taxable value</span>
-                    <strong>—</strong>
-                  </div>
-                  <div className="sx-totals-row ib-placeholder-row">
-                    <span>Tax amount</span>
-                    <strong>—</strong>
-                  </div>
-                  <div className="sx-totals-grand ib-placeholder-grand">
-                    <span>Grand total</span>
-                    <strong>—</strong>
-                  </div>
-                  <p className="sx-field-hint">
-                    Save the draft to receive server-calculated totals.
-                  </p>
-                </>
-              )}
-              {stale ? (
-                <p role="status" className="sx-alert is-warning">
-                  Out of date. Save to recalculate.
+              {summaryRows.map((total) => (
+                <div className="sx-totals-row" key={total.label}>
+                  <span>{total.label}</span>
+                  <strong>
+                    {total.isText
+                      ? total.value
+                      : formatIndianRupees(total.value)}
+                  </strong>
+                </div>
+              ))}
+              {typeof summaryGrandTotal === "string" ? (
+                <div className="sx-totals-grand">
+                  <span>
+                    {showLiveEstimate ? "Estimated total" : "Grand total"}
+                  </span>
+                  <strong>{formatIndianRupees(summaryGrandTotal)}</strong>
+                </div>
+              ) : null}
+              {showLiveEstimate ? (
+                <p className="sx-field-hint" role="status">
+                  {liveAmountEstimate
+                    ? "Live estimate updates as you edit. Save to apply changes and confirm server-calculated totals."
+                    : taxRateResult?.error
+                      ? "Tax rates could not be loaded, so a complete estimate cannot be shown."
+                      : hasUnavailableTaxRate
+                        ? "A selected tax rate is unavailable, so a complete estimate cannot be shown."
+                        : "Enter valid quantities, prices, discounts, and rates to see an estimate."}
                 </p>
               ) : null}
             </div>
@@ -6587,7 +6821,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 {previewBusy ? "Preparing preview…" : "Preview PDF"}
               </button>
             ) : null}
-            {savedDocument ? (
+            {savedDocument?.status === "draft" ? (
               <button
                 type="button"
                 className="sx-btn sx-btn-primary"
@@ -6601,6 +6835,14 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           </div>
         </div>
       </form>
+      {customerDrawerOpen ? (
+        <InvoiceCustomerDrawer
+          companyId={companyId}
+          permissions={permissions}
+          onClose={closeCustomerDrawer}
+          onCreated={handleCustomerCreated}
+        />
+      ) : null}
     </section>
   );
 }

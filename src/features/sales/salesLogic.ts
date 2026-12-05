@@ -1,14 +1,22 @@
 import {
   addMoney,
+  compareMoney,
   multiplyMoney,
   percentageOfMoney,
   roundMoney,
+  subtractMoney,
 } from "../../shared/lib/money";
 
 export type SalesLineEstimate = {
   quantity: string;
   unit_price: string;
   discount_percent: string;
+};
+
+export type SalesAmountEstimateLine = SalesLineEstimate & {
+  tax_rate?: string;
+  cess_rate?: string;
+  tax_inclusive?: boolean;
 };
 
 export type SalesCopyType = "original" | "duplicate" | "triplicate";
@@ -81,6 +89,68 @@ export function estimateLines(lines: SalesLineEstimate[]) {
     subtotal: roundMoney(subtotal),
     discount_total: roundMoney(discount),
     taxable_value: roundMoney(taxable),
+  };
+}
+
+export function estimateSalesAmounts(lines: SalesAmountEstimateLine[]): {
+  subtotal: string;
+  discount_total: string;
+  taxable_value: string;
+  tax_total: string;
+  grand_total: string;
+} | null {
+  let subtotal = "0.00";
+  let discountTotal = "0.00";
+  let taxableValue = "0.00";
+  let taxTotal = "0.00";
+  let grandTotal = "0.00";
+
+  for (const line of lines) {
+    const quantity = line.quantity || "0";
+    const unitPrice = line.unit_price || "0";
+    const discountPercent = line.discount_percent || "0";
+    const taxRate = line.tax_rate || "0";
+    const cessRate = line.cess_rate || "0";
+    const values = [quantity, unitPrice, discountPercent, taxRate, cessRate];
+    if (values.some((value) => !/^\d+(?:\.\d+)?$/.test(value))) return null;
+    if (
+      compareMoney(discountPercent, "100") > 0 ||
+      compareMoney(taxRate, "100") > 0 ||
+      compareMoney(cessRate, "100") > 0
+    )
+      return null;
+
+    const lineSubtotal = multiplyMoney(quantity, unitPrice);
+    const lineDiscount = percentageOfMoney(lineSubtotal, discountPercent);
+    const afterDiscount = subtractMoney(lineSubtotal, lineDiscount);
+    const combinedRate = addMoney(taxRate, cessRate);
+    const includedTaxPercent =
+      line.tax_inclusive && compareMoney(combinedRate, "0") > 0
+        ? ((Number(combinedRate) / (100 + Number(combinedRate))) * 100).toFixed(
+            12,
+          )
+        : combinedRate;
+    const lineTax = percentageOfMoney(afterDiscount, includedTaxPercent);
+    const lineTaxable = line.tax_inclusive
+      ? subtractMoney(afterDiscount, lineTax)
+      : afterDiscount;
+    const lineTotal = line.tax_inclusive
+      ? afterDiscount
+      : addMoney(lineTaxable, lineTax);
+
+    subtotal = addMoney(subtotal, lineSubtotal);
+    discountTotal = addMoney(discountTotal, lineDiscount);
+    taxableValue = addMoney(taxableValue, lineTaxable);
+    taxTotal = addMoney(taxTotal, lineTax);
+    grandTotal = addMoney(grandTotal, lineTotal);
+  }
+
+  return {
+    subtotal: roundMoney(subtotal),
+    discount_total: roundMoney(discountTotal),
+    taxable_value: roundMoney(taxableValue),
+    tax_total: roundMoney(taxTotal),
+    grand_total: roundMoney(grandTotal),
   };
 }
 

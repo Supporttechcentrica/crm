@@ -14,6 +14,7 @@ import {
   createCursorStack,
   documentTypeLabel,
   estimateLines,
+  estimateSalesAmounts,
   validateIdempotencyKey,
 } from "../features/sales/salesLogic";
 import {
@@ -230,6 +231,51 @@ describe("sales logic", () => {
       taxable_value: "0.00",
     });
     expect(estimateLines([]).taxable_value).toBe("0.00");
+  });
+
+  it("estimates live exclusive and inclusive invoice totals", () => {
+    expect(
+      estimateSalesAmounts([
+        {
+          quantity: "2",
+          unit_price: "100.00",
+          discount_percent: "10",
+          tax_rate: "18",
+        },
+      ]),
+    ).toEqual({
+      subtotal: "200.00",
+      discount_total: "20.00",
+      taxable_value: "180.00",
+      tax_total: "32.40",
+      grand_total: "212.40",
+    });
+    expect(
+      estimateSalesAmounts([
+        {
+          quantity: "1",
+          unit_price: "16500.00",
+          discount_percent: "0",
+          tax_rate: "18",
+          tax_inclusive: true,
+        },
+      ]),
+    ).toEqual({
+      subtotal: "16500.00",
+      discount_total: "0.00",
+      taxable_value: "13983.05",
+      tax_total: "2516.95",
+      grand_total: "16500.00",
+    });
+    expect(
+      estimateSalesAmounts([
+        {
+          quantity: "invalid",
+          unit_price: "100.00",
+          discount_percent: "0",
+        },
+      ]),
+    ).toBeNull();
   });
 
   it.each([
