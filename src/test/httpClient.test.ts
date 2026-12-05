@@ -35,6 +35,17 @@ describe("http client helpers", () => {
     );
   });
 
+  it("preserves a server mount path in the configured API base", () => {
+    expect(
+      resolveApiUrl(
+        "/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
+        "https://centricaone.com/crm/public/api/v1/",
+      ),
+    ).toBe(
+      "https://centricaone.com/crm/public/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
+    );
+  });
+
   beforeEach(() => {
     sessionStorage.setItem("finance-crm:token", "test-bearer");
   });

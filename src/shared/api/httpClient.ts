@@ -76,6 +76,21 @@ export function resolveApiUrl(
   baseUrl = env.VITE_API_BASE_URL,
 ): string {
   try {
+    const apiPrefix = "/api/v1";
+    if (
+      input === apiPrefix ||
+      input.startsWith(`${apiPrefix}/`) ||
+      input.startsWith(`${apiPrefix}?`)
+    ) {
+      const base = new URL(baseUrl, "http://localhost");
+      const basePath = base.pathname.replace(/\/+$/, "");
+      if (basePath.endsWith(apiPrefix) && basePath !== apiPrefix) {
+        const path = `${basePath}${input.slice(apiPrefix.length)}`;
+        return /^[a-z][a-z\d+.-]*:\/\//i.test(baseUrl)
+          ? new URL(path, base.origin).toString()
+          : path;
+      }
+    }
     return new URL(input, baseUrl).toString();
   } catch {
     return input;
