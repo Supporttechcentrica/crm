@@ -26,6 +26,10 @@ import {
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
+import {
+  getPaymentDataSource,
+  type OutstandingRow,
+} from "../payments/paymentDataSource";
 import { ReceiptFormPage } from "../payments/ReceiptsPages";
 import { getPartyDataSource, getStates } from "../masters/partyDataSource";
 import {
@@ -583,6 +587,16 @@ function invoiceBalance(document: SalesDocument): string | undefined {
   const balance = document.balance;
   if (balance === undefined || balance === null) return undefined;
   return compareMoney(balance, "0.00") > 0 ? balance : "0.00";
+}
+
+function outstandingInvoiceBalance(row: OutstandingRow): string {
+  if (row.balance !== undefined) return row.balance;
+  const total = row.grand_total ?? row.total;
+  if (total === undefined || row.paid_amount === undefined)
+    throw new Error(
+      "The server returned an outstanding invoice without a balance.",
+    );
+  return subtractMoney(total, row.paid_amount);
 }
 
 function sumKnownMoney(values: Array<string | undefined>): string | undefined {
@@ -1742,9 +1756,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           ) : null}
         </div>
       ) : (
-        <div
-          className="invoice-table-scroll is-compact"
-        >
+        <div className="invoice-table-scroll is-compact">
           <table className="invoice-table">
             <thead>
               <tr>
@@ -3746,7 +3758,40 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   >("original");
   const [dueDate, setDueDate] = useState("");
   const [partyId, setPartyId] = useState("");
-  const [parties, setParties] = useState<Party[]>([]);
+  const [partyCatalog, setPartyCatalog] = useState<{
+    companyId: string;
+    status: "loading" | "ready" | "error";
+    parties: Party[];
+  }>({ companyId: "", status: "loading", parties: [] });
+  const parties =
+    partyCatalog.companyId === companyId ? partyCatalog.parties : [];
+  const partiesLoading =
+    partyCatalog.companyId !== companyId || partyCatalog.status === "loading";
+  const [partyQuery, setPartyQuery] = useState("");
+  const [partyPickerOpen, setPartyPickerOpen] = useState(false);
+  const [activePartyIndex, setActivePartyIndex] = useState(-1);
+  const partyPickerRef = useRef<HTMLDivElement>(null);
+  const partySearchRef = useRef<HTMLInputElement>(null);
+  const [partyOutstanding, setPartyOutstanding] = useState<{
+    companyId: string;
+    asOfDate: string;
+    requestId: number;
+    status: "ready" | "error";
+    balances: Record<string, string>;
+    invoices: OutstandingRow[];
+    error?: string;
+  }>({
+    companyId: "",
+    asOfDate: "",
+    requestId: -1,
+    status: "ready",
+    balances: {},
+    invoices: [],
+  });
+  const [outstandingReload, setOutstandingReload] = useState(0);
+  const canViewOutstanding = can("payment.view", permissions);
+  const outstandingAsOfDate =
+    documentDate || new Date().toISOString().slice(0, 10);
   const [placeOfSupply, setPlaceOfSupply] = useState("");
   const [supplyCategory, setSupplyCategory] = useState<
     "domestic" | "export" | "sez"
@@ -3966,18 +4011,99 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         ),
       )
       .then((result) => {
-        if (!controller.signal.aborted)
-          setParties(
-            result.data.filter(
-              (party) => party.type === "customer" || party.type === "both",
-            ),
-          );
+        if (controller.signal.aborted) return;
+        setPartyCatalog({
+          companyId,
+          status: "ready",
+          parties: result.data.filter(
+            (party) => party.type === "customer" || party.type === "both",
+          ),
+        });
       })
       .catch((caught) => {
-        if (!controller.signal.aborted) setError(errorText(caught));
+        if (!controller.signal.aborted) {
+          setPartyCatalog({ companyId, status: "error", parties: [] });
+          setError(errorText(caught));
+        }
       });
     return () => controller.abort();
   }, [companyId]);
+
+  useEffect(() => {
+    if (!canViewOutstanding) return;
+
+    const controller = new AbortController();
+    const requestId = outstandingReload;
+    const loadOutstanding = async () => {
+      const source = await getPaymentDataSource();
+      const invoices: OutstandingRow[] = [];
+      const visitedCursors = new Set<string>();
+      let cursor: string | undefined;
+
+      while (true) {
+        const page = await source.outstanding(
+          companyId,
+          {
+            direction: "receivable",
+            as_of_date: outstandingAsOfDate,
+            per_page: "100",
+            ...(cursor ? { cursor } : {}),
+          },
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        invoices.push(...page.data);
+        const nextCursor = page.next_cursor ?? undefined;
+        if (!nextCursor) break;
+        if (visitedCursors.has(nextCursor))
+          throw new Error(
+            "The server returned a repeated outstanding-invoice cursor.",
+          );
+        visitedCursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+
+      const balances: Record<string, string> = {};
+      const openInvoices: OutstandingRow[] = [];
+      for (const invoice of invoices) {
+        const balance = outstandingInvoiceBalance(invoice);
+        if (compareMoney(balance, "0.00") <= 0) continue;
+        const invoicePartyId = invoice.party_id ?? invoice.party?.id;
+        if (!invoicePartyId)
+          throw new Error(
+            "The server returned an outstanding invoice without a customer.",
+          );
+        const key = String(invoicePartyId);
+        balances[key] = addMoney(balances[key] ?? "0.00", balance);
+        openInvoices.push(invoice);
+      }
+
+      if (!controller.signal.aborted) {
+        setPartyOutstanding({
+          companyId,
+          asOfDate: outstandingAsOfDate,
+          requestId,
+          status: "ready",
+          balances,
+          invoices: openInvoices,
+        });
+      }
+    };
+
+    void loadOutstanding().catch((caught: unknown) => {
+      if (controller.signal.aborted) return;
+      setPartyOutstanding({
+        companyId,
+        asOfDate: outstandingAsOfDate,
+        requestId,
+        status: "error",
+        balances: {},
+        invoices: [],
+        error: errorText(caught),
+      });
+    });
+    return () => controller.abort();
+  }, [canViewOutstanding, companyId, outstandingAsOfDate, outstandingReload]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -4285,6 +4411,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     setBusy(true);
     setError("");
     setFieldErrors({});
+    if (!partyId) {
+      const message = "Select a customer from the party list.";
+      setFieldErrors({ party_id: message });
+      setError(message);
+      setBusy(false);
+      return;
+    }
     if (lines.length > 100) {
       setFieldErrors({ lines: "A document can contain at most 100 lines." });
       setBusy(false);
@@ -4489,6 +4622,122 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     );
   }
 
+  const manualLineMode = usesManualLineInput();
+  const selectedParty = parties.find((party) => party.id === partyId);
+  const currentPartyOutstanding =
+    canViewOutstanding &&
+    partyOutstanding.companyId === companyId &&
+    partyOutstanding.asOfDate === outstandingAsOfDate &&
+    partyOutstanding.requestId === outstandingReload
+      ? partyOutstanding
+      : null;
+  const partyOutstandingStatus =
+    currentPartyOutstanding?.status ??
+    (canViewOutstanding ? "loading" : "forbidden");
+  const partySearchTerm = partyQuery.trim().toLocaleLowerCase();
+  const partyOptions = parties.filter((party) =>
+    party.display_name.toLocaleLowerCase().includes(partySearchTerm),
+  );
+  const selectedPartyInvoices =
+    selectedParty && currentPartyOutstanding?.status === "ready"
+      ? currentPartyOutstanding.invoices.filter(
+          (invoice) =>
+            String(invoice.party_id ?? invoice.party?.id) === selectedParty.id,
+        )
+      : [];
+  const selectedPartyOutstanding =
+    selectedParty && currentPartyOutstanding?.status === "ready"
+      ? (currentPartyOutstanding.balances[selectedParty.id] ?? "0.00")
+      : undefined;
+  const selectedYear = years.find((year) => year.id === financialYearId);
+  const selectParty = (party: Party) => {
+    setPartyId(party.id);
+    setPartyQuery(party.display_name);
+    setPartyPickerOpen(false);
+    setActivePartyIndex(-1);
+    if (party.state_code) setPlaceOfSupply(party.state_code);
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next.party_id;
+      return next;
+    });
+    setError("");
+    setStale(Boolean(savedDocument));
+  };
+  const errorKeys = Object.keys(fieldErrors);
+  const countErrors = (test: (key: string) => boolean) =>
+    errorKeys.filter(test).length;
+  const detailsErrorCount = countErrors((key) =>
+    [
+      "document_type",
+      "financial_year_id",
+      "copy_type",
+      "copy_label",
+      "document_date",
+      "due_date",
+      "reference",
+    ].includes(key),
+  );
+  const customerErrorCount = countErrors((key) =>
+    ["party_id", "place_of_supply", "supply_category", "warehouse_id"].includes(
+      key,
+    ),
+  );
+  const lineErrorCount = countErrors(
+    (key) => key === "lines" || key.startsWith("lines."),
+  );
+  const additionalErrorCount = countErrors(
+    (key) => key === "notes" || key === "terms",
+  );
+  const scrollToSection = (sectionId: string) => {
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    window.document.getElementById(sectionId)?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+  const sectionNav: Array<{
+    id: string;
+    label: string;
+    errors: number;
+    meta?: string;
+  }> = [
+    { id: "ib-section-details", label: "Details", errors: detailsErrorCount },
+    {
+      id: "ib-section-customer",
+      label: "Customer & supply",
+      errors: customerErrorCount,
+    },
+    {
+      id: "ib-section-items",
+      label: "Lines",
+      errors: lineErrorCount,
+      meta: String(lines.length),
+    },
+    {
+      id: "ib-section-additional",
+      label: "Additional info",
+      errors: additionalErrorCount,
+    },
+  ];
+  const saveStatus = stale
+    ? { tone: "dirty", text: "Unsaved changes — save to refresh totals" }
+    : savedDocument
+      ? { tone: "saved", text: "Draft saved" }
+      : { tone: "new", text: "Not saved yet" };
+  const addLine = () =>
+    setLines((current) => [
+      ...current,
+      {
+        ...emptyLine,
+        manual_item:
+          documentType === "sales_order" &&
+          (current[current.length - 1]?.manual_item ?? false),
+      },
+    ]);
+
   return (
     <section className="sales-page sx sx-builder invoice-builder-page">
       <nav className="sx-breadcrumb" aria-label="Breadcrumb">
@@ -4497,7 +4746,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           Invoices
         </Link>
       </nav>
-      <header className="sx-header">
+      <header className="sx-header ib-header">
         <div className="sx-title-block">
           <div className="sx-title-row">
             <h1 tabIndex={-1}>
@@ -4522,7 +4771,35 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
             Totals including tax are calculated by the server when you save.
           </p>
         </div>
+        <span className={`ib-save-pill is-${saveStatus.tone}`}>
+          <span className="ib-save-dot" aria-hidden="true" />
+          {saveStatus.text}
+        </span>
       </header>
+      <nav className="ib-section-nav" aria-label="Form sections">
+        {sectionNav.map((item, navIndex) => (
+          <button
+            key={item.id}
+            type="button"
+            className="ib-nav-item"
+            onClick={() => scrollToSection(item.id)}
+          >
+            <span className="ib-nav-index" aria-hidden="true">
+              {navIndex + 1}
+            </span>
+            {item.label}
+            {item.meta ? (
+              <span className="ib-nav-meta">{item.meta}</span>
+            ) : null}
+            {item.errors > 0 ? (
+              <span className="ib-nav-error">
+                {item.errors}
+                <span className="sx-sr-only"> fields need attention</span>
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </nav>
       <MockModeBanner />
       {error ? (
         <div className="sx-alert is-danger" role="alert" tabIndex={-1}>
@@ -4550,9 +4827,27 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       <form className="invoice-builder-form" onSubmit={handleSubmit}>
         <div className="sx-builder-layout invoice-builder-columns">
           <div className="sx-builder-main invoice-builder-main">
-            <div className="sx-card invoice-card">
-              <div className="sx-form-grid sx-form-grid-3">
-                <label className="sx-field">
+            <section
+              id="ib-section-details"
+              className="sx-card invoice-card ib-section"
+              aria-labelledby="ib-details-title"
+            >
+              <div className="ib-section-head">
+                <span className="ib-step" aria-hidden="true">
+                  1
+                </span>
+                <div>
+                  <h2 id="ib-details-title">Invoice details</h2>
+                  <p>Document type, financial year, dates and reference.</p>
+                </div>
+                {detailsErrorCount > 0 ? (
+                  <span className="ib-badge-error">
+                    {detailsErrorCount} to fix
+                  </span>
+                ) : null}
+              </div>
+              <div className="ib-grid ib-grid-3">
+                <label className="sx-field ib-field">
                   <span>Document type</span>
                   <select
                     value={documentType}
@@ -4570,16 +4865,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                       </option>
                     ))}
                   </select>
-                  <small
-                    className="sx-field-hint"
-                    id="sales-document-type-help"
-                  >
-                    Create tax invoices, quotations, and proforma invoices here.
-                    Orders, challans, returns, and credit notes come from
-                    conversion flows; journal vouchers belong to accounting.
-                  </small>
                 </label>
-                <label className="sx-field">
+                <label className="sx-field ib-field">
                   <span>Financial year</span>
                   <select
                     value={financialYearId}
@@ -4615,51 +4902,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     </small>
                   ) : null}
                 </label>
-                <label className="sx-field sx-span-2">
-                  <span>Party</span>
-                  <select
-                    value={partyId}
-                    onChange={(event) => {
-                      const selected = parties.find(
-                        (party) => party.id === event.target.value,
-                      );
-                      setPartyId(event.target.value);
-                      if (selected?.state_code)
-                        setPlaceOfSupply(selected.state_code);
-                      setStale(Boolean(savedDocument));
-                    }}
-                    required
-                  >
-                    <option value="">Select customer</option>
-                    {parties.map((party) => (
-                      <option key={party.id} value={party.id}>
-                        {party.display_name}
-                      </option>
-                    ))}
-                  </select>
-                  <small className="sx-field-hint">
-                    Customer or customer/vendor party.
-                  </small>
-                  {fieldErrors.party_id ? (
-                    <small className="sx-field-error">
-                      {fieldErrors.party_id}
-                    </small>
-                  ) : null}
-                </label>
-                <label className="sx-field">
-                  <span>Document date</span>
-                  <input
-                    type="date"
-                    value={documentDate}
-                    max={dueDate || undefined}
-                    onChange={(event) => {
-                      setDocumentDate(event.target.value);
-                      setStale(Boolean(savedDocument));
-                    }}
-                    required
-                  />
-                </label>
-                <label className="sx-field">
+                <label className="sx-field ib-field">
                   <span>Copy</span>
                   <select
                     value={copyType}
@@ -4676,7 +4919,20 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     <option value="triplicate">Triplicate</option>
                   </select>
                 </label>
-                <label className="sx-field">
+                <label className="sx-field ib-field">
+                  <span>Document date</span>
+                  <input
+                    type="date"
+                    value={documentDate}
+                    max={dueDate || undefined}
+                    onChange={(event) => {
+                      setDocumentDate(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                    required
+                  />
+                </label>
+                <label className="sx-field ib-field">
                   <span>Due date</span>
                   <input
                     type="date"
@@ -4688,7 +4944,275 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     }}
                   />
                 </label>
-                <label className="sx-field">
+                <label className="sx-field ib-field">
+                  <span>Reference</span>
+                  <input
+                    value={reference}
+                    onChange={(event) => {
+                      setReference(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                  />
+                </label>
+              </div>
+              <p className="ib-hint" id="sales-document-type-help">
+                Create tax invoices, quotations, and proforma invoices here.
+                Orders, challans, returns, and credit notes come from conversion
+                flows; journal vouchers belong to accounting.
+              </p>
+            </section>
+
+            <section
+              id="ib-section-customer"
+              className="sx-card invoice-card ib-section ib-customer"
+              aria-labelledby="ib-customer-title"
+            >
+              <div className="ib-section-head">
+                <span className="ib-step" aria-hidden="true">
+                  2
+                </span>
+                <div>
+                  <h2 id="ib-customer-title">Customer &amp; supply</h2>
+                  <p>Who you are billing and where the supply is made.</p>
+                </div>
+                {customerErrorCount > 0 ? (
+                  <span className="ib-badge-error">
+                    {customerErrorCount} to fix
+                  </span>
+                ) : null}
+              </div>
+              <div className="ib-grid ib-grid-3">
+                <div className="sx-field ib-field ib-span-2 ib-party-field">
+                  <label htmlFor="ib-party-search">Party</label>
+                  <div
+                    className="ib-party-picker"
+                    ref={partyPickerRef}
+                    onBlur={(event) => {
+                      const nextTarget = event.relatedTarget;
+                      if (
+                        nextTarget instanceof Node &&
+                        event.currentTarget.contains(nextTarget)
+                      )
+                        return;
+                      setPartyPickerOpen(false);
+                      setActivePartyIndex(-1);
+                    }}
+                  >
+                    <div className="ib-party-picker-control">
+                      <input
+                        id="ib-party-search"
+                        ref={partySearchRef}
+                        type="search"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-haspopup="listbox"
+                        aria-expanded={partyPickerOpen}
+                        aria-controls={
+                          partyPickerOpen ? "ib-party-options" : undefined
+                        }
+                        aria-activedescendant={
+                          partyPickerOpen && partyOptions[activePartyIndex]
+                            ? `ib-party-option-${activePartyIndex}`
+                            : undefined
+                        }
+                        aria-invalid={Boolean(fieldErrors.party_id)}
+                        aria-busy={
+                          partiesLoading || partyOutstandingStatus === "loading"
+                        }
+                        autoComplete="off"
+                        placeholder="Search customers"
+                        required
+                        value={
+                          partyPickerOpen
+                            ? partyQuery
+                            : (selectedParty?.display_name ?? "")
+                        }
+                        onFocus={() => {
+                          if (!partyPickerOpen) {
+                            setPartyQuery("");
+                            setPartyPickerOpen(true);
+                          }
+                        }}
+                        onChange={(event) => {
+                          const matchingParty = parties.find(
+                            (party) => party.id === event.target.value,
+                          );
+                          if (matchingParty) {
+                            selectParty(matchingParty);
+                            return;
+                          }
+                          setPartyId("");
+                          setPartyQuery(event.target.value);
+                          setPartyPickerOpen(true);
+                          setActivePartyIndex(-1);
+                          setStale(Boolean(savedDocument));
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "ArrowDown") {
+                            event.preventDefault();
+                            if (!partyPickerOpen) {
+                              setPartyPickerOpen(true);
+                            } else if (partyOptions.length > 0) {
+                              setActivePartyIndex((current) =>
+                                Math.min(current + 1, partyOptions.length - 1),
+                              );
+                            }
+                          } else if (event.key === "ArrowUp") {
+                            event.preventDefault();
+                            if (!partyPickerOpen) {
+                              setPartyPickerOpen(true);
+                            } else if (partyOptions.length > 0) {
+                              setActivePartyIndex((current) =>
+                                current <= 0
+                                  ? partyOptions.length - 1
+                                  : current - 1,
+                              );
+                            }
+                          } else if (event.key === "Enter" && partyPickerOpen) {
+                            event.preventDefault();
+                            const active = partyOptions[activePartyIndex];
+                            if (active) selectParty(active);
+                          } else if (
+                            event.key === "Escape" &&
+                            partyPickerOpen
+                          ) {
+                            event.preventDefault();
+                            setPartyPickerOpen(false);
+                            setActivePartyIndex(-1);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="ib-party-picker-toggle"
+                        aria-label={
+                          partyPickerOpen
+                            ? "Hide party options"
+                            : "Show party options"
+                        }
+                        aria-expanded={partyPickerOpen}
+                        onClick={() => {
+                          if (partyPickerOpen) {
+                            setPartyPickerOpen(false);
+                            setActivePartyIndex(-1);
+                          } else {
+                            partySearchRef.current?.focus();
+                          }
+                        }}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 16 16"
+                          focusable="false"
+                        >
+                          <path d="m3.5 6 4.5 4 4.5-4" />
+                        </svg>
+                      </button>
+                    </div>
+                    {partyPickerOpen ? (
+                      <div className="ib-party-picker-menu">
+                        <ul
+                          id="ib-party-options"
+                          role="listbox"
+                          aria-label="Customers"
+                        >
+                          {partyOptions.map((party, index) => {
+                            const balance =
+                              currentPartyOutstanding?.status === "ready"
+                                ? (currentPartyOutstanding.balances[party.id] ??
+                                  "0.00")
+                                : null;
+                            return (
+                              <li
+                                id={`ib-party-option-${index}`}
+                                key={party.id}
+                                role="option"
+                                aria-selected={party.id === partyId}
+                                className={
+                                  index === activePartyIndex
+                                    ? "is-active"
+                                    : undefined
+                                }
+                                onMouseDown={(event) => event.preventDefault()}
+                                onMouseEnter={() => setActivePartyIndex(index)}
+                                onClick={() => selectParty(party)}
+                              >
+                                <span className="ib-party-option-main">
+                                  <strong>{party.display_name}</strong>
+                                  <small>
+                                    {party.state_code
+                                      ? `State ${party.state_code}`
+                                      : "Customer"}
+                                  </small>
+                                </span>
+                                <span className="ib-party-option-balance">
+                                  <small>Outstanding</small>
+                                  <strong>
+                                    {balance !== null
+                                      ? formatIndianRupees(balance)
+                                      : partyOutstandingStatus === "error"
+                                        ? "Unavailable"
+                                        : partyOutstandingStatus === "forbidden"
+                                          ? "Restricted"
+                                          : "Loading…"}
+                                  </strong>
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {partiesLoading ? (
+                          <small
+                            className="ib-party-picker-status"
+                            role="status"
+                          >
+                            Loading customers…
+                          </small>
+                        ) : partyOptions.length === 0 ? (
+                          <small
+                            className="ib-party-picker-status"
+                            role="status"
+                          >
+                            No matching customers.
+                          </small>
+                        ) : null}
+                        {partyOutstandingStatus === "error" ? (
+                          <div className="ib-party-picker-error" role="alert">
+                            <span>
+                              Could not load outstanding balances:{" "}
+                              {currentPartyOutstanding?.error}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOutstandingReload((current) => current + 1)
+                              }
+                            >
+                              Retry
+                            </button>
+                          </div>
+                        ) : partyOutstandingStatus === "forbidden" ? (
+                          <small
+                            className="ib-party-picker-status"
+                            role="status"
+                          >
+                            Payment viewing permission is required to see
+                            balances.
+                          </small>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  <small className="sx-field-hint">
+                    Search customers; outstanding appears beside each name.
+                  </small>
+                  {fieldErrors.party_id ? (
+                    <small className="sx-field-error">
+                      {fieldErrors.party_id}
+                    </small>
+                  ) : null}
+                </div>
+                <label className="sx-field ib-field">
                   <span>Place of supply</span>
                   <input
                     value={placeOfSupply}
@@ -4700,7 +5224,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     required
                   />
                 </label>
-                <label className="sx-field">
+                <label className="sx-field ib-field">
                   <span>Supply category</span>
                   <select
                     value={supplyCategory}
@@ -4717,7 +5241,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   </select>
                 </label>
                 {needsWarehouse ? (
-                  <label className="sx-field">
+                  <label className="sx-field ib-field">
                     <span>Warehouse</span>
                     <select
                       value={warehouseId}
@@ -4747,17 +5271,701 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     ) : null}
                   </label>
                 ) : null}
-                <label className="sx-field">
-                  <span>Reference</span>
-                  <input
-                    value={reference}
-                    onChange={(event) => {
-                      setReference(event.target.value);
-                      setStale(Boolean(savedDocument));
-                    }}
-                  />
-                </label>
-                <label className="sx-field sx-span-2">
+              </div>
+              {selectedParty ? (
+                <div className="ib-party-card" aria-live="polite">
+                  <span className="ib-party-avatar" aria-hidden="true">
+                    {initials(selectedParty.display_name)}
+                  </span>
+                  <div className="ib-party-details">
+                    <strong>{selectedParty.display_name}</strong>
+                    <span>
+                      {selectedParty.state_code
+                        ? `State code ${selectedParty.state_code}`
+                        : "No state code on file"}
+                    </span>
+                  </div>
+                  <div className="ib-party-balance">
+                    <span>Outstanding as of invoice date</span>
+                    <strong>
+                      {partyOutstandingStatus === "ready" &&
+                      selectedPartyOutstanding !== undefined
+                        ? formatIndianRupees(selectedPartyOutstanding)
+                        : partyOutstandingStatus === "loading"
+                          ? "Loading…"
+                          : partyOutstandingStatus === "forbidden"
+                            ? "Restricted"
+                            : "Unavailable"}
+                    </strong>
+                  </div>
+                  {selectedParty.state_code &&
+                  placeOfSupply === selectedParty.state_code ? (
+                    <span className="ib-party-note">
+                      Place of supply filled from customer
+                    </span>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="ib-hint">
+                  Choose a customer to fill in the place of supply.
+                </p>
+              )}
+              {selectedParty && partyOutstandingStatus === "error" ? (
+                <div className="ib-party-load-error" role="alert">
+                  <span>
+                    Could not load outstanding invoices:{" "}
+                    {currentPartyOutstanding?.error}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOutstandingReload((current) => current + 1)
+                    }
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : null}
+              {selectedParty && partyOutstandingStatus === "forbidden" ? (
+                <p className="ib-hint">
+                  Payment viewing permission is required to see this party’s
+                  balances.
+                </p>
+              ) : null}
+              {selectedPartyInvoices.length > 0 ? (
+                <details className="ib-pending-invoices">
+                  <summary>
+                    Review {selectedPartyInvoices.length} pending{" "}
+                    {selectedPartyInvoices.length === 1
+                      ? "invoice"
+                      : "invoices"}
+                  </summary>
+                  <p>
+                    These invoices remain separate and are not added to this
+                    invoice. Their links are for reference only and are not
+                    saved on the new document.
+                  </p>
+                  <ul>
+                    {selectedPartyInvoices.map((invoice, index) => {
+                      const invoiceId = String(
+                        invoice.document_id ??
+                          invoice.invoice_id ??
+                          invoice.id ??
+                          "",
+                      );
+                      const invoiceNumber =
+                        invoice.document_number ??
+                        invoice.number ??
+                        (invoiceId
+                          ? `Invoice ${invoiceId}`
+                          : "Pending invoice");
+                      const dueDateLabel =
+                        invoice.due_date ?? invoice.document_date;
+                      const invoiceBalance = outstandingInvoiceBalance(invoice);
+                      return (
+                        <li key={invoiceId || `${invoiceNumber}-${index}`}>
+                          {invoiceId ? (
+                            <Link to={`/invoices/${invoiceId}`}>
+                              {invoiceNumber}
+                            </Link>
+                          ) : (
+                            <span>{invoiceNumber}</span>
+                          )}
+                          {dueDateLabel ? (
+                            <small>Due {dueDateLabel.slice(0, 10)}</small>
+                          ) : null}
+                          <strong>{formatIndianRupees(invoiceBalance)}</strong>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              ) : null}
+            </section>
+
+            <section
+              id="ib-section-items"
+              className="sx-card sx-lines-card invoice-card invoice-lines-card ib-section ib-items"
+              aria-labelledby="ib-items-title"
+            >
+              <div className="ib-section-head ib-items-head">
+                <span className="ib-step" aria-hidden="true">
+                  3
+                </span>
+                <div>
+                  <h2 id="ib-items-title">Lines</h2>
+                  <p>{lines.length} of 100 lines used</p>
+                </div>
+                {lineErrorCount > 0 ? (
+                  <span className="ib-badge-error">
+                    {lineErrorCount} to fix
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="sx-btn sx-btn-secondary"
+                  disabled={lines.length >= 100}
+                  onClick={addLine}
+                >
+                  <Icon name="plus" />
+                  Add line
+                </button>
+              </div>
+              <div className="ib-line-list">
+                {lines.map((line, index) => {
+                  const manualLine = manualLineMode;
+                  const productVariants = variants.filter(
+                    (variant) => variant.product_id === line.product_id,
+                  );
+                  const trackingMode =
+                    productVariants.find(
+                      (variant) => variant.id === line.variant_id,
+                    )?.tracking_mode ?? line.tracking_mode;
+                  const needsTrackingDetails = documentType === "sales_return";
+                  const showTracking =
+                    needsTrackingDetails &&
+                    (trackingMode === "batch" || trackingMode === "serial");
+                  const lineTitle = line.item_name.trim();
+                  const lineHasError = errorKeys.some(
+                    (key) =>
+                      key === `lines.${index}` ||
+                      key.startsWith(`lines.${index}.`),
+                  );
+                  return (
+                    <article
+                      className={`ib-line-card${lineHasError ? " has-error" : ""}`}
+                      key={index}
+                    >
+                      <header className="ib-line-head">
+                        <span className="ib-row-number">{index + 1}</span>
+                        <span className="sx-sr-only">Line {index + 1}</span>
+                        <div className="ib-line-title">
+                          <strong className={lineTitle ? "" : "is-empty"}>
+                            {lineTitle || "New item"}
+                          </strong>
+                          {line.hsn_sac_code.trim() ? (
+                            <span>HSN/SAC {line.hsn_sac_code.trim()}</span>
+                          ) : null}
+                        </div>
+                        <div className="ib-row-actions">
+                          <button
+                            type="button"
+                            className="sx-btn sx-btn-icon"
+                            aria-label="Duplicate"
+                            title={`Duplicate line ${index + 1}`}
+                            disabled={lines.length >= 100}
+                            onClick={() =>
+                              setLines((current) => [
+                                ...current.slice(0, index + 1),
+                                { ...line },
+                                ...current.slice(index + 1),
+                              ])
+                            }
+                          >
+                            <Icon name="copy" />
+                          </button>
+                          <button
+                            type="button"
+                            className="sx-btn sx-btn-icon"
+                            aria-label="Remove"
+                            title={`Remove line ${index + 1}`}
+                            disabled={lines.length === 1}
+                            onClick={() =>
+                              setLines((current) =>
+                                current.filter(
+                                  (_, lineIndex) => lineIndex !== index,
+                                ),
+                              )
+                            }
+                          >
+                            <Icon name="trash" />
+                          </button>
+                        </div>
+                      </header>
+
+                      <div className="ib-line-grid">
+                        {!manualLine ? (
+                          <>
+                            <label className="ib-f ib-s4">
+                              <span>Product</span>
+                              <select
+                                aria-label="Product"
+                                value={line.product_id}
+                                onChange={(event) => {
+                                  setError("");
+                                  updateLine(index, {
+                                    product_id: event.target.value,
+                                    variant_id: "",
+                                    manual_item: false,
+                                    item_name:
+                                      products.find(
+                                        (product) =>
+                                          product.id === event.target.value,
+                                      )?.name ?? "",
+                                    hsn_sac_code:
+                                      products.find(
+                                        (product) =>
+                                          product.id === event.target.value,
+                                      )?.hsnSacCode?.code ?? "",
+                                    tracking_mode: "none",
+                                    tax_rate_id:
+                                      products.find(
+                                        (product) =>
+                                          product.id === event.target.value,
+                                      )?.tax_rate_id ?? "",
+                                    batch_number: "",
+                                    expiry_date: "",
+                                    serial_numbers: "",
+                                  });
+                                }}
+                              >
+                                <option value="">Select product</option>
+                                {products.map((product) => (
+                                  <option key={product.id} value={product.id}>
+                                    {product.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="ib-f ib-s4">
+                              <span>Variant</span>
+                              <select
+                                aria-label="Variant"
+                                value={line.variant_id}
+                                disabled={
+                                  !line.product_id ||
+                                  !variantsByProduct[line.product_id]
+                                }
+                                onChange={(event) => {
+                                  const selected = productVariants.find(
+                                    (variant) =>
+                                      variant.id === event.target.value,
+                                  );
+                                  setError("");
+                                  updateLine(index, {
+                                    variant_id: event.target.value,
+                                    tracking_mode:
+                                      selected?.tracking_mode ?? "none",
+                                    tax_rate_id:
+                                      line.tax_rate_id ||
+                                      products.find(
+                                        (product) =>
+                                          product.id === line.product_id,
+                                      )?.tax_rate_id ||
+                                      "",
+                                    batch_number: "",
+                                    expiry_date: "",
+                                    serial_numbers: "",
+                                  });
+                                }}
+                                required
+                              >
+                                <option value="">
+                                  {!line.product_id
+                                    ? "Select product first"
+                                    : !Object.hasOwn(
+                                          variantsByProduct,
+                                          line.product_id,
+                                        )
+                                      ? "Loading variants…"
+                                      : productVariants.length === 0
+                                        ? "No variants available"
+                                        : "Select variant"}
+                                </option>
+                                {productVariants.map((variant) => (
+                                  <option key={variant.id} value={variant.id}>
+                                    {variant.name}
+                                    {variant.sku ? ` · ${variant.sku}` : ""}
+                                    {variant.tracking_mode &&
+                                    variant.tracking_mode !== "none"
+                                      ? ` · ${variant.tracking_mode} tracked`
+                                      : ""}
+                                  </option>
+                                ))}
+                              </select>
+                              {fieldErrors[`lines.${index}.variant_id`] ? (
+                                <small className="field-error ib-error">
+                                  {fieldErrors[`lines.${index}.variant_id`]}
+                                </small>
+                              ) : null}
+                              {fieldErrors[`lines.${index}`] ? (
+                                <small className="field-error ib-error">
+                                  {fieldErrors[`lines.${index}`]}
+                                </small>
+                              ) : null}
+                            </label>
+                          </>
+                        ) : (
+                          <>
+                            <label className="ib-f ib-s5">
+                              <span>Item name</span>
+                              <input
+                                aria-label="Item name"
+                                placeholder="e.g. Consulting services"
+                                value={line.item_name}
+                                onChange={(event) =>
+                                  updateLine(index, {
+                                    item_name: event.target.value,
+                                  })
+                                }
+                                required
+                              />
+                              {fieldErrors[`lines.${index}.item_name`] ? (
+                                <small className="sx-field-error ib-error">
+                                  {fieldErrors[`lines.${index}.item_name`]}
+                                </small>
+                              ) : null}
+                              {fieldErrors[`lines.${index}`] ? (
+                                <small className="sx-field-error ib-error">
+                                  {fieldErrors[`lines.${index}`]}
+                                </small>
+                              ) : null}
+                            </label>
+                            <label className="ib-f ib-s2">
+                              <span>HSN/SAC</span>
+                              <input
+                                aria-label="HSN/SAC code"
+                                value={line.hsn_sac_code}
+                                onChange={(event) =>
+                                  updateLine(index, {
+                                    hsn_sac_code: event.target.value,
+                                  })
+                                }
+                              />
+                              {fieldErrors[`lines.${index}.hsn_sac_code`] ? (
+                                <small className="sx-field-error ib-error">
+                                  {fieldErrors[`lines.${index}.hsn_sac_code`]}
+                                </small>
+                              ) : null}
+                            </label>
+                          </>
+                        )}
+                        <label
+                          className={`ib-f ${manualLine ? "ib-s5" : "ib-s4"}`}
+                        >
+                          <span>Description</span>
+                          <input
+                            aria-label="Description"
+                            placeholder="Optional details shown on the invoice"
+                            value={line.description}
+                            onChange={(event) =>
+                              updateLine(index, {
+                                description: event.target.value,
+                              })
+                            }
+                          />
+                          {fieldErrors[`lines.${index}.description`] ? (
+                            <small className="sx-field-error ib-error">
+                              {fieldErrors[`lines.${index}.description`]}
+                            </small>
+                          ) : null}
+                        </label>
+
+                        <label className="ib-f ib-s2">
+                          <span>Quantity</span>
+                          <input
+                            className="ib-numeric"
+                            aria-label="Quantity"
+                            inputMode="decimal"
+                            value={line.quantity}
+                            onChange={(event) =>
+                              updateLine(index, {
+                                quantity: event.target.value,
+                              })
+                            }
+                          />
+                          {fieldErrors[`lines.${index}.quantity`] ? (
+                            <small className="sx-field-error ib-error">
+                              {fieldErrors[`lines.${index}.quantity`]}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label className="ib-f ib-s2">
+                          <span>Unit price</span>
+                          <span className="ib-affix ib-affix-prefix">
+                            <span className="ib-affix-mark" aria-hidden="true">
+                              ₹
+                            </span>
+                            <input
+                              className="ib-numeric"
+                              aria-label="Unit price"
+                              inputMode="decimal"
+                              value={line.unit_price}
+                              onChange={(event) =>
+                                updateLine(index, {
+                                  unit_price: event.target.value,
+                                })
+                              }
+                            />
+                          </span>
+                          {fieldErrors[`lines.${index}.unit_price`] ? (
+                            <small className="sx-field-error ib-error">
+                              {fieldErrors[`lines.${index}.unit_price`]}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label className="ib-f ib-s2">
+                          <span>Discount</span>
+                          <span className="ib-affix ib-affix-suffix">
+                            <input
+                              className="ib-numeric"
+                              aria-label="Discount %"
+                              inputMode="decimal"
+                              value={line.discount_percent}
+                              onChange={(event) =>
+                                updateLine(index, {
+                                  discount_percent: event.target.value,
+                                })
+                              }
+                            />
+                            <span className="ib-affix-mark" aria-hidden="true">
+                              %
+                            </span>
+                          </span>
+                          {fieldErrors[`lines.${index}.discount_percent`] ? (
+                            <small className="sx-field-error ib-error">
+                              {fieldErrors[`lines.${index}.discount_percent`]}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label className="ib-f ib-s2">
+                          <span>Tax rate</span>
+                          <select
+                            aria-label="Tax rate"
+                            value={taxRateIdForLine(line)}
+                            onChange={(event) =>
+                              updateLine(index, {
+                                tax_rate_id: event.target.value,
+                              })
+                            }
+                          >
+                            <option value="">
+                              {manualLine
+                                ? "Select tax rate (optional)"
+                                : "Use product default"}
+                            </option>
+                            {line.tax_rate_id &&
+                            !gstRates.some(
+                              (rate) => rate.id === line.tax_rate_id,
+                            ) ? (
+                              <option value={line.tax_rate_id}>
+                                Unavailable tax rate ({line.tax_rate_id})
+                              </option>
+                            ) : null}
+                            {gstRates.map((rate) => (
+                              <option key={rate.id} value={rate.id}>
+                                {rate.name} ({rate.rate}%)
+                              </option>
+                            ))}
+                          </select>
+                          {fieldErrors[`lines.${index}.tax_rate_id`] ? (
+                            <small className="sx-field-error ib-error">
+                              {fieldErrors[`lines.${index}.tax_rate_id`]}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label className="ib-f ib-s2">
+                          <span>Cess rate</span>
+                          <select
+                            aria-label="Cess rate"
+                            value={line.cess_rate_id}
+                            onChange={(event) =>
+                              updateLine(index, {
+                                cess_rate_id: event.target.value,
+                              })
+                            }
+                          >
+                            <option value="">No cess</option>
+                            {line.cess_rate_id &&
+                            !cessRates.some(
+                              (rate) => rate.id === line.cess_rate_id,
+                            ) ? (
+                              <option value={line.cess_rate_id}>
+                                Unavailable cess rate ({line.cess_rate_id})
+                              </option>
+                            ) : null}
+                            {cessRates.map((rate) => (
+                              <option key={rate.id} value={rate.id}>
+                                {rate.name} ({rate.rate}%)
+                              </option>
+                            ))}
+                          </select>
+                          {fieldErrors[`lines.${index}.cess_rate_id`] ? (
+                            <small className="sx-field-error ib-error">
+                              {fieldErrors[`lines.${index}.cess_rate_id`]}
+                            </small>
+                          ) : null}
+                          {taxRateResult?.error ? (
+                            <small className="sx-field-hint ib-error">
+                              Tax rates could not be loaded.
+                            </small>
+                          ) : null}
+                        </label>
+                      </div>
+
+                      <label className="ib-inclusive">
+                        <input
+                          type="checkbox"
+                          aria-label="Price includes tax"
+                          checked={line.tax_inclusive}
+                          onChange={(event) =>
+                            updateLine(index, {
+                              tax_inclusive: event.target.checked,
+                            })
+                          }
+                        />
+                        <span>Unit price already includes tax</span>
+                      </label>
+
+                      {showTracking ? (
+                        <div className="ib-tracking-panel">
+                          <p className="ib-tracking-title">
+                            {trackingMode === "batch"
+                              ? "Batch details"
+                              : "Serial details"}
+                          </p>
+                          <div className="ib-tracking-grid">
+                            {trackingMode === "batch" ? (
+                              <>
+                                <label className="ib-field">
+                                  <span>Batch number</span>
+                                  <input
+                                    value={line.batch_number}
+                                    onChange={(event) =>
+                                      updateLine(index, {
+                                        batch_number: event.target.value,
+                                      })
+                                    }
+                                    required
+                                  />
+                                  {fieldErrors[
+                                    `lines.${index}.batch_number`
+                                  ] ? (
+                                    <small className="sx-field-error">
+                                      {
+                                        fieldErrors[
+                                          `lines.${index}.batch_number`
+                                        ]
+                                      }
+                                    </small>
+                                  ) : null}
+                                  <small className="sx-field-hint">
+                                    Enter an available batch number for this
+                                    variant in the selected warehouse.
+                                  </small>
+                                </label>
+                                <label className="ib-field">
+                                  <span>
+                                    Expiry date
+                                    {documentType === "sales_return"
+                                      ? " *"
+                                      : ""}
+                                  </span>
+                                  <input
+                                    type="date"
+                                    value={line.expiry_date}
+                                    onChange={(event) =>
+                                      updateLine(index, {
+                                        expiry_date: event.target.value,
+                                      })
+                                    }
+                                    required={documentType === "sales_return"}
+                                  />
+                                  {fieldErrors[`lines.${index}.expiry_date`] ? (
+                                    <small className="sx-field-error">
+                                      {
+                                        fieldErrors[
+                                          `lines.${index}.expiry_date`
+                                        ]
+                                      }
+                                    </small>
+                                  ) : null}
+                                </label>
+                              </>
+                            ) : null}
+                            {trackingMode === "serial" ? (
+                              <label className="ib-field ib-tracking-wide">
+                                <span>Serial numbers</span>
+                                <textarea
+                                  value={line.serial_numbers}
+                                  onChange={(event) =>
+                                    updateLine(index, {
+                                      serial_numbers: event.target.value,
+                                    })
+                                  }
+                                  rows={3}
+                                  required
+                                />
+                                {fieldErrors[
+                                  `lines.${index}.serial_numbers`
+                                ] ? (
+                                  <small className="sx-field-error">
+                                    {
+                                      fieldErrors[
+                                        `lines.${index}.serial_numbers`
+                                      ]
+                                    }
+                                  </small>
+                                ) : null}
+                                <small className="sx-field-hint">
+                                  Enter one available serial per unit, separated
+                                  by commas or new lines.
+                                </small>
+                              </label>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : null}
+                    </article>
+                  );
+                })}
+              </div>
+              {fieldErrors.lines ? (
+                <p className="sx-field-error sx-pad" role="alert">
+                  {fieldErrors.lines}
+                </p>
+              ) : null}
+              <div className="sx-lines-foot ib-items-foot">
+                <button
+                  type="button"
+                  className="sx-btn sx-btn-ghost"
+                  disabled={lines.length >= 100}
+                  onClick={addLine}
+                >
+                  <Icon name="plus" />
+                  Add another line
+                </button>
+              </div>
+            </section>
+
+            <details
+              id="ib-section-additional"
+              className="sx-card invoice-card ib-section ib-additional"
+              open
+            >
+              <summary className="ib-section-head ib-additional-head">
+                <span className="ib-step" aria-hidden="true">
+                  4
+                </span>
+                <div>
+                  <h2>Additional information</h2>
+                  <p>
+                    {isSalesDocumentCreationType(documentType)
+                      ? "Notes and terms and conditions printed on the document."
+                      : "Notes printed on the document."}
+                  </p>
+                </div>
+                {additionalErrorCount > 0 ? (
+                  <span className="ib-badge-error">
+                    {additionalErrorCount} to fix
+                  </span>
+                ) : null}
+                <span className="ib-chevron" aria-hidden="true">
+                  <Icon name="chevron-down" />
+                </span>
+              </summary>
+              <div className="ib-grid ib-grid-2 ib-additional-body">
+                <label className="sx-field ib-field">
                   <span>Notes</span>
                   <textarea
                     value={notes}
@@ -4769,7 +5977,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   />
                 </label>
                 {isSalesDocumentCreationType(documentType) ? (
-                  <label className="sx-field sx-span-2">
+                  <label className="sx-field ib-field">
                     <span>Terms and Conditions</span>
                     <textarea
                       value={terms}
@@ -4782,489 +5990,47 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   </label>
                 ) : null}
               </div>
-            </div>
-            <div className="sx-card sx-lines-card invoice-card invoice-lines-card">
-              <div className="sx-card-head sx-card-head-padded invoice-section-heading">
-                <div>
-                  <h2>Lines</h2>
-                  <p className="sx-muted-text">
-                    {lines.length} of 100 lines used
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="sx-btn sx-btn-secondary"
-                  disabled={lines.length >= 100}
-                  onClick={() =>
-                    setLines((current) => [
-                      ...current,
-                      {
-                        ...emptyLine,
-                        manual_item:
-                          documentType === "sales_order" &&
-                          (current[current.length - 1]?.manual_item ?? false),
-                      },
-                    ])
-                  }
-                >
-                  <Icon name="plus" />
-                  Add line
-                </button>
-              </div>
-              {lines.map((line, index) => {
-                const manualLine = usesManualLineInput();
-                const productVariants = variants.filter(
-                  (variant) => variant.product_id === line.product_id,
-                );
-                const trackingMode =
-                  productVariants.find(
-                    (variant) => variant.id === line.variant_id,
-                  )?.tracking_mode ?? line.tracking_mode;
-                const needsTrackingDetails = documentType === "sales_return";
-                return (
-                  <fieldset className="sx-line" key={index}>
-                    <legend className="sx-sr-only">Line {index + 1}</legend>
-                    <div className="sx-line-fields">
-                      {!manualLine ? (
-                        <>
-                          <label className="sx-cell">
-                            <span className="sx-cell-label">Product</span>
-                            <select
-                              value={line.product_id}
-                              onChange={(event) => {
-                                setError("");
-                                updateLine(index, {
-                                  product_id: event.target.value,
-                                  variant_id: "",
-                                  manual_item: false,
-                                  item_name:
-                                    products.find(
-                                      (product) =>
-                                        product.id === event.target.value,
-                                    )?.name ?? "",
-                                  hsn_sac_code:
-                                    products.find(
-                                      (product) =>
-                                        product.id === event.target.value,
-                                    )?.hsnSacCode?.code ?? "",
-                                  tracking_mode: "none",
-                                  tax_rate_id:
-                                    products.find(
-                                      (product) =>
-                                        product.id === event.target.value,
-                                    )?.tax_rate_id ?? "",
-                                  batch_number: "",
-                                  expiry_date: "",
-                                  serial_numbers: "",
-                                });
-                              }}
-                            >
-                              <option value="">Select product</option>
-                              {products.map((product) => (
-                                <option key={product.id} value={product.id}>
-                                  {product.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="sx-cell">
-                            <span className="sx-cell-label">Variant</span>
-                            <select
-                              value={line.variant_id}
-                              disabled={
-                                !line.product_id ||
-                                !variantsByProduct[line.product_id]
-                              }
-                              onChange={(event) => {
-                                const selected = productVariants.find(
-                                  (variant) =>
-                                    variant.id === event.target.value,
-                                );
-                                setError("");
-                                updateLine(index, {
-                                  variant_id: event.target.value,
-                                  tracking_mode:
-                                    selected?.tracking_mode ?? "none",
-                                  tax_rate_id:
-                                    line.tax_rate_id ||
-                                    products.find(
-                                      (product) =>
-                                        product.id === line.product_id,
-                                    )?.tax_rate_id ||
-                                    "",
-                                  batch_number: "",
-                                  expiry_date: "",
-                                  serial_numbers: "",
-                                });
-                              }}
-                              required
-                            >
-                              <option value="">
-                                {!line.product_id
-                                  ? "Select product first"
-                                  : !Object.hasOwn(
-                                        variantsByProduct,
-                                        line.product_id,
-                                      )
-                                    ? "Loading variants…"
-                                    : productVariants.length === 0
-                                      ? "No variants available"
-                                      : "Select variant"}
-                              </option>
-                              {productVariants.map((variant) => (
-                                <option key={variant.id} value={variant.id}>
-                                  {variant.name}
-                                  {variant.sku ? ` · ${variant.sku}` : ""}
-                                  {variant.tracking_mode &&
-                                  variant.tracking_mode !== "none"
-                                    ? ` · ${variant.tracking_mode} tracked`
-                                    : ""}
-                                </option>
-                              ))}
-                            </select>
-                            {fieldErrors[`lines.${index}.variant_id`] ? (
-                              <small className="field-error">
-                                {fieldErrors[`lines.${index}.variant_id`]}
-                              </small>
-                            ) : null}
-                            {fieldErrors[`lines.${index}`] ? (
-                              <small className="field-error">
-                                {fieldErrors[`lines.${index}`]}
-                              </small>
-                            ) : null}
-                          </label>
-                        </>
-                      ) : null}
-                      {needsTrackingDetails && trackingMode === "batch" ? (
-                        <>
-                          <label className="sx-cell">
-                            <span className="sx-cell-label">Batch number</span>
-                            <input
-                              value={line.batch_number}
-                              onChange={(event) =>
-                                updateLine(index, {
-                                  batch_number: event.target.value,
-                                })
-                              }
-                              required
-                            />
-                            {fieldErrors[`lines.${index}.batch_number`] ? (
-                              <small className="sx-field-error">
-                                {fieldErrors[`lines.${index}.batch_number`]}
-                              </small>
-                            ) : null}
-                            <small className="sx-field-hint">
-                              Enter an available batch number for this variant
-                              in the selected warehouse.
-                            </small>
-                          </label>
-                          <label className="sx-cell">
-                            <span className="sx-cell-label">
-                              Expiry date
-                              {documentType === "sales_return" ? " *" : ""}
-                            </span>
-                            <input
-                              type="date"
-                              value={line.expiry_date}
-                              onChange={(event) =>
-                                updateLine(index, {
-                                  expiry_date: event.target.value,
-                                })
-                              }
-                              required={documentType === "sales_return"}
-                            />
-                            {fieldErrors[`lines.${index}.expiry_date`] ? (
-                              <small className="sx-field-error">
-                                {fieldErrors[`lines.${index}.expiry_date`]}
-                              </small>
-                            ) : null}
-                          </label>
-                        </>
-                      ) : null}
-                      {needsTrackingDetails && trackingMode === "serial" ? (
-                        <label className="sx-cell sx-cell-wide">
-                          <span className="sx-cell-label">Serial numbers</span>
-                          <textarea
-                            value={line.serial_numbers}
-                            onChange={(event) =>
-                              updateLine(index, {
-                                serial_numbers: event.target.value,
-                              })
-                            }
-                            rows={3}
-                            required
-                          />
-                          {fieldErrors[`lines.${index}.serial_numbers`] ? (
-                            <small className="sx-field-error">
-                              {fieldErrors[`lines.${index}.serial_numbers`]}
-                            </small>
-                          ) : null}
-                          <small className="sx-field-hint">
-                            Enter one available serial per unit, separated by
-                            commas or new lines.
-                          </small>
-                        </label>
-                      ) : null}
-                      {manualLine ? (
-                        <>
-                          <label className="sx-cell">
-                            <span className="sx-cell-label">Item name</span>
-                            <input
-                              value={line.item_name}
-                              onChange={(event) =>
-                                updateLine(index, {
-                                  item_name: event.target.value,
-                                })
-                              }
-                              required
-                            />
-                            {fieldErrors[`lines.${index}.item_name`] ? (
-                              <small className="sx-field-error">
-                                {fieldErrors[`lines.${index}.item_name`]}
-                              </small>
-                            ) : null}
-                          </label>
-                          <label className="sx-cell">
-                            <span className="sx-cell-label">HSN/SAC code</span>
-                            <input
-                              value={line.hsn_sac_code}
-                              onChange={(event) =>
-                                updateLine(index, {
-                                  hsn_sac_code: event.target.value,
-                                })
-                              }
-                            />
-                            {fieldErrors[`lines.${index}.hsn_sac_code`] ? (
-                              <small className="sx-field-error">
-                                {fieldErrors[`lines.${index}.hsn_sac_code`]}
-                              </small>
-                            ) : null}
-                          </label>
-                        </>
-                      ) : null}
-                      {fieldErrors[`lines.${index}`] ? (
-                        <small className="sx-field-error">
-                          {fieldErrors[`lines.${index}`]}
-                        </small>
-                      ) : null}
-                      <label className="sx-cell sx-cell-wide">
-                        <span className="sx-cell-label">Description</span>
-                        <input
-                          value={line.description}
-                          onChange={(event) =>
-                            updateLine(index, {
-                              description: event.target.value,
-                            })
-                          }
-                        />
-                        {fieldErrors[`lines.${index}.description`] ? (
-                          <small className="sx-field-error">
-                            {fieldErrors[`lines.${index}.description`]}
-                          </small>
-                        ) : null}
-                      </label>
-                      <label className="sx-cell">
-                        <span className="sx-cell-label">Quantity</span>
-                        <input
-                          inputMode="decimal"
-                          value={line.quantity}
-                          onChange={(event) =>
-                            updateLine(index, { quantity: event.target.value })
-                          }
-                        />
-                        {fieldErrors[`lines.${index}.quantity`] ? (
-                          <small className="sx-field-error">
-                            {fieldErrors[`lines.${index}.quantity`]}
-                          </small>
-                        ) : null}
-                      </label>
-                      <label className="sx-cell">
-                        <span className="sx-cell-label">Unit price</span>
-                        <input
-                          inputMode="decimal"
-                          value={line.unit_price}
-                          onChange={(event) =>
-                            updateLine(index, {
-                              unit_price: event.target.value,
-                            })
-                          }
-                        />
-                        {fieldErrors[`lines.${index}.unit_price`] ? (
-                          <small className="sx-field-error">
-                            {fieldErrors[`lines.${index}.unit_price`]}
-                          </small>
-                        ) : null}
-                      </label>
-                      <label className="sx-cell">
-                        <span className="sx-cell-label">
-                          Price includes tax
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={line.tax_inclusive}
-                          onChange={(event) =>
-                            updateLine(index, {
-                              tax_inclusive: event.target.checked,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="sx-cell">
-                        <span className="sx-cell-label">Discount %</span>
-                        <input
-                          inputMode="decimal"
-                          value={line.discount_percent}
-                          onChange={(event) =>
-                            updateLine(index, {
-                              discount_percent: event.target.value,
-                            })
-                          }
-                        />
-                        {fieldErrors[`lines.${index}.discount_percent`] ? (
-                          <small className="sx-field-error">
-                            {fieldErrors[`lines.${index}.discount_percent`]}
-                          </small>
-                        ) : null}
-                      </label>
-                      <label className="sx-cell">
-                        <span className="sx-cell-label">Tax rate</span>
-                        <select
-                          value={taxRateIdForLine(line)}
-                          onChange={(event) =>
-                            updateLine(index, {
-                              tax_rate_id: event.target.value,
-                            })
-                          }
-                        >
-                          <option value="">
-                            {manualLine
-                              ? "Select tax rate (optional)"
-                              : "Use product default"}
-                          </option>
-                          {line.tax_rate_id &&
-                          !gstRates.some(
-                            (rate) => rate.id === line.tax_rate_id,
-                          ) ? (
-                            <option value={line.tax_rate_id}>
-                              Unavailable tax rate ({line.tax_rate_id})
-                            </option>
-                          ) : null}
-                          {gstRates.map((rate) => (
-                            <option key={rate.id} value={rate.id}>
-                              {rate.name} ({rate.rate}%)
-                            </option>
-                          ))}
-                        </select>
-                        {fieldErrors[`lines.${index}.tax_rate_id`] ? (
-                          <small className="sx-field-error">
-                            {fieldErrors[`lines.${index}.tax_rate_id`]}
-                          </small>
-                        ) : null}
-                      </label>
-                      <label className="sx-cell">
-                        <span className="sx-cell-label">Cess rate</span>
-                        <select
-                          value={line.cess_rate_id}
-                          onChange={(event) =>
-                            updateLine(index, {
-                              cess_rate_id: event.target.value,
-                            })
-                          }
-                        >
-                          <option value="">No cess</option>
-                          {line.cess_rate_id &&
-                          !cessRates.some(
-                            (rate) => rate.id === line.cess_rate_id,
-                          ) ? (
-                            <option value={line.cess_rate_id}>
-                              Unavailable cess rate ({line.cess_rate_id})
-                            </option>
-                          ) : null}
-                          {cessRates.map((rate) => (
-                            <option key={rate.id} value={rate.id}>
-                              {rate.name} ({rate.rate}%)
-                            </option>
-                          ))}
-                        </select>
-                        {fieldErrors[`lines.${index}.cess_rate_id`] ? (
-                          <small className="sx-field-error">
-                            {fieldErrors[`lines.${index}.cess_rate_id`]}
-                          </small>
-                        ) : null}
-                        {taxRateResult?.error ? (
-                          <small className="sx-field-hint">
-                            Tax rates could not be loaded.
-                          </small>
-                        ) : null}
-                      </label>
-                      <div className="sx-line-actions">
-                        <button
-                          type="button"
-                          className="sx-btn sx-btn-icon"
-                          aria-label="Remove"
-                          title={`Remove line ${index + 1}`}
-                          disabled={lines.length === 1}
-                          onClick={() =>
-                            setLines((current) =>
-                              current.filter(
-                                (_, lineIndex) => lineIndex !== index,
-                              ),
-                            )
-                          }
-                        >
-                          <Icon name="trash" />
-                        </button>
-                        <button
-                          type="button"
-                          className="sx-btn sx-btn-icon"
-                          aria-label="Duplicate"
-                          title={`Duplicate line ${index + 1}`}
-                          disabled={lines.length >= 100}
-                          onClick={() =>
-                            setLines((current) => [
-                              ...current.slice(0, index + 1),
-                              { ...line },
-                              ...current.slice(index + 1),
-                            ])
-                          }
-                        >
-                          <Icon name="copy" />
-                        </button>
-                      </div>
-                    </div>
-                  </fieldset>
-                );
-              })}
-              {fieldErrors.lines ? (
-                <p className="sx-field-error sx-pad" role="alert">
-                  {fieldErrors.lines}
-                </p>
-              ) : null}
-              <div className="sx-lines-foot">
-                <button
-                  type="button"
-                  className="sx-btn sx-btn-ghost"
-                  disabled={lines.length >= 100}
-                  onClick={() =>
-                    setLines((current) => [
-                      ...current,
-                      {
-                        ...emptyLine,
-                        manual_item:
-                          documentType === "sales_order" &&
-                          (current[current.length - 1]?.manual_item ?? false),
-                      },
-                    ])
-                  }
-                >
-                  <Icon name="plus" />
-                  Add another line
-                </button>
-              </div>
-            </div>
+            </details>
           </div>
           <aside className="sx-builder-side invoice-summary-column">
-            <div className="sx-card sx-totals invoice-summary-card">
+            <div className="sx-card ib-overview">
+              <h2>Overview</h2>
+              <dl>
+                <div>
+                  <dt>Document</dt>
+                  <dd>{documentTypeLabel(documentType)}</dd>
+                </div>
+                <div>
+                  <dt>Customer</dt>
+                  <dd className={selectedParty ? "" : "is-empty"}>
+                    {selectedParty?.display_name ?? "Not selected"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Date</dt>
+                  <dd>
+                    {documentDate ? formatDisplayDate(documentDate) : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Due</dt>
+                  <dd>{dueDate ? formatDisplayDate(dueDate) : "—"}</dd>
+                </div>
+                <div>
+                  <dt>Place of supply</dt>
+                  <dd>{placeOfSupply || "—"}</dd>
+                </div>
+                <div>
+                  <dt>Financial year</dt>
+                  <dd>{selectedYear?.name ?? selectedYear?.id ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>Lines</dt>
+                  <dd>{lines.length}</dd>
+                </div>
+              </dl>
+            </div>
+            <div className="sx-card sx-totals invoice-summary-card ib-summary">
               <h2>Invoice summary</h2>
               {savedDocument ? (
                 <>
@@ -5286,9 +6052,23 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   ) : null}
                 </>
               ) : (
-                <p className="sx-field-hint">
-                  Save the draft to receive server-calculated totals.
-                </p>
+                <>
+                  <div className="sx-totals-row ib-placeholder-row">
+                    <span>Taxable value</span>
+                    <strong>—</strong>
+                  </div>
+                  <div className="sx-totals-row ib-placeholder-row">
+                    <span>Tax amount</span>
+                    <strong>—</strong>
+                  </div>
+                  <div className="sx-totals-grand ib-placeholder-grand">
+                    <span>Grand total</span>
+                    <strong>—</strong>
+                  </div>
+                  <p className="sx-field-hint">
+                    Save the draft to receive server-calculated totals.
+                  </p>
+                </>
               )}
               {stale ? (
                 <p role="status" className="sx-alert is-warning">
@@ -5312,6 +6092,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               </button>
             ) : null}
           </div>
+          <p className={`ib-action-status is-${saveStatus.tone}`}>
+            {saveStatus.text}
+          </p>
           <div className="sx-action-bar-right">
             <button
               type="button"

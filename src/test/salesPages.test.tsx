@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   whatsapp: vi.fn(),
   partyList: vi.fn(),
   partyGet: vi.fn(),
+  outstanding: vi.fn(),
   states: vi.fn(),
   listTaxRates: vi.fn(),
   sellerSettings: vi.fn(),
@@ -111,6 +112,18 @@ vi.mock("../features/masters/referenceDataSource", () => ({
     listTaxRates: mocks.listTaxRates,
   })),
 }));
+
+vi.mock("../features/payments/paymentDataSource", async () => {
+  const actual = await vi.importActual<
+    typeof import("../features/payments/paymentDataSource")
+  >("../features/payments/paymentDataSource");
+  return {
+    ...actual,
+    getPaymentDataSource: vi.fn(async () => ({
+      outstanding: mocks.outstanding,
+    })),
+  };
+});
 
 vi.mock("../features/sales/frontendPdf", async () => {
   const actual = await vi.importActual<
@@ -333,6 +346,7 @@ beforeEach(() => {
     mocks.whatsapp,
     mocks.partyList,
     mocks.partyGet,
+    mocks.outstanding,
     mocks.states,
     mocks.listTaxRates,
     mocks.sellerSettings,
@@ -374,6 +388,11 @@ beforeEach(() => {
         postal_code: "400001",
       },
     ],
+  });
+  mocks.outstanding.mockResolvedValue({
+    data: [],
+    next_cursor: null,
+    prev_cursor: null,
   });
   mocks.states.mockResolvedValue([{ code: "27", name: "Maharashtra" }]);
   mocks.create.mockImplementation(
@@ -803,8 +822,12 @@ describe("sales screens", () => {
     expect(await screen.findByLabelText("Document type")).toHaveValue(
       "sales_invoice",
     );
-    expect(screen.queryByRole("button", { name: "Compact" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Comfortable" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Compact" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Comfortable" }),
+    ).not.toBeInTheDocument();
     expect(mocks.list).toHaveBeenLastCalledWith(
       "C-1",
       expect.objectContaining({ document_type: "sales_invoice" }),
@@ -1348,6 +1371,134 @@ describe("sales screens", () => {
       screen.getByRole("link", { name: "Manage financial years" }),
     ).toHaveAttribute("href", "/admin/financial-years");
     expect(screen.getByRole("button", { name: "Save draft" })).toBeVisible();
+  });
+
+  it("searches parties, shows outstanding invoices, and keeps them out of the invoice total", async () => {
+    mocks.partyList.mockResolvedValue({
+      data: [
+        {
+          id: "party-1",
+          display_name: "Sample customer",
+          type: "customer",
+          state_code: "27",
+          is_active: true,
+          addresses: [],
+        },
+        {
+          id: "party-3",
+          display_name: "Second customer",
+          type: "customer",
+          state_code: "29",
+          is_active: true,
+          addresses: [],
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 100,
+      total: 2,
+    });
+    mocks.outstanding.mockImplementation(
+      async (_companyId: string, params: { cursor?: string }) =>
+        params.cursor
+          ? {
+              data: [
+                {
+                  document_id: "pending-3",
+                  document_number: "INV-003",
+                  party_id: "party-3",
+                  balance: "75.00",
+                },
+              ],
+              next_cursor: null,
+              prev_cursor: "cursor-1",
+            }
+          : {
+              data: [
+                {
+                  document_id: "pending-1",
+                  document_number: "INV-001",
+                  party_id: "party-1",
+                  balance: "250.00",
+                  due_date: "2026-11-30",
+                },
+                {
+                  invoice_id: "pending-2",
+                  number: "INV-002",
+                  party_id: "party-1",
+                  total: "150.00",
+                  paid_amount: "0.00",
+                },
+              ],
+              next_cursor: "cursor-1",
+              prev_cursor: null,
+            },
+    );
+    renderBuilder(undefined, "C-1", ["sales.manage", "payment.view"]);
+
+    const partySearch = await screen.findByRole("combobox", { name: "Party" });
+    fireEvent.focus(partySearch);
+    const firstCustomer = await screen.findByRole("option", {
+      name: /Sample customer/,
+    });
+    expect(firstCustomer).toHaveTextContent(formatIndianRupees("400.00"));
+    expect(
+      await screen.findByRole("option", { name: /Second customer/ }),
+    ).toHaveTextContent(formatIndianRupees("75.00"));
+
+    fireEvent.change(partySearch, { target: { value: "Sample" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Sample customer/ }),
+    );
+    expect(partySearch).toHaveValue("Sample customer");
+    expect(await screen.findByText("Review 2 pending invoices")).toBeVisible();
+    fireEvent.click(screen.getByText("Review 2 pending invoices"));
+    expect(screen.getByRole("link", { name: "INV-001" })).toHaveAttribute(
+      "href",
+      "/invoices/pending-1",
+    );
+    expect(screen.getByRole("link", { name: "INV-002" })).toHaveAttribute(
+      "href",
+      "/invoices/pending-2",
+    );
+    expect(screen.getByText(/not added to this invoice/i)).toBeVisible();
+
+    await fillInvoiceLineDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    expect(mocks.create.mock.calls[0][1].lines).toHaveLength(1);
+    expect(mocks.create.mock.calls[0][1]).not.toHaveProperty(
+      "linked_invoice_ids",
+    );
+  });
+
+  it("does not request party balances without payment viewing permission", async () => {
+    renderBuilder();
+    const partySearch = await screen.findByRole("combobox", { name: "Party" });
+    fireEvent.focus(partySearch);
+    expect(
+      await screen.findByText(
+        "Payment viewing permission is required to see balances.",
+      ),
+    ).toBeVisible();
+    expect(mocks.outstanding).not.toHaveBeenCalled();
+  });
+
+  it("surfaces party balance lookup failures instead of showing zero", async () => {
+    mocks.outstanding.mockRejectedValueOnce(
+      new Error("Balance service unavailable"),
+    );
+    renderBuilder(undefined, "C-1", ["sales.manage", "payment.view"]);
+    const partySearch = await screen.findByRole("combobox", { name: "Party" });
+    fireEvent.focus(partySearch);
+    expect(
+      await screen.findByText(
+        "Could not load outstanding balances: Balance service unavailable",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(formatIndianRupees("0.00")),
+    ).not.toBeInTheDocument();
   });
 
   it("does not request warehouses while creating an invoice", async () => {
