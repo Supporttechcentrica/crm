@@ -180,6 +180,9 @@ export function DepositAccountSetup({ companyId, permissions }: Props) {
     <section className="panel master-form deposit-account-setup">
       <div className="company-settings-section-heading">
         <div>
+          <span className="company-settings-section-kicker">
+            Accounts &amp; payment routing
+          </span>
           <h2>Receipt deposit accounts</h2>
           <p>
             Create eligible cash or bank ledger accounts, then set the suggested

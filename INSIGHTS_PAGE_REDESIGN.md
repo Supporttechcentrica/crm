@@ -9,9 +9,9 @@ This brief records the current Dashboard and Insights content, their overlap, th
 ## Findings at a glance
 
 - The Dashboard is at `/dashboard`. It is the quick operating view: current revenue/collections, invoice status, recent work, shortcuts, receivables aging, and attention items.
-- The sidebar's **Insights** entry goes to `/prototypes/executive`. It is an executive-view route and is marked as a prototype in the navigation.
-- Both views consume the company-scoped dashboard summary. The current Insights page therefore repeats many of the Dashboard's raw totals rather than providing a distinct analysis experience.
-- The current Insights page has six finance KPI cards, a billed-sales/collections chart, a top-customer outstanding list, and a compliance panel. Some of these overlap with Dashboard content; compliance data is explicitly unavailable from the current backend.
+- The sidebar's **Insights** entry goes to `/insights`. The former `/prototypes/executive` URL redirects to the current page.
+- Both views consume the company-scoped dashboard summary. Insights uses that shared source for comparisons, movement, composition, and risk analysis rather than duplicating the Dashboard's operating widgets.
+- Insights now uses a comparison-first analysis layout with a deterministic readout, period trends, working-capital quality, customer balances, and controls. Unsupported compliance and reconciliation feeds remain visibly unavailable.
 - The summary contract already has period comparisons, tax totals, receivables/payables, aging, trends, customer balances, cash position, and approvals. Use these to add analysis and context rather than copying the same number cards.
 - Cash flow, authoritative generalized attention items, reconciliation exceptions, and compliance obligations are explicitly unsupported. Do not present them as real data or infer them in the browser.
 
@@ -45,34 +45,29 @@ The Dashboard's attention list is a focused UI assembled from overdue/draft/stat
 
 ## Current Insights page: what it shows
 
-Source: [ExecutivePage.tsx](./src/features/prototypes/ExecutivePage.tsx) and `ExecutiveDashboardContent` in [DashboardSummaryView.tsx](./src/features/shell/DashboardSummaryView.tsx).
+Source: [InsightsPage.tsx](./src/features/insights/InsightsPage.tsx), its components under `src/features/insights/`, and the route wrapper in [ExecutivePage.tsx](./src/features/prototypes/ExecutivePage.tsx).
 
-- Company, currency, and as-of date context.
-- A reporting-period selector: this month, this quarter, or financial year.
-- Six KPI cards:
-  - Billed sales
-  - Collections
-  - Receivables
-  - Payables
-  - Overdue receivables
-  - Estimated GST liability
-- **Financial Flow** chart: billed sales and collections over time. The UI explicitly notes that an expense trend is not provided by the current backend.
-- **Top customers by outstanding**: up to five customers, plus total receivables.
-- **Compliance overview**: currently communicates availability/unavailability; it cannot show authoritative obligations because the backend does not model them.
+- A context/filter bar for company, currency, reporting period, equal-length previous-period comparison, balance as-of date, and generated timestamp. Supported ranges include month, quarter, financial year, and custom dates.
+- A deterministic executive readout based on returned metric comparisons. It identifies unavailable comparison reasons and does not infer causes.
+- **Performance**: billed-sales and collections trends, returned period comparisons, and tax-on-sales composition. Receipts are not matched to invoices billed in the same period.
+- **Working capital quality**: receivables/payables aging, a derived overdue share, and a separate data-quality note for invoices without due dates.
+- **Customer portfolio**: listed customer balances measured against total receivables; the page does not infer customer payment behavior.
+- **Controls and obligations**: pending approvals, drafts, cash position, and an explicitly estimated GST liability. Unsupported compliance, reconciliation, cash-flow, and attention feeds remain unavailable.
+- A deterministic findings feed whose thresholds are clearly marked as unapproved drafts.
 
-The period selector changes the summary's date filters. Insights and Dashboard share much of the same summary source, so changing only the card styling will not make the pages meaningfully different.
+The page uses the existing company-scoped summary endpoint, permission-gated metric availability, and permission-checked drill-through links. The Dashboard remains the operational view for current status and immediate actions.
 
 ## Overlap to remove or transform
 
-| Existing information | Dashboard | Current Insights | Redesign direction |
-|---|---|---|---|
-| Billed sales/revenue | Prominent total and mini trend | KPI card and chart series | Keep the total on Dashboard. On Insights, emphasize period change, trend shape, comparison, and explainable drivers. |
-| Collections | Total and collected-vs-billed indicator | KPI card and chart series | Keep the operational amount on Dashboard. On Insights, analyze its period movement and relationship to sales; do not call the ratio a collection rate unless the backend supplies matched invoice/allocation semantics. |
-| Receivables | Aging and customer balances | KPI card and customer panel | Keep current balance/aging summary on Dashboard. On Insights, focus on aging mix, concentration, movement, and risk; label any derived measure and its data window. |
-| Overdue receivables | Needs-attention count and aging buckets | KPI card | Avoid another raw overdue tile. Show overdue share, aging deterioration/improvement, and drill-down records if the required source data is available. |
-| Customer balances | Top Customers widget | Top 5 by outstanding | Replace duplicate list treatment with concentration analysis and payment/aging behavior. Full customer totals and history are prerequisites for reliable concentration or behavior claims. |
-| Reporting period | Financial-year picker | Month/quarter/financial-year selector | Use a consistent global analysis filter bar on Insights, with an explicit comparison period and visible as-of date. |
-| GST | Not a primary Dashboard headline | Estimated GST KPI and compliance panel | Use tax composition and estimate context only. Keep “estimated” prominent; never imply filed, final, or net liability. |
+| Existing information | Dashboard                               | Current Insights                       | Redesign direction                                                                                                                                                                                                      |
+| -------------------- | --------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Billed sales/revenue | Prominent total and mini trend          | KPI card and chart series              | Keep the total on Dashboard. On Insights, emphasize period change, trend shape, comparison, and explainable drivers.                                                                                                    |
+| Collections          | Total and collected-vs-billed indicator | KPI card and chart series              | Keep the operational amount on Dashboard. On Insights, analyze its period movement and relationship to sales; do not call the ratio a collection rate unless the backend supplies matched invoice/allocation semantics. |
+| Receivables          | Aging and customer balances             | KPI card and customer panel            | Keep current balance/aging summary on Dashboard. On Insights, focus on aging mix, concentration, movement, and risk; label any derived measure and its data window.                                                     |
+| Overdue receivables  | Needs-attention count and aging buckets | KPI card                               | Avoid another raw overdue tile. Show overdue share, aging deterioration/improvement, and drill-down records if the required source data is available.                                                                   |
+| Customer balances    | Top Customers widget                    | Top 5 by outstanding                   | Replace duplicate list treatment with concentration analysis and payment/aging behavior. Full customer totals and history are prerequisites for reliable concentration or behavior claims.                              |
+| Reporting period     | Financial-year picker                   | Month/quarter/financial-year selector  | Use a consistent global analysis filter bar on Insights, with an explicit comparison period and visible as-of date.                                                                                                     |
+| GST                  | Not a primary Dashboard headline        | Estimated GST KPI and compliance panel | Use tax composition and estimate context only. Keep “estimated” prominent; never imply filed, final, or net liability.                                                                                                  |
 
 ## The page's distinct job
 
@@ -125,7 +120,7 @@ This builds on the current financial-flow chart but makes comparisons and interp
 
 ### 4. Working capital and receivables quality
 
-Prefer the *quality and movement* of working capital over another receivables/payables total:
+Prefer the _quality and movement_ of working capital over another receivables/payables total:
 
 - Receivables and payables aging composition, with exact values and period/as-of labels.
 - Overdue share of receivables, if calculated from the same authorized and date-scoped totals.
@@ -178,20 +173,20 @@ Start with deterministic rules (for example, a material increase in overdue rece
 
 The company-scoped summary contract exposes these metric families. Every value is permission-gated and may be explicitly unavailable; do not silently substitute zero.
 
-| Metric family | Potential Insights use | Important boundary |
-|---|---|---|
-| Billed sales, total invoiced, tax on sales | Performance and tax composition | Billed sales and total invoiced are different measures; preserve the documented definitions. |
-| Collections | Period movement | Not a cash-flow series and not necessarily matched to invoices billed in the same period. |
-| Revenue and collections trends | Time-series comparison | Trend bucket size varies with range; use returned period boundaries and avoid assuming every row is a month. |
-| Metric comparisons | Prior-period delta/context | Respect unavailable reasons such as no data, zero baseline, or negative baseline; do not invent a percentage. |
-| Receivables, overdue receivables, receivables without due date | Working-capital analysis | Snapshot/as-of measures; no due date uses document date for aging per current contract. |
-| Payables | Working-capital context | Treat as a balance, not an expense trend. |
-| Receivables and payables aging | Risk composition | Uses current, 1–30, 31–60, 61–90, and over-90-day buckets. |
-| Top customers | Customer balance context | May be limited to a ranked subset; do not assume complete customer coverage. |
-| Customer advances and customer credits | Separate balance context | Credits do not reduce invoice balances under the current model. |
-| Cash position | Point-in-time liquidity balance | Not inflows/outflows; internal transfers are not reliably classified. |
-| Estimated GST liability | Estimate context | Not a filing amount; does not net all statutory adjustments/eligibility. |
-| Draft invoices and pending approvals | Workflow/throughput context | Apply relevant permissions and avoid interpreting counts without a period/as-of label. |
+| Metric family                                                  | Potential Insights use          | Important boundary                                                                                            |
+| -------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Billed sales, total invoiced, tax on sales                     | Performance and tax composition | Billed sales and total invoiced are different measures; preserve the documented definitions.                  |
+| Collections                                                    | Period movement                 | Not a cash-flow series and not necessarily matched to invoices billed in the same period.                     |
+| Revenue and collections trends                                 | Time-series comparison          | Trend bucket size varies with range; use returned period boundaries and avoid assuming every row is a month.  |
+| Metric comparisons                                             | Prior-period delta/context      | Respect unavailable reasons such as no data, zero baseline, or negative baseline; do not invent a percentage. |
+| Receivables, overdue receivables, receivables without due date | Working-capital analysis        | Snapshot/as-of measures; no due date uses document date for aging per current contract.                       |
+| Payables                                                       | Working-capital context         | Treat as a balance, not an expense trend.                                                                     |
+| Receivables and payables aging                                 | Risk composition                | Uses current, 1–30, 31–60, 61–90, and over-90-day buckets.                                                    |
+| Top customers                                                  | Customer balance context        | May be limited to a ranked subset; do not assume complete customer coverage.                                  |
+| Customer advances and customer credits                         | Separate balance context        | Credits do not reduce invoice balances under the current model.                                               |
+| Cash position                                                  | Point-in-time liquidity balance | Not inflows/outflows; internal transfers are not reliably classified.                                         |
+| Estimated GST liability                                        | Estimate context                | Not a filing amount; does not net all statutory adjustments/eligibility.                                      |
+| Draft invoices and pending approvals                           | Workflow/throughput context     | Apply relevant permissions and avoid interpreting counts without a period/as-of label.                        |
 
 ### Explicitly unsupported today
 
@@ -281,6 +276,8 @@ Treat this as a content hierarchy, not a requirement to make every section a car
 - [DashboardSummaryView.tsx](./src/features/shell/DashboardSummaryView.tsx)
 - [dashboardSummaryDataSource.ts](./src/features/shell/dashboardSummaryDataSource.ts)
 - [ExecutivePage.tsx](./src/features/prototypes/ExecutivePage.tsx)
+- [InsightsPage.tsx](./src/features/insights/InsightsPage.tsx)
+- Insights components and styles under `src/features/insights/`
 - [AppShell.tsx](./src/features/shell/AppShell.tsx)
 - [App.tsx](./src/App.tsx)
 - [FRONTEND_API_GUIDE.md](./FRONTEND_API_GUIDE.md)

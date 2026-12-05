@@ -1,13 +1,301 @@
+.company-settings-page {
+  --cs-lilac: #eee8ff;
+  --cs-sky: #e7f2ff;
+  --cs-mint: #e7f7ef;
+  --cs-peach: #fff2df;
+  --cs-coral: #fff0eb;
+  --cs-violet-ink: #6542b5;
+  --cs-sky-ink: #315f9d;
+  --cs-mint-ink: #247154;
+  --cs-peach-ink: #91611a;
+  --cs-coral-ink: #a54c3c;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.company-settings-page > * {
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+
 .company-settings-page > .notice-box {
-  margin-bottom: 20px;
+  margin: 0;
+}
+
+.company-settings-hero {
+  position: relative;
+  display: flex;
+  min-height: 132px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  overflow: hidden;
+  padding: 22px 26px;
+  border: 1px solid
+    color-mix(in srgb, var(--cs-violet-ink) 24%, var(--color-border));
+  border-radius: 18px;
+  background: linear-gradient(
+    112deg,
+    var(--cs-lilac) 0%,
+    var(--cs-sky) 54%,
+    var(--cs-mint) 100%
+  );
+  box-shadow: 0 8px 24px rgb(34 36 66 / 7%);
+}
+
+.company-settings-hero::after {
+  position: absolute;
+  top: -92px;
+  right: 24%;
+  width: 220px;
+  height: 220px;
+  border: 1px solid color-mix(in srgb, var(--cs-violet-ink) 14%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--cs-lilac) 42%, transparent);
+  box-shadow:
+    0 0 0 22px color-mix(in srgb, var(--cs-sky) 40%, transparent),
+    0 0 0 44px color-mix(in srgb, var(--cs-mint) 34%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.company-settings-hero-copy,
+.company-settings-hero-actions {
+  position: relative;
+  z-index: 1;
+}
+
+.company-settings-hero-copy {
+  max-width: 620px;
+}
+
+.company-settings-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+  color: var(--cs-violet-ink);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.company-settings-hero-kicker::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.company-settings-hero h1 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+
+.company-settings-hero-copy p {
+  margin: 7px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.company-settings-hero-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, white 52%, var(--color-border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.company-settings-company-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--cs-violet-ink) 20%, transparent);
+  border-radius: 12px;
+  color: var(--cs-violet-ink);
+  background: var(--cs-lilac);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.company-settings-company-context {
+  display: grid;
+  max-width: 170px;
+  gap: 2px;
+}
+
+.company-settings-company-context span {
+  color: var(--color-muted);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.company-settings-company-context strong {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.company-settings-create-button {
+  min-height: 38px;
+  gap: 7px;
+  padding: 7px 11px;
+  border-color: color-mix(
+    in srgb,
+    var(--cs-violet-ink) 34%,
+    var(--color-border)
+  );
+  border-radius: 9px;
+  color: var(--cs-violet-ink);
+  background: color-mix(in srgb, var(--cs-lilac) 70%, var(--color-surface));
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.company-settings-create-button > span {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 0.8;
+}
+
+.company-settings-create-button:hover:not(:disabled) {
+  border-color: var(--cs-violet-ink);
+  background: var(--cs-lilac);
+}
+
+.company-settings-nav {
+  position: sticky;
+  top: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  box-shadow: 0 4px 14px rgb(18 24 33 / 6%);
+  backdrop-filter: blur(12px);
+  scrollbar-width: thin;
+}
+
+.company-settings-nav a {
+  display: inline-flex;
+  min-height: 36px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.company-settings-nav a:hover,
+.company-settings-nav a:focus-visible {
+  border-color: color-mix(
+    in srgb,
+    var(--cs-violet-ink) 20%,
+    var(--color-border)
+  );
+  color: var(--cs-violet-ink);
+  background: var(--cs-lilac);
+}
+
+.company-settings-nav a span {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--cs-violet-ink);
+  background: color-mix(in srgb, var(--cs-lilac) 82%, var(--color-surface));
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.company-settings-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.company-settings-section-heading > div {
+  min-width: 0;
+}
+
+.company-settings-section-heading h2,
+.company-settings-section-heading h3 {
+  margin: 2px 0 0;
+  color: var(--color-text);
+  font-size: 17px;
+  font-weight: 730;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.company-settings-section-heading p {
+  margin: 5px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.company-settings-section-kicker {
+  color: var(--cs-section-ink, var(--color-muted));
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
 }
 
 .company-settings-form,
 .company-payment-form,
 .company-logo-form,
 .deposit-account-setup {
-  max-width: 980px;
-  margin-bottom: 20px;
+  --cs-section-ink: var(--cs-violet-ink);
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: 20px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-top: 4px solid var(--cs-section-ink);
+  border-radius: 16px;
+  background: linear-gradient(
+    180deg,
+    var(--cs-card-tint, var(--cs-lilac)) 0,
+    var(--color-surface) 124px
+  );
+  box-shadow: 0 5px 18px rgb(24 31 50 / 5%);
 }
 
 .company-settings-form h2,
@@ -18,73 +306,52 @@
   margin: 0;
 }
 
-.deposit-account-setup h3 {
-  margin-bottom: 12px;
+.company-create-form {
+  --cs-section-ink: var(--cs-sky-ink);
+  --cs-card-tint: var(--cs-sky);
 }
 
-.deposit-account-create,
-.deposit-account-list,
-.deposit-account-methods {
-  margin-top: 24px;
+.company-profile-form {
+  --cs-section-ink: var(--cs-violet-ink);
+  --cs-card-tint: var(--cs-lilac);
+  grid-column: span 7;
+  scroll-margin-top: 20px;
 }
 
-.deposit-account-setup-hint {
-  margin: 12px 0 0;
-  color: var(--color-muted);
-  font-size: 13px;
+.company-payment-form {
+  --cs-section-ink: var(--cs-mint-ink);
+  --cs-card-tint: var(--cs-mint);
+  grid-column: span 5;
+  scroll-margin-top: 20px;
 }
 
-.deposit-account-list ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.company-deposit-wrapper {
+  min-width: 0;
+  scroll-margin-top: 20px;
 }
 
-.deposit-account-list li {
-  padding: 6px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-surface-muted);
+.company-deposit-wrapper .deposit-account-setup {
+  --cs-section-ink: var(--cs-sky-ink);
+  --cs-card-tint: var(--cs-sky);
 }
 
-.deposit-account-method-list {
-  display: grid;
-  gap: 12px;
+.company-logo-form {
+  --cs-section-ink: var(--cs-coral-ink);
+  --cs-card-tint: var(--cs-coral);
+  scroll-margin-top: 20px;
 }
 
-.deposit-account-method-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) minmax(220px, 2fr);
-  gap: 12px;
-  align-items: center;
+.company-settings-form .form-grid,
+.company-payment-form .form-grid {
+  gap: 14px;
 }
 
-.deposit-account-method-row small {
-  grid-column: 2;
+.company-profile-form .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.deposit-account-method-row select {
-  width: 100%;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 9px 11px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-}
-
-.company-settings-section-heading {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.company-settings-section-heading p {
-  margin: 6px 0 0;
-  color: var(--color-muted);
+.company-create-form .form-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .company-settings-form .wide {
@@ -93,13 +360,16 @@
 
 .company-settings-field {
   display: grid;
+  min-width: 0;
   gap: 6px;
 }
 
-.company-settings-form textarea {
-  width: 100%;
-  min-height: 88px;
-  resize: vertical;
+.company-settings-field label,
+.company-payment-form label,
+.deposit-account-create label {
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .company-settings-form input,
@@ -107,13 +377,39 @@
 .company-settings-form select,
 .company-payment-form input,
 .company-logo-form input,
-.deposit-account-create input {
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 9px 11px;
-  background: var(--color-surface);
+.deposit-account-create input,
+.deposit-account-method-row select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 9px;
+  padding: 8px 10px;
   color: var(--color-text);
+  background: var(--color-surface);
   font: inherit;
+  font-size: 12px;
+  transition:
+    border-color 130ms ease,
+    box-shadow 130ms ease,
+    background-color 130ms ease;
+}
+
+.company-settings-form textarea {
+  min-height: 78px;
+  resize: vertical;
+}
+
+.company-settings-form input:focus,
+.company-settings-form textarea:focus,
+.company-settings-form select:focus,
+.company-payment-form input:focus,
+.company-logo-form input:focus,
+.deposit-account-create input:focus,
+.deposit-account-method-row select:focus {
+  border-color: var(--cs-violet-ink);
+  outline: 0;
+  box-shadow: var(--focus-ring);
 }
 
 .company-settings-form input:disabled,
@@ -127,60 +423,181 @@
   color: var(--color-muted);
   background: var(--color-surface-muted);
 }
-.company-settings-form > .form-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin-inline: -20px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--color-border);
-  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  backdrop-filter: blur(8px);
-}
-.company-dirty-indicator {
-  margin-right: auto;
-  color: var(--color-muted);
-  font-size: 12px;
-}
 
 .company-settings-form .field-error {
   color: var(--color-danger);
 }
 
+.company-settings-form .field-hint {
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.company-settings-form > .form-actions,
+.company-payment-form > .form-actions,
+.company-create-form > .form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  justify-content: flex-end;
+  margin: 18px -20px -20px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.company-settings-page .form-actions .primary-button {
+  min-height: 38px;
+  padding-inline: 14px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.company-dirty-indicator {
+  margin-right: auto;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.company-settings-page > [role="status"]:not(.notice-box) {
+  padding: 14px 16px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 12px;
+  color: var(--color-muted);
+  background: var(--color-surface);
+}
+
+.deposit-account-setup h3 {
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.deposit-account-create,
+.deposit-account-list,
+.deposit-account-methods {
+  margin-top: 16px;
+}
+
+.deposit-account-create {
+  padding: 14px;
+  border: 1px solid
+    color-mix(in srgb, var(--cs-sky-ink) 20%, var(--color-border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--cs-sky) 50%, var(--color-surface));
+}
+
+.deposit-account-create .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.deposit-account-setup-hint {
+  margin: 10px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.deposit-account-list ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deposit-account-list li {
+  padding: 6px 10px;
+  border: 1px solid var(--color-success-border);
+  border-radius: 999px;
+  color: var(--color-success);
+  background: var(--color-success-tint);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.deposit-account-method-list {
+  display: grid;
+  gap: 8px;
+}
+
+.deposit-account-method-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(220px, 1.2fr);
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  background: var(--color-surface);
+}
+
+.deposit-account-method-row small {
+  grid-column: 2;
+}
+
+.deposit-account-method-row select {
+  min-height: 36px;
+}
+
 .company-logo-editor {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px;
-  align-items: start;
+  gap: 12px;
+  align-items: stretch;
 }
 
 .company-branding-field {
   display: grid;
-  gap: 8px;
+  min-width: 0;
   align-content: start;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid
+    color-mix(in srgb, var(--cs-coral-ink) 18%, var(--color-border));
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--cs-coral) 52%, var(--color-surface));
 }
 
-.company-signature-preview {
-  font-size: 13px;
+.company-branding-field label {
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 700;
 }
 
-.company-logo-editor label {
-  display: grid;
-  gap: 6px;
+.company-branding-field input[type="file"] {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 5px;
+  font-size: 10px;
+}
+
+.company-branding-field .secondary-button {
+  min-height: 32px;
+  justify-self: start;
+  padding: 5px 9px;
+  font-size: 11px;
 }
 
 .company-logo-preview {
   display: grid;
-  width: 132px;
-  height: 96px;
+  width: 100%;
+  max-width: 132px;
+  height: 88px;
   place-items: center;
   overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-surface-muted);
-  color: var(--color-muted);
-  font-size: 32px;
-  font-weight: 650;
+  border: 1px dashed
+    color-mix(in srgb, var(--cs-coral-ink) 32%, var(--color-border));
+  border-radius: 11px;
+  color: var(--cs-coral-ink);
+  background: var(--color-surface);
+  font-size: 27px;
+  font-weight: 750;
+}
+
+.company-signature-preview {
+  font-size: 11px;
 }
 
 .company-logo-preview img {
@@ -189,16 +606,108 @@
   object-fit: contain;
 }
 
+.company-branding-field .field-error {
+  color: var(--color-danger);
+  font-size: 10px;
+}
+
+@media (min-width: 1100px) {
+  .company-profile-form .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .company-payment-form .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1099px) {
+  .company-profile-form,
+  .company-payment-form {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 900px) {
   .company-logo-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .company-profile-form .form-grid,
+  .company-payment-form .form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 640px) {
-  .company-settings-form .form-grid,
+  .company-settings-page {
+    gap: 12px;
+  }
+
+  .company-settings-hero {
+    min-height: 0;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px;
+    border-radius: 15px;
+  }
+
+  .company-settings-hero::after {
+    top: -115px;
+    right: -80px;
+    width: 180px;
+    height: 180px;
+  }
+
+  .company-settings-hero-copy {
+    max-width: none;
+  }
+
+  .company-settings-hero h1 {
+    font-size: 25px;
+  }
+
+  .company-settings-hero-actions {
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 8px;
+  }
+
+  .company-settings-company-context {
+    flex: 1;
+    max-width: none;
+  }
+
+  .company-settings-create-button {
+    flex: 0 0 100%;
+    justify-content: center;
+  }
+
+  .company-settings-nav {
+    position: static;
+    gap: 4px;
+    padding: 5px;
+    border-radius: 11px;
+  }
+
+  .company-settings-nav a {
+    min-height: 34px;
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+
+  .company-settings-form,
+  .company-payment-form,
+  .company-logo-form,
+  .deposit-account-setup {
+    padding: 15px;
+    border-radius: 13px;
+  }
+
+  .company-profile-form .form-grid,
+  .company-create-form .form-grid,
   .company-payment-form .form-grid,
-  .deposit-account-create .form-grid,
   .deposit-account-create .form-grid,
   .deposit-account-method-row,
   .company-logo-editor {
@@ -207,5 +716,102 @@
 
   .company-settings-form .wide {
     grid-column: auto;
+  }
+
+  .company-settings-form > .form-actions,
+  .company-payment-form > .form-actions,
+  .company-create-form > .form-actions {
+    margin: 16px -15px -15px;
+    padding: 10px 15px;
+  }
+
+  .company-settings-page .form-actions .primary-button {
+    min-height: 38px;
+  }
+
+  .company-settings-section-heading {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+  }
+
+  .company-settings-section-heading h2 {
+    font-size: 16px;
+  }
+
+  .deposit-account-method-row small {
+    grid-column: auto;
+  }
+
+  .company-branding-field {
+    padding: 12px;
+  }
+}
+
+:root[data-theme="dark"] .company-settings-page {
+  --cs-lilac: color-mix(
+    in srgb,
+    var(--color-accent-tint) 82%,
+    var(--color-surface)
+  );
+  --cs-sky: color-mix(
+    in srgb,
+    var(--color-info-tint) 78%,
+    var(--color-surface)
+  );
+  --cs-mint: color-mix(
+    in srgb,
+    var(--color-success-tint) 78%,
+    var(--color-surface)
+  );
+  --cs-peach: color-mix(
+    in srgb,
+    var(--color-warning-tint) 78%,
+    var(--color-surface)
+  );
+  --cs-coral: color-mix(
+    in srgb,
+    var(--color-danger-tint) 54%,
+    var(--color-surface)
+  );
+  --cs-violet-ink: var(--color-accent-strong);
+  --cs-sky-ink: var(--color-info);
+  --cs-mint-ink: var(--color-success);
+  --cs-peach-ink: var(--color-warning);
+  --cs-coral-ink: var(--color-danger);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .company-settings-page {
+    --cs-lilac: color-mix(
+      in srgb,
+      var(--color-accent-tint) 82%,
+      var(--color-surface)
+    );
+    --cs-sky: color-mix(
+      in srgb,
+      var(--color-info-tint) 78%,
+      var(--color-surface)
+    );
+    --cs-mint: color-mix(
+      in srgb,
+      var(--color-success-tint) 78%,
+      var(--color-surface)
+    );
+    --cs-peach: color-mix(
+      in srgb,
+      var(--color-warning-tint) 78%,
+      var(--color-surface)
+    );
+    --cs-coral: color-mix(
+      in srgb,
+      var(--color-danger-tint) 54%,
+      var(--color-surface)
+    );
+    --cs-violet-ink: var(--color-accent-strong);
+    --cs-sky-ink: var(--color-info);
+    --cs-mint-ink: var(--color-success);
+    --cs-peach-ink: var(--color-warning);
+    --cs-coral-ink: var(--color-danger);
   }
 }

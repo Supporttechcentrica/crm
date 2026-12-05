@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -47,6 +48,58 @@ function typeLabel(type: PartyType) {
     : type === "customer"
       ? "Customer"
       : "Vendor";
+}
+
+function partyInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (
+    parts[0].charAt(0) +
+    (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")
+  ).toUpperCase();
+}
+
+function usePartyNotice() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [notice, setNotice] = useState(() => {
+    const state = location.state;
+    return state &&
+      typeof state === "object" &&
+      "partyNotice" in state &&
+      typeof state.partyNotice === "string"
+      ? state.partyNotice
+      : "";
+  });
+  const consumedLocationKey = useRef("");
+
+  useEffect(() => {
+    if (consumedLocationKey.current === location.key) return;
+    const state = location.state;
+    if (
+      !state ||
+      typeof state !== "object" ||
+      !("partyNotice" in state) ||
+      typeof state.partyNotice !== "string"
+    ) {
+      return;
+    }
+
+    consumedLocationKey.current = location.key;
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: null,
+    });
+  }, [
+    location.hash,
+    location.key,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+  ]);
+
+  return [notice, setNotice] as const;
 }
 
 function partyError(error: unknown) {
@@ -407,7 +460,9 @@ function PartyMetric({
   detail: string;
 }) {
   return (
-    <article className="party-metric">
+    <article
+      className={`party-metric${/overdue/i.test(label) ? " is-overdue" : ""}`}
+    >
       <h3>{label}</h3>
       <strong>{amount === null ? "—" : formatIndianRupees(amount)}</strong>
       <p>{detail}</p>
@@ -423,6 +478,7 @@ export function PartyListPage({
   partyType,
 }: Props & { partyType?: PartyKind }) {
   const navigate = useNavigate();
+  const [notice, setNotice] = usePartyNotice();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -436,10 +492,23 @@ export function PartyListPage({
   const [rows, setRows] = useState<Party[]>([]);
   const [total, setTotal] = useState(0);
   const [lastPage, setLastPage] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const [copiedGstin, setCopiedGstin] = useState("");
+  const listRequestKey = JSON.stringify([
+    companyId,
+    debounced,
+    page,
+    perPage,
+    reload,
+    status,
+    type,
+  ]);
+  const [loadedListKey, setLoadedListKey] = useState("");
+  const loading = loadedListKey !== listRequestKey;
+  const [copyFeedback, setCopyFeedback] = useState<{
+    message: string;
+    failed: boolean;
+  } | null>(null);
   const manage = can("party.manage", permissions);
 
   useEffect(() => {
@@ -483,16 +552,26 @@ export function PartyListPage({
           setRows(result.data);
           setTotal(result.total);
           setLastPage(result.last_page);
+          setError("");
         }
       })
       .catch((caught) => {
         if (!controller.signal.aborted) setError(partyError(caught));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setLoadedListKey(listRequestKey);
       });
     return () => controller.abort();
-  }, [companyId, debounced, page, perPage, reload, status, type]);
+  }, [
+    companyId,
+    debounced,
+    listRequestKey,
+    page,
+    perPage,
+    reload,
+    status,
+    type,
+  ]);
 
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -503,6 +582,18 @@ export function PartyListPage({
 
   return (
     <section className="masters-page party-list-page">
+      {notice ? (
+        <div className="party-success-notice" role="status" aria-live="polite">
+          <span>{notice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setNotice("")}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       <div className="party-list-summary">
         <div>
           <span className="party-list-eyebrow">
@@ -643,8 +734,13 @@ export function PartyListPage({
         </div>
       ) : null}
       <span className="sr-only" role="status" aria-live="polite">
-        {copiedGstin ? "GSTIN copied." : ""}
+        {copyFeedback && !copyFeedback.failed ? copyFeedback.message : ""}
       </span>
+      {copyFeedback?.failed ? (
+        <span className="sr-only" role="alert">
+          {copyFeedback.message}
+        </span>
+      ) : null}
       <div className="panel masters-table-panel">
         {loading ? (
           <div className="empty-state" role="status">
@@ -659,7 +755,6 @@ export function PartyListPage({
               type="button"
               className="secondary-button"
               onClick={() => {
-                setLoading(true);
                 setReload((value) => value + 1);
               }}
             >
@@ -688,12 +783,11 @@ export function PartyListPage({
                 </strong>
                 <span>{total} total</span>
               </div>
-              <span className="party-table-density" aria-hidden="true">
-                Compact view
-              </span>
             </div>
             <div className="table-scroll">
-              <table className="masters-table party-masters-table">
+              <table
+                className="masters-table party-masters-table party-records-table"
+              >
                 <thead>
                   <tr>
                     <th>Display name</th>
@@ -712,14 +806,21 @@ export function PartyListPage({
                   {rows.map((party) => (
                     <tr key={party.id}>
                       <td>
-                        <Link to={`/masters/parties/${party.id}`}>
-                          {party.display_name}
-                        </Link>
-                        {party.legal_name ? (
-                          <span className="party-legal-name">
-                            {party.legal_name}
+                        <div className="party-name-cell">
+                          <span className="party-avatar" aria-hidden="true">
+                            {partyInitials(party.display_name)}
                           </span>
-                        ) : null}
+                          <span className="party-name-text">
+                            <Link to={`/masters/parties/${party.id}`}>
+                              {party.display_name}
+                            </Link>
+                            {party.legal_name ? (
+                              <span className="party-legal-name">
+                                {party.legal_name}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
                       </td>
                       {!partyType ? <td>{typeLabel(party.type)}</td> : null}
                       <td>
@@ -731,11 +832,28 @@ export function PartyListPage({
                               className="gstin-copy-button"
                               aria-label="Copy GSTIN"
                               onClick={() => {
-                                if (!navigator.clipboard) return;
+                                if (!navigator.clipboard?.writeText) {
+                                  setCopyFeedback({
+                                    message:
+                                      "Could not copy GSTIN. Check clipboard permissions and try again.",
+                                    failed: true,
+                                  });
+                                  return;
+                                }
                                 void navigator.clipboard
                                   .writeText(party.gstin ?? "")
                                   .then(() =>
-                                    setCopiedGstin(party.gstin ?? ""),
+                                    setCopyFeedback({
+                                      message: "GSTIN copied.",
+                                      failed: false,
+                                    }),
+                                  )
+                                  .catch(() =>
+                                    setCopyFeedback({
+                                      message:
+                                        "Could not copy GSTIN. Check clipboard permissions and try again.",
+                                      failed: true,
+                                    }),
                                   );
                               }}
                             >
@@ -840,19 +958,40 @@ export function PartyFormPage({
   const [gstFetchStatus, setGstFetchStatus] = useState("");
   const [stateCode, setStateCode] = useState("");
   const [billing, setBilling] = useState("");
+  const [billingLine2, setBillingLine2] = useState("");
   const [billingCity, setBillingCity] = useState("");
   const [postalCode, setPostalCode] = useState("");
   const [shipping, setShipping] = useState("");
+  const [shippingLine2, setShippingLine2] = useState("");
+  const [shippingCity, setShippingCity] = useState("");
+  const [shippingPostalCode, setShippingPostalCode] = useState("");
   const [sameAsBilling, setSameAsBilling] = useState(false);
   const [similar, setSimilar] = useState<Party[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const editRequestKey = JSON.stringify([companyId, id ?? null, loadAttempt]);
+  const [loadedPartyKey, setLoadedPartyKey] = useState("");
+  const [loadFailure, setLoadFailure] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+  const loadingParty = Boolean(id) && loadedPartyKey !== editRequestKey;
+  const loadError =
+    loadFailure?.key === editRequestKey ? loadFailure.message : "";
   const gstLookupController = useRef<AbortController | null>(null);
   const fetchedGstin = useRef("");
+  const billingAddressRef = useRef<PartyAddress | null>(null);
+  const shippingAddressRef = useRef<PartyAddress | null>(null);
   const manuallyEditedGstFields = useRef(
     new Set<keyof GstRegistrationDetails>(),
   );
+  const recordType = defaultType ?? (id || type === "both" ? "party" : type);
+  const recordTypeLabel =
+    recordType === "party"
+      ? "Party"
+      : recordType[0].toUpperCase() + recordType.slice(1);
 
   useEffect(
     () => () => {
@@ -883,18 +1022,35 @@ export function PartyFormPage({
           const billingAddress = party.addresses.find(
             (address) => address.type === "billing",
           );
+          const shippingAddress = party.addresses.find(
+            (address) => address.type === "shipping",
+          );
+          billingAddressRef.current = billingAddress ?? null;
+          shippingAddressRef.current = shippingAddress ?? null;
           setBilling(billingAddress?.address_line1 ?? "");
+          setBillingLine2(billingAddress?.address_line2 ?? "");
           setBillingCity(billingAddress?.city ?? "");
           setPostalCode(billingAddress?.postal_code ?? "");
+          setShipping(shippingAddress?.address_line1 ?? "");
+          setShippingLine2(shippingAddress?.address_line2 ?? "");
+          setShippingCity(shippingAddress?.city ?? "");
+          setShippingPostalCode(shippingAddress?.postal_code ?? "");
         })
         .catch((caught) => {
-          if (active) setError(partyError(caught));
+          if (active)
+            setLoadFailure({
+              key: editRequestKey,
+              message: partyError(caught),
+            });
+        })
+        .finally(() => {
+          if (active) setLoadedPartyKey(editRequestKey);
         });
     }
     return () => {
       active = false;
     };
-  }, [companyId, id]);
+  }, [companyId, editRequestKey, id]);
 
   useEffect(() => {
     if (displayName.length < 2) return;
@@ -992,6 +1148,36 @@ export function PartyFormPage({
       </>
     );
 
+  if (id && loadingParty) {
+    return (
+      <section className="masters-page party-form-page">
+        <MockModeBanner />
+        <div className="empty-state" role="status">
+          Loading {recordTypeLabel.toLowerCase()} details…
+        </div>
+      </section>
+    );
+  }
+
+  if (id && loadError) {
+    return (
+      <section className="masters-page party-form-page">
+        <MockModeBanner />
+        <div className="empty-state" role="alert">
+          <h2>{recordTypeLabel} details could not be loaded</h2>
+          <p>{loadError}</p>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+          >
+            Retry
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -1009,7 +1195,10 @@ export function PartyFormPage({
         state_code: stateCode || null,
         billing_address: billing
           ? {
+              ...(billingAddressRef.current ?? {}),
+              type: "billing",
               address_line1: billing,
+              address_line2: billingLine2 || null,
               city: billingCity,
               state_code: stateCode || null,
               postal_code: postalCode || null,
@@ -1020,21 +1209,32 @@ export function PartyFormPage({
           ? null
           : shipping
             ? {
+                ...(shippingAddressRef.current ?? {}),
+                type: "shipping",
                 address_line1: shipping,
-                city: "",
+                address_line2: shippingLine2 || null,
+                city: shippingCity,
                 state_code: stateCode || null,
+                postal_code: shippingPostalCode || null,
                 country: "IN",
               }
             : null,
       };
       if (id) await source.update(companyId, id, input);
       else await source.create(companyId, input);
+      const noticeType = defaultType
+        ? defaultType[0].toUpperCase() + defaultType.slice(1)
+        : typeLabel(type);
+      const noticeVerb = id ? "updated" : "created";
       navigate(
         id
           ? `/masters/parties/${id}`
           : defaultType
             ? `/masters/${defaultType}s`
             : "/masters/parties",
+        {
+          state: { partyNotice: `${noticeType} ${noticeVerb} successfully.` },
+        },
       );
     } catch (caught) {
       setError(partyError(caught));
@@ -1047,23 +1247,23 @@ export function PartyFormPage({
   return (
     <section className="masters-page party-form-page">
       <MockModeBanner />
-      {error ? (
+      {error || Object.keys(fieldErrors).length > 0 ? (
         <div className="error-box" role="alert">
-          {error}
-        </div>
-      ) : null}
-      {Object.keys(fieldErrors).length > 0 ? (
-        <div className="error-box" role="alert">
-          <strong>Review the fields</strong>
-          <ul>
-            {Object.entries(fieldErrors).map(([field, messages]) =>
-              messages.map((message) => (
-                <li key={`${field}-${message}`}>
-                  {field}: {message}
-                </li>
-              )),
-            )}
-          </ul>
+          {error ? <p>{error}</p> : null}
+          {Object.keys(fieldErrors).length > 0 ? (
+            <>
+              <strong>Review the fields</strong>
+              <ul>
+                {Object.entries(fieldErrors).map(([field, messages]) =>
+                  messages.map((message) => (
+                    <li key={`${field}-${message}`}>
+                      {field}: {message}
+                    </li>
+                  )),
+                )}
+              </ul>
+            </>
+          ) : null}
         </div>
       ) : null}
       <form className="panel master-form party-form" onSubmit={submit}>
@@ -1071,7 +1271,7 @@ export function PartyFormPage({
           <div>
             <span className="party-form-kicker">
               {id
-                ? "Edit record"
+                ? `Edit ${type === "both" ? "party" : type}`
                 : defaultType
                   ? `New ${defaultType}`
                   : "New party"}
@@ -1088,12 +1288,6 @@ export function PartyFormPage({
             <strong aria-hidden="true">*</strong> Required fields
           </span>
         </div>
-        <div className="party-form-meta">
-          <p>
-            Complete the identity, tax and address details used across invoices
-            and records.
-          </p>
-        </div>
         <section
           className="party-form-section"
           aria-labelledby="party-profile-heading"
@@ -1103,11 +1297,11 @@ export function PartyFormPage({
               01
             </span>
             <div>
-              <h2 id="party-profile-heading">Identity</h2>
-              <p>Type and registered name for this relationship.</p>
+              <h2 id="party-profile-heading">Basic details</h2>
+              <p>Who they are and how to reach them.</p>
             </div>
           </header>
-          <div className="form-grid party-fields-grid">
+          <div className="form-grid party-fields-grid party-details-grid">
             {!defaultType || id ? (
               <label>
                 <span>Type</span>
@@ -1144,22 +1338,6 @@ export function PartyFormPage({
                 }}
               />
             </label>
-          </div>
-        </section>
-        <section
-          className="party-form-section"
-          aria-labelledby="party-contact-heading"
-        >
-          <header className="party-section-heading">
-            <span className="party-section-number" aria-hidden="true">
-              02
-            </span>
-            <div>
-              <h2 id="party-contact-heading">Contact</h2>
-              <p>Primary email and phone for this party.</p>
-            </div>
-          </header>
-          <div className="form-grid party-fields-grid">
             <label>
               <span>Email</span>
               <input
@@ -1199,7 +1377,7 @@ export function PartyFormPage({
         >
           <header className="party-section-heading">
             <span className="party-section-number" aria-hidden="true">
-              03
+              02
             </span>
             <div>
               <h2 id="party-tax-heading">Tax registration</h2>
@@ -1302,66 +1480,112 @@ export function PartyFormPage({
         >
           <header className="party-section-heading">
             <span className="party-section-number" aria-hidden="true">
-              04
+              03
             </span>
             <div>
               <h2 id="party-address-heading">Addresses</h2>
-              <p>
-                Billing and shipping details for correspondence and fulfilment.
-              </p>
+              <p>Billing and shipping details.</p>
             </div>
           </header>
-          <div className="address-grid party-fields-grid party-address-grid">
-            <label>
-              <span>Billing address line 1</span>
-              <input
-                value={billing}
-                onChange={(event) => {
-                  manuallyEditedGstFields.current.add("addressLine1");
-                  setBilling(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              <span>Billing city</span>
-              <input
-                value={billingCity}
-                onChange={(event) => {
-                  manuallyEditedGstFields.current.add("city");
-                  setBillingCity(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              <span>Billing postal code</span>
-              <input
-                className="mono"
-                value={postalCode}
-                onChange={(event) => {
-                  manuallyEditedGstFields.current.add("postalCode");
-                  setPostalCode(event.target.value);
-                }}
-              />
-            </label>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={sameAsBilling}
-                onChange={(event) => {
-                  setSameAsBilling(event.target.checked);
-                  if (event.target.checked) setShipping(billing);
-                }}
-              />
-              <span>Same as billing</span>
-            </label>
-            <label>
-              <span>Shipping address line 1</span>
-              <input
-                value={sameAsBilling ? billing : shipping}
-                disabled={sameAsBilling}
-                onChange={(event) => setShipping(event.target.value)}
-              />
-            </label>
+          <div className="party-address-columns">
+            <div className="party-address-block">
+              <div className="party-address-block-head">
+                <h3>Billing address</h3>
+              </div>
+              <div className="party-address-fields">
+                <label className="is-wide">
+                  <span>Address line 1</span>
+                  <input
+                    value={billing}
+                    onChange={(event) => {
+                      manuallyEditedGstFields.current.add("addressLine1");
+                      setBilling(event.target.value);
+                    }}
+                  />
+                </label>
+                <label className="is-wide">
+                  <span>Address line 2</span>
+                  <input
+                    value={billingLine2}
+                    onChange={(event) => setBillingLine2(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>City</span>
+                  <input
+                    value={billingCity}
+                    onChange={(event) => {
+                      manuallyEditedGstFields.current.add("city");
+                      setBillingCity(event.target.value);
+                    }}
+                  />
+                </label>
+                <label>
+                  <span>Postal code</span>
+                  <input
+                    className="mono"
+                    value={postalCode}
+                    onChange={(event) => {
+                      manuallyEditedGstFields.current.add("postalCode");
+                      setPostalCode(event.target.value);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+            <div className="party-address-block">
+              <div className="party-address-block-head">
+                <h3>Shipping address</h3>
+                <label className="party-same-toggle">
+                  <input
+                    type="checkbox"
+                    checked={sameAsBilling}
+                    onChange={(event) => {
+                      setSameAsBilling(event.target.checked);
+                      if (event.target.checked) setShipping(billing);
+                    }}
+                  />
+                  <span>Same as billing</span>
+                </label>
+              </div>
+              <div className="party-address-fields">
+                <label className="is-wide">
+                  <span>Address line 1</span>
+                  <input
+                    value={sameAsBilling ? billing : shipping}
+                    disabled={sameAsBilling}
+                    onChange={(event) => setShipping(event.target.value)}
+                  />
+                </label>
+                <label className="is-wide">
+                  <span>Address line 2</span>
+                  <input
+                    value={sameAsBilling ? billingLine2 : shippingLine2}
+                    disabled={sameAsBilling}
+                    onChange={(event) => setShippingLine2(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>City</span>
+                  <input
+                    value={sameAsBilling ? billingCity : shippingCity}
+                    disabled={sameAsBilling}
+                    onChange={(event) => setShippingCity(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Postal code</span>
+                  <input
+                    className="mono"
+                    value={sameAsBilling ? postalCode : shippingPostalCode}
+                    disabled={sameAsBilling}
+                    onChange={(event) =>
+                      setShippingPostalCode(event.target.value)
+                    }
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         </section>
         <div className="form-actions party-form-actions">
@@ -1377,7 +1601,9 @@ export function PartyFormPage({
             className="primary-button"
             disabled={busy || fetchingGstDetails}
           >
-            {busy ? "Saving…" : `Save ${defaultType ?? "party"}`}
+            {busy
+              ? "Saving…"
+              : `Save ${id ? (type === "both" ? "party" : type) : (defaultType ?? "party")}`}
           </button>
         </div>
       </form>
@@ -1388,6 +1614,7 @@ export function PartyFormPage({
 export function PartyDetailPage({ permissions, companyId }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [notice, setNotice] = usePartyNotice();
   const [party, setParty] = useState<Party | null>(null);
   const [states, setStates] = useState<StateOption[]>([]);
   const [error, setError] = useState("");
@@ -1397,6 +1624,9 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
   const [activityError, setActivityError] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState("");
+  const [statusNotice, setStatusNotice] = useState("");
   const permissionsKey = permissions.join("\u0000");
   const requestKey = JSON.stringify([companyId, id ?? null, permissionsKey]);
   const loading = Boolean(id) && loadedKey !== requestKey;
@@ -1519,38 +1749,71 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
     activity?.payables,
   );
   const changeStatus = async () => {
+    setStatusBusy(true);
+    setStatusError("");
     try {
       const source = await getPartyDataSource();
       if (party.is_active) {
         await source.archive(companyId, party.id);
         setParty({ ...party, is_active: false });
+        setStatusNotice(`${typeLabel(party.type)} archived successfully.`);
       } else {
         setParty(await source.restore(companyId, party.id));
+        setStatusNotice(`${typeLabel(party.type)} restored successfully.`);
       }
       setConfirm(false);
     } catch (caught) {
-      setError(partyError(caught));
-      setConfirm(false);
+      setStatusError(partyError(caught));
+    } finally {
+      setStatusBusy(false);
     }
   };
 
   return (
-    <section className="masters-page">
+    <section className="masters-page party-detail-page">
+      {notice ? (
+        <div className="party-success-notice" role="status" aria-live="polite">
+          <span>{notice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setNotice("")}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
+      {statusNotice ? (
+        <div className="party-success-notice" role="status" aria-live="polite">
+          <span>{statusNotice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setStatusNotice("")}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       <header className="page-header masters-header">
-        <div>
-          <p className="eyebrow">Party</p>
-          <h1 tabIndex={-1}>{party.display_name}</h1>
-          <div className="chip-row">
-            <span className="master-type-chip">{typeLabel(party.type)}</span>
-            <span
-              className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
-            >
-              <span aria-hidden="true">{party.is_active ? "✓" : "—"}</span>
-              {statusLabel(party.is_active)}
-            </span>
-            {party.gstin ? (
-              <span className="mono party-detail-gstin">{party.gstin}</span>
-            ) : null}
+        <div className="party-detail-identity">
+          <span className="party-avatar party-avatar-lg" aria-hidden="true">
+            {partyInitials(party.display_name)}
+          </span>
+          <div className="party-detail-title">
+            <p className="eyebrow">{typeLabel(party.type)}</p>
+            <h1 tabIndex={-1}>{party.display_name}</h1>
+            <div className="chip-row">
+              <span
+                className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
+              >
+                <span aria-hidden="true">{party.is_active ? "✓" : "—"}</span>
+                {statusLabel(party.is_active)}
+              </span>
+              {party.gstin ? (
+                <span className="mono party-detail-gstin">{party.gstin}</span>
+              ) : null}
+            </div>
           </div>
         </div>
         {manage ? (
@@ -1565,7 +1828,10 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             <button
               type="button"
               className={party.is_active ? "danger-button" : "secondary-button"}
-              onClick={() => setConfirm(true)}
+              onClick={() => {
+                setStatusError("");
+                setConfirm(true);
+              }}
             >
               {party.is_active ? "Archive" : "Restore"}
             </button>
@@ -1573,62 +1839,66 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         ) : null}
       </header>
       <MockModeBanner />
-      <div className="panel detail-grid">
-        <h2 className="party-contact-summary-title">Contact & registration</h2>
-        <dl>
-          <dt>Legal name</dt>
-          <dd>{party.legal_name ?? "—"}</dd>
-          <dt>GSTIN</dt>
-          <dd className="mono">{party.gstin ?? "—"}</dd>
-          <dt>Email</dt>
-          <dd>{party.email ?? "—"}</dd>
-          <dt>Phone</dt>
-          <dd className="mono">{party.phone ?? "—"}</dd>
-          <dt>State</dt>
-          <dd>
-            {states.find((state) => state.code === party.state_code)?.name ??
-              party.state_code ??
-              "—"}
-          </dd>
-        </dl>
+      <div className="party-detail-split">
+        <div className="panel detail-grid">
+          <h2 className="party-contact-summary-title">
+            Contact & registration
+          </h2>
+          <dl>
+            <dt>Legal name</dt>
+            <dd>{party.legal_name ?? "—"}</dd>
+            <dt>GSTIN</dt>
+            <dd className="mono">{party.gstin ?? "—"}</dd>
+            <dt>Email</dt>
+            <dd>{party.email ?? "—"}</dd>
+            <dt>Phone</dt>
+            <dd className="mono">{party.phone ?? "—"}</dd>
+            <dt>State</dt>
+            <dd>
+              {states.find((state) => state.code === party.state_code)?.name ??
+                party.state_code ??
+                "—"}
+            </dd>
+          </dl>
+        </div>
+        <section
+          className="panel party-detail-section"
+          aria-labelledby="party-addresses-title"
+        >
+          <h2 id="party-addresses-title">Addresses</h2>
+          {party.addresses.length ? (
+            <div className="party-address-grid">
+              {party.addresses.map((address, index) => (
+                <article
+                  className="party-address-card"
+                  key={`${address.type ?? "address"}-${index}`}
+                >
+                  <h3>
+                    {address.type === "billing"
+                      ? "Billing address"
+                      : address.type === "shipping"
+                        ? "Shipping address"
+                        : "Address"}
+                  </h3>
+                  {address.name ? <p>{address.name}</p> : null}
+                  <address>
+                    {addressLines(address, states).map((line, lineIndex) => (
+                      <span key={`${lineIndex}-${line}`}>{line}</span>
+                    ))}
+                  </address>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="party-detail-note">No addresses are on file.</p>
+          )}
+        </section>
       </div>
       {stateError ? (
         <p className="party-detail-note" role="status">
           {stateError}
         </p>
       ) : null}
-      <section
-        className="panel party-detail-section"
-        aria-labelledby="party-addresses-title"
-      >
-        <h2 id="party-addresses-title">Addresses</h2>
-        {party.addresses.length ? (
-          <div className="party-address-grid">
-            {party.addresses.map((address, index) => (
-              <article
-                className="party-address-card"
-                key={`${address.type ?? "address"}-${index}`}
-              >
-                <h3>
-                  {address.type === "billing"
-                    ? "Billing address"
-                    : address.type === "shipping"
-                      ? "Shipping address"
-                      : "Address"}
-                </h3>
-                {address.name ? <p>{address.name}</p> : null}
-                <address>
-                  {addressLines(address, states).map((line, lineIndex) => (
-                    <span key={`${lineIndex}-${line}`}>{line}</span>
-                  ))}
-                </address>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="party-detail-note">No addresses are on file.</p>
-        )}
-      </section>
       <section
         className="party-detail-section"
         aria-labelledby="party-financial-title"
@@ -1767,10 +2037,16 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
                 ? "Archiving marks this record inactive. It is not deleted."
                 : "This restores the party to active status."}
             </p>
+            {statusError ? (
+              <p className="party-detail-note is-error" role="alert">
+                {statusError}
+              </p>
+            ) : null}
             <div className="system-dialog-actions">
               <button
                 type="button"
                 className="secondary-button"
+                disabled={statusBusy}
                 onClick={() => setConfirm(false)}
               >
                 Cancel
@@ -1778,9 +2054,16 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
               <button
                 type="button"
                 className={party.is_active ? "danger-button" : "primary-button"}
+                disabled={statusBusy}
                 onClick={() => void changeStatus()}
               >
-                {party.is_active ? "Archive party" : "Restore party"}
+                {statusBusy
+                  ? party.is_active
+                    ? "Archiving…"
+                    : "Restoring…"
+                  : party.is_active
+                    ? "Archive party"
+                    : "Restore party"}
               </button>
             </div>
           </section>

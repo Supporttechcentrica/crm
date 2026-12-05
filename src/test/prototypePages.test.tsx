@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ExecutiveDashboardPage } from "../features/prototypes/ExecutivePage";
 
-describe("executive dashboard access", () => {
+describe("Insights access", () => {
   it("requires the dashboard report permission", () => {
     render(
       <MemoryRouter>
@@ -15,7 +15,7 @@ describe("executive dashboard access", () => {
       </MemoryRouter>,
     );
     expect(
-      screen.getByRole("heading", { name: "Dashboard access required" }),
+      screen.getByRole("heading", { name: "Insights access required" }),
     ).toBeVisible();
   });
 });

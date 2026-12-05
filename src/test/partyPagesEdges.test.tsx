@@ -1,7 +1,7 @@
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../features/shell/AppShell";
 import { ApiError } from "../shared/api/httpClient";
 
@@ -71,6 +71,16 @@ const party = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
   sourceMocks.list.mockResolvedValue({
     data: [party],
     current_page: 1,
@@ -102,6 +112,10 @@ beforeEach(() => {
     data: [],
     next_cursor: null,
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("Party page edge states", () => {
@@ -184,6 +198,156 @@ describe("Party page edge states", () => {
     );
   });
 
+  it("announces a successful customer creation on the customer list", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/masters/customers/new"]}>
+        <Routes>
+          <Route
+            path="/masters/customers/new"
+            element={
+              <PartyFormPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+                defaultType="customer"
+              />
+            }
+          />
+          <Route
+            path="/masters/customers"
+            element={
+              <PartyListPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+                partyType="customer"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST Customer");
+    await user.click(screen.getByRole("button", { name: "Save customer" }));
+
+    expect(
+      await screen.findByText("Customer created successfully."),
+    ).toBeVisible();
+    expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
+  });
+
+  it("preserves complete billing and shipping details when editing a customer", async () => {
+    const user = userEvent.setup();
+    sourceMocks.get.mockResolvedValueOnce({
+      ...party,
+      addresses: [
+        {
+          type: "billing",
+          name: "Accounts",
+          address_line1: "10 Billing Road",
+          address_line2: "Floor 1",
+          city: "Mumbai",
+          state_code: "27",
+          postal_code: "400001",
+          country: "IN",
+        },
+        {
+          type: "shipping",
+          name: "Warehouse",
+          address_line1: "20 Shipping Road",
+          address_line2: "Dock 3",
+          city: "Pune",
+          state_code: "27",
+          postal_code: "411001",
+          country: "IN",
+        },
+      ],
+    });
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1/edit"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id/edit"
+            element={
+              <PartyFormPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage permissions={["party.view"]} companyId="C-101" />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.clear(await screen.findByLabelText("Billing city"));
+    await user.type(screen.getByLabelText("Billing city"), "Navi Mumbai");
+    await user.click(screen.getByRole("button", { name: "Save customer" }));
+
+    expect(sourceMocks.update).toHaveBeenCalledWith(
+      "C-101",
+      "party-1",
+      expect.objectContaining({
+        billing_address: expect.objectContaining({
+          name: "Accounts",
+          address_line2: "Floor 1",
+          city: "Navi Mumbai",
+          postal_code: "400001",
+        }),
+        shipping_address: expect.objectContaining({
+          name: "Warehouse",
+          address_line2: "Dock 3",
+          city: "Pune",
+          postal_code: "411001",
+        }),
+      }),
+    );
+    expect(
+      await screen.findByText("Customer updated successfully."),
+    ).toBeVisible();
+  });
+
+  it("does not allow saving an edit form until the customer loads", async () => {
+    const user = userEvent.setup();
+    sourceMocks.get.mockRejectedValueOnce(
+      new ApiError({ status: 503, message: "Customer details unavailable." }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1/edit"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id/edit"
+            element={
+              <PartyFormPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Party details could not be loaded",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Save customer" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText(/Display name/)).toHaveValue(
+      "ZZ-TEST Party",
+    );
+  });
+
   it.each([
     [
       "/masters/parties/new",
@@ -262,6 +426,7 @@ describe("Party page edge states", () => {
     );
 
     expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
+    expect(screen.getByText("ZP")).toBeVisible();
     expect(screen.getByText("ZZ-TEST Legal")).toBeVisible();
     await user.selectOptions(screen.getByLabelText("Status"), "active");
     expect(
@@ -274,6 +439,37 @@ describe("Party page edge states", () => {
     await user.click(screen.getByRole("button", { name: "Copy GSTIN" }));
     expect(writeText).toHaveBeenCalledWith("27AAAAA0000A1Z5");
     expect(screen.getByRole("status")).toHaveTextContent("GSTIN copied.");
+  });
+
+  it("announces clipboard failures without leaving an unhandled rejection", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+      configurable: true,
+    });
+    sourceMocks.list.mockResolvedValue({
+      data: [{ ...party, gstin: "27AAAAA0000A1Z5" }],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 1,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/masters/customers"]}>
+        <PartyListPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          partyType="customer"
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("ZZ-TEST Party");
+    await user.click(screen.getByRole("button", { name: "Copy GSTIN" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not copy GSTIN. Check clipboard permissions and try again.",
+    );
   });
 
   it("supports both/archived filters, search hints, and pagination", async () => {
@@ -350,6 +546,10 @@ describe("Party page edge states", () => {
     ).toBeVisible();
     expect(screen.getByText(/Too many requests/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Parties could not be loaded" }),
+    ).not.toBeInTheDocument();
   });
 
   it("maps 422 dotted keys and keeps entered form values", async () => {
@@ -387,6 +587,10 @@ describe("Party page edge states", () => {
     expect(
       await screen.findByText(/gstin: The GSTIN is invalid/),
     ).toBeVisible();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Request ID: request-party-1",
+    );
     expect(screen.getByDisplayValue("ZZ-TEST")).toBeVisible();
   });
 
@@ -571,6 +775,46 @@ describe("Party page edge states", () => {
     expect(
       screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps the customer detail open when archive fails", async () => {
+    const user = userEvent.setup();
+    sourceMocks.archive.mockRejectedValueOnce(
+      new ApiError({
+        status: 503,
+        message: "Archive is temporarily unavailable.",
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "ZZ-TEST Party" }),
+    ).toBeVisible();
+    expect(screen.getByText("ZP")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    await user.click(screen.getByRole("button", { name: "Archive party" }));
+
+    expect(
+      await within(screen.getByRole("dialog")).findByRole("alert"),
+    ).toHaveTextContent("Archive is temporarily unavailable.");
+    expect(
+      screen.getByRole("heading", { name: "ZZ-TEST Party" }),
+    ).toBeVisible();
+    expect(screen.getByRole("dialog")).toBeVisible();
   });
 
   it("renders archived read-only detail and alternate party fields", async () => {
@@ -915,7 +1159,7 @@ describe("Party page edge states", () => {
     await user.clear(await screen.findByLabelText(/Display name/));
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST Updated");
     await user.type(screen.getByLabelText("Shipping address line 1"), "2 Ship");
-    await user.click(screen.getByRole("button", { name: "Save party" }));
+    await user.click(screen.getByRole("button", { name: "Save customer" }));
     expect(sourceMocks.update).toHaveBeenCalled();
   });
 

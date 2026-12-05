@@ -565,24 +565,22 @@ describe("application flows", () => {
       "/prototypes/invoices?status=draft#builder",
       "/invoices?status=draft#builder",
     ],
-  ])(
-    "redirects legacy invoice route %s to %s",
-    async (legacyPath, invoicePath) => {
-      authMocks.login.mockResolvedValue(authenticated);
-      render(<App />);
-      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-      await screen.findByRole("heading", { name: "Dashboard" });
+    ["/prototypes/executive", "/insights"],
+  ])("redirects legacy route %s to %s", async (legacyPath, invoicePath) => {
+    authMocks.login.mockResolvedValue(authenticated);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
 
-      window.history.pushState({}, "", legacyPath);
-      fireEvent(window, new PopStateEvent("popstate"));
+    window.history.pushState({}, "", legacyPath);
+    fireEvent(window, new PopStateEvent("popstate"));
 
-      await waitFor(() => {
-        expect(
-          `${window.location.pathname}${window.location.search}${window.location.hash}`,
-        ).toBe(invoicePath);
-      });
-    },
-  );
+    await waitFor(() => {
+      expect(
+        `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      ).toBe(invoicePath);
+    });
+  });
 
   it.each([
     "/",

@@ -1225,17 +1225,25 @@ function AppContent() {
             }
           />
           <Route
-            path="prototypes/executive"
+            path="insights"
             element={
               <Suspense fallback={<RouteLoading />}>
                 <ExecutiveDashboardPage
                   key={companyId}
                   companyId={companyId}
+                  companyName={
+                    companyOptions.find((company) => company.id === companyId)
+                      ?.label
+                  }
                   permissions={effectivePermissions}
                   permissionsAvailable={permissionState === "ready"}
                 />
               </Suspense>
             }
+          />
+          <Route
+            path="prototypes/executive"
+            element={<Navigate to="/insights" replace />}
           />
           {DesignPage ? (
             <Route

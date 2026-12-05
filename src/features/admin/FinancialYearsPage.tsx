@@ -136,8 +136,13 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
     <section className="masters-page financial-years-page">
       <MockModeBanner />
       <div className="financial-years-header">
-        <div>
+        <div className="financial-years-intro">
           <span className="financial-years-eyebrow">Accounting period</span>
+          <h1>Financial years</h1>
+          <p>Set up reporting periods and keep your books aligned.</p>
+        </div>
+        <div className="financial-years-count" aria-live="polite">
+          <span>Periods on record</span>
           <strong>
             {loading
               ? "Loading years…"
@@ -299,7 +304,7 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
             </div>
           ) : null}
           {!loading && !loadError && years.length === 0 ? (
-            <div className="empty-state">
+            <div className="empty-state financial-years-empty-state">
               <p>No financial years have been created.</p>
               <p>Documents need an open financial year.</p>
             </div>
@@ -338,7 +343,9 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
                         </td>
                         <td>
                           {year.is_current ? (
-                            <span className="master-type-chip">Current</span>
+                            <span className="financial-year-current-chip">
+                              Current
+                            </span>
                           ) : (
                             <span className="financial-year-not-current">
                               —

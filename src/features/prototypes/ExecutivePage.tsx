@@ -1,12 +1,13 @@
 import type { Permission } from "../../shared/permissions";
-import { DashboardSummaryView } from "../shell/DashboardSummaryView";
+import { InsightsPage } from "../insights/InsightsPage";
 
 type Props = {
   companyId: string;
+  companyName?: string;
   permissions: Permission[];
   permissionsAvailable: boolean;
 };
 
 export function ExecutiveDashboardPage(props: Props) {
-  return <DashboardSummaryView {...props} view="executive" />;
+  return <InsightsPage {...props} />;
 }

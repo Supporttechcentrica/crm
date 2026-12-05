@@ -10,6 +10,7 @@ import {
 } from "./referenceDataSource";
 import { MockModeBanner } from "./MockModeBanner";
 import "./masters.css";
+import "./taxRates.css";
 
 type Props = { permissions: Permission[]; companyId: string };
 type TaxRateForm = {
@@ -103,6 +104,8 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
       (statusFilter === "all" ||
         (statusFilter === "active" ? row.is_active : !row.is_active)),
   );
+  const activeCount = rows.filter((row) => row.is_active).length;
+  const taxTypeCount = new Set(rows.map((row) => row.type)).size;
   const loading =
     !currentSourceState || (Boolean(source) && currentListState === null);
   const error = actionError || sourceError || currentListState?.error || "";
@@ -243,19 +246,40 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
   };
 
   return (
-    <section className="masters-page">
-      {manage && (
-        <div className="masters-page-toolbar">
+    <section className="masters-page party-list-page tax-rates-page">
+      <header className="tax-rates-header">
+        <div className="tax-rates-heading">
+          <span className="tax-rates-eyebrow">Tax master</span>
+          <h2>Manage tax rates</h2>
+          <p>Configure GST, cess, TDS, and TCS rates used by transactions.</p>
+        </div>
+        {manage && (
           <button
             type="button"
             className="primary-button"
             onClick={startCreate}
           >
+            <span aria-hidden="true">+</span>
             Add tax rate
           </button>
-        </div>
-      )}
+        )}
+      </header>
       <MockModeBanner />
+
+      <div className="tax-rates-overview" aria-label="Tax rate summary">
+        <div className="tax-rates-stat">
+          <span>Total rates</span>
+          <strong>{loading ? "—" : rows.length}</strong>
+        </div>
+        <div className="tax-rates-stat">
+          <span>Active</span>
+          <strong>{loading ? "—" : activeCount}</strong>
+        </div>
+        <div className="tax-rates-stat">
+          <span>Tax types</span>
+          <strong>{loading ? "—" : taxTypeCount}</strong>
+        </div>
+      </div>
 
       {error && (
         <div className="notice-box notice-error" role="alert">
@@ -422,71 +446,77 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
             </p>
           </div>
         ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Type</th>
-                  <th>Rate</th>
-                  <th>Effective from</th>
-                  <th>Effective to</th>
-                  <th>Status</th>
-                  {manage && <th>Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRows.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.name}</td>
-                    <td>
-                      <span className="master-type-chip">
-                        {row.type.toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="tax-rate-value">{row.rate}%</td>
-                    <td>
-                      {row.effective_from
-                        ? formatTaxDate(row.effective_from)
-                        : "—"}
-                    </td>
-                    <td>
-                      {row.effective_to ? formatTaxDate(row.effective_to) : "—"}
-                    </td>
-                    <td>
-                      <span
-                        className={`master-status ${row.is_active ? "is-active" : "is-archived"}`}
-                      >
-                        <span aria-hidden="true">
-                          {row.is_active ? "✓" : "—"}
-                        </span>
-                        {statusLabel(row.is_active)}
-                      </span>
-                    </td>
-                    {manage && (
-                      <td>
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => startEdit(row)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => setConfirmRow(row)}
-                          >
-                            {row.is_active ? "Archive" : "Restore"}
-                          </button>
-                        </div>
-                      </td>
-                    )}
+          <div className="party-table-card">
+            <div className="table-scroll">
+              <table className="masters-table party-masters-table tax-rates-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Rate</th>
+                    <th>Effective from</th>
+                    <th>Effective to</th>
+                    <th>Status</th>
+                    {manage && <th>Actions</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filteredRows.map((row) => (
+                    <tr key={row.id}>
+                      <td>{row.name}</td>
+                      <td>
+                        <span
+                          className={`master-type-chip tax-type-${row.type}`}
+                        >
+                          {row.type.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="tax-rate-value">{row.rate}%</td>
+                      <td>
+                        {row.effective_from
+                          ? formatTaxDate(row.effective_from)
+                          : "—"}
+                      </td>
+                      <td>
+                        {row.effective_to
+                          ? formatTaxDate(row.effective_to)
+                          : "—"}
+                      </td>
+                      <td>
+                        <span
+                          className={`master-status ${row.is_active ? "is-active" : "is-archived"}`}
+                        >
+                          <span aria-hidden="true">
+                            {row.is_active ? "✓" : "—"}
+                          </span>
+                          {statusLabel(row.is_active)}
+                        </span>
+                      </td>
+                      {manage && (
+                        <td>
+                          <div className="row-actions party-row-actions">
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              onClick={() => startEdit(row)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={`tax-row-ghost ${row.is_active ? "is-archive" : "is-restore"}`}
+                              onClick={() => setConfirmRow(row)}
+                            >
+                              {row.is_active ? "Archive" : "Restore"}
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

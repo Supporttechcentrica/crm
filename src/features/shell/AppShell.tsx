@@ -93,9 +93,8 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     items: [
       {
         label: "Insights",
-        to: "/prototypes/executive",
+        to: "/insights",
         icon: "insights",
-        prototype: true,
       },
     ],
   },
@@ -362,9 +361,9 @@ const pageDetails: Record<
     description: "Record daily transactions with precision and ease.",
     group: "Payments",
   },
-  "/prototypes/executive": {
+  "/insights": {
     title: "Insights",
-    description: "Transform financial insights into informed decisions.",
+    description: "Compare financial performance, working capital and risk.",
     group: "Reports",
   },
   "/members": {

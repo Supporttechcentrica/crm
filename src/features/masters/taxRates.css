@@ -1,0 +1,535 @@
+.tax-rates-page {
+  --tax-violet: #eeeaff;
+  --tax-violet-strong: #e3dcff;
+  --tax-sky: #e8f2ff;
+  --tax-mint: #e7f6ed;
+  --tax-amber: #fff3d8;
+  --tax-violet-ink: #5143bd;
+  --tax-mint-ink: #16704c;
+  --tax-amber-ink: #8d5b00;
+  --tax-active-pill-bg: #dcfce7;
+  --tax-active-pill-border: #22a05a;
+  --tax-active-pill-text: #12532f;
+  --tax-active-dot: #168a4b;
+  gap: 16px;
+}
+
+.tax-rates-header {
+  position: relative;
+  min-height: 124px;
+  overflow: hidden;
+  border-color: color-mix(
+    in srgb,
+    var(--tax-violet-ink) 24%,
+    var(--color-border)
+  );
+  background: linear-gradient(
+    112deg,
+    var(--tax-violet-strong) 0%,
+    var(--tax-sky) 54%,
+    var(--color-surface) 100%
+  );
+  box-shadow: 0 6px 18px rgb(34 36 66 / 6%);
+}
+
+.tax-rates-header::after {
+  position: absolute;
+  top: -72px;
+  right: 12%;
+  width: 184px;
+  height: 184px;
+  border: 1px solid color-mix(in srgb, var(--tax-violet-ink) 20%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tax-violet) 55%, transparent);
+  box-shadow:
+    0 0 0 18px color-mix(in srgb, var(--tax-sky) 48%, transparent),
+    0 0 0 36px color-mix(in srgb, var(--tax-mint) 35%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.tax-rates-heading,
+.tax-rates-header .primary-button {
+  position: relative;
+  z-index: 1;
+}
+
+.tax-rates-eyebrow {
+  width: fit-content;
+  margin-bottom: 2px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--tax-violet-ink) 22%, transparent);
+  border-radius: 999px;
+  color: var(--tax-violet-ink);
+  background: color-mix(in srgb, var(--tax-violet) 82%, var(--color-surface));
+  font-size: 9px;
+  letter-spacing: 0.11em;
+}
+
+.tax-rates-heading h2 {
+  font-size: 22px;
+  letter-spacing: -0.035em;
+}
+
+.tax-rates-heading p {
+  font-size: 12px;
+}
+
+.tax-rates-header .primary-button {
+  min-height: 42px;
+  padding-inline: 16px;
+  border-radius: 10px;
+  box-shadow: 0 4px 10px
+    color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+.tax-rates-header .primary-button > span {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.tax-rates-overview {
+  gap: 12px;
+}
+
+.tax-rates-stat {
+  position: relative;
+  min-height: 72px;
+  overflow: hidden;
+  padding: 13px 16px;
+  border-color: color-mix(
+    in srgb,
+    var(--tax-stat-ink) 22%,
+    var(--color-border)
+  );
+  border-top: 3px solid var(--tax-stat-ink);
+  background: var(--tax-stat-bg);
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.tax-rates-stat:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 7px 16px
+    color-mix(in srgb, var(--tax-stat-ink) 12%, transparent);
+}
+
+.tax-rates-stat:nth-child(1) {
+  --tax-stat-ink: var(--tax-violet-ink);
+  --tax-stat-bg: color-mix(
+    in srgb,
+    var(--tax-violet) 75%,
+    var(--color-surface)
+  );
+}
+
+.tax-rates-stat:nth-child(2) {
+  --tax-stat-ink: var(--tax-mint-ink);
+  --tax-stat-bg: color-mix(in srgb, var(--tax-mint) 78%, var(--color-surface));
+}
+
+.tax-rates-stat:nth-child(3) {
+  --tax-stat-ink: var(--tax-amber-ink);
+  --tax-stat-bg: color-mix(in srgb, var(--tax-amber) 78%, var(--color-surface));
+}
+
+.tax-rates-stat span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text);
+}
+
+.tax-rates-stat span::before {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--tax-stat-ink);
+  content: "";
+}
+
+.tax-rates-stat strong {
+  color: var(--tax-stat-ink);
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tax-rates-page .tax-rate-filter-bar {
+  gap: 12px;
+  padding: 13px 16px;
+  border-color: color-mix(in srgb, var(--color-info) 22%, var(--color-border));
+  background: color-mix(in srgb, var(--tax-sky) 65%, var(--color-surface));
+}
+
+.tax-rate-filter-bar label {
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tax-rate-filter-bar select {
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 9px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 12px;
+  text-transform: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.tax-rate-filter-bar select:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: var(--focus-ring);
+}
+
+.tax-rates-page .masters-table-panel {
+  border-color: var(--color-border);
+  border-radius: 14px;
+  box-shadow: 0 5px 16px rgb(24 31 50 / 5%);
+}
+
+.tax-rates-page .tax-rates-table th {
+  height: 44px;
+  padding: 8px 12px;
+  border-bottom-color: color-mix(
+    in srgb,
+    var(--tax-mint-ink) 18%,
+    var(--color-border)
+  );
+  color: var(--color-muted);
+  background: color-mix(in srgb, var(--tax-mint) 75%, var(--color-surface));
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+}
+
+.tax-rates-page .tax-rates-table td {
+  height: 54px;
+  border-bottom-color: color-mix(in srgb, var(--color-border) 84%, transparent);
+}
+
+.tax-rates-page .tax-rates-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.tax-rates-page .tax-rates-table tbody tr:hover {
+  background: color-mix(in srgb, var(--tax-sky) 52%, var(--color-surface));
+}
+
+.tax-rates-page .tax-rates-table td:first-child {
+  color: var(--color-text);
+  font-weight: 650;
+}
+
+.tax-rates-page .tax-rate-value {
+  color: var(--tax-violet-ink);
+  font-weight: 750;
+}
+
+.tax-rates-page .tax-type-gst,
+.tax-rates-page .tax-type-cess,
+.tax-rates-page .tax-type-tds,
+.tax-rates-page .tax-type-tcs {
+  border: 1px solid transparent;
+  padding: 4px 9px;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
+.tax-rates-page .tax-type-gst {
+  border-color: color-mix(in srgb, var(--color-info) 28%, var(--color-border));
+  color: var(--color-info);
+  background: var(--tax-sky);
+}
+
+.tax-rates-page .tax-type-cess {
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
+}
+
+.tax-rates-page .tax-type-tds {
+  border-color: color-mix(
+    in srgb,
+    var(--tax-violet-ink) 28%,
+    var(--color-border)
+  );
+  color: var(--tax-violet-ink);
+  background: var(--tax-violet);
+}
+
+.tax-rates-page .tax-type-tcs {
+  border-color: var(--color-success-border);
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+
+.tax-rates-page .master-status {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  min-height: 26px;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tax-rates-page .master-status.is-active {
+  border-color: var(--tax-active-pill-border);
+  color: var(--tax-active-pill-text);
+  background: var(--tax-active-pill-bg);
+  box-shadow: 0 2px 6px
+    color-mix(in srgb, var(--tax-active-pill-bg) 26%, transparent);
+  font-weight: 750;
+}
+
+.tax-rates-page .master-status.is-active > span {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--tax-active-dot) 72%, transparent);
+  border-radius: 50%;
+  color: transparent;
+  background: var(--tax-active-dot);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--tax-active-dot) 28%, transparent);
+  font-size: 0;
+}
+
+.tax-rates-page .master-status.is-archived {
+  border-color: var(--color-border);
+}
+
+.tax-rates-page .row-actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tax-rates-page .row-actions .secondary-button,
+.tax-rates-page .tax-row-ghost {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 650;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.tax-rates-page .row-actions .secondary-button {
+  border-color: color-mix(
+    in srgb,
+    var(--tax-violet-ink) 30%,
+    var(--color-border)
+  );
+  color: var(--tax-violet-ink);
+  background: color-mix(in srgb, var(--tax-violet) 76%, var(--color-surface));
+}
+
+.tax-rates-page .tax-row-ghost {
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+.tax-rates-page .tax-row-ghost.is-archive {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
+.tax-rates-page .tax-row-ghost.is-restore {
+  border-color: var(--color-success-border);
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+
+.tax-rates-page .row-actions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.tax-rates-page .tax-rates-form {
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-top: 4px solid var(--tax-violet-ink);
+  border-radius: 14px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--tax-violet) 58%, var(--color-surface)),
+    var(--color-surface) 116px
+  );
+  box-shadow: 0 5px 16px rgb(24 31 50 / 5%);
+}
+
+.tax-rates-form h2 {
+  margin: 0 0 15px;
+  color: var(--tax-violet-ink);
+  font-size: 17px;
+}
+
+.tax-rates-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tax-rates-form input:not([type="checkbox"]):not([type="radio"]),
+.tax-rates-form select {
+  min-height: 40px;
+  border-color: var(--color-border-strong);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+.tax-rates-form input:focus,
+.tax-rates-form select:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: var(--focus-ring);
+}
+
+.tax-rates-form .form-actions {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+@media (max-width: 720px) {
+  .tax-rates-header {
+    min-height: 0;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+  }
+
+  .tax-rates-header .primary-button {
+    align-self: stretch;
+  }
+
+  .tax-rates-overview {
+    gap: 8px;
+  }
+
+  .tax-rates-stat {
+    min-height: 58px;
+    padding: 10px 13px;
+  }
+
+  .tax-rates-page .tax-rate-filter-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    padding: 10px;
+  }
+
+  .tax-rates-page .tax-rates-form {
+    padding: 15px;
+  }
+}
+
+@media (max-width: 420px) {
+  .tax-rates-page .tax-rate-filter-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+:root[data-theme="dark"] .tax-rates-page {
+  --tax-violet: color-mix(
+    in srgb,
+    var(--color-accent-tint) 82%,
+    var(--color-surface)
+  );
+  --tax-violet-strong: color-mix(
+    in srgb,
+    var(--color-accent-tint) 95%,
+    var(--color-surface)
+  );
+  --tax-sky: color-mix(
+    in srgb,
+    var(--color-info-tint) 82%,
+    var(--color-surface)
+  );
+  --tax-mint: color-mix(
+    in srgb,
+    var(--color-success-tint) 82%,
+    var(--color-surface)
+  );
+  --tax-amber: color-mix(
+    in srgb,
+    var(--color-warning-tint) 82%,
+    var(--color-surface)
+  );
+  --tax-violet-ink: var(--color-accent-strong);
+  --tax-mint-ink: var(--color-success);
+  --tax-amber-ink: var(--color-warning);
+  --tax-active-pill-bg: #31d07c;
+  --tax-active-pill-border: #78f0a8;
+  --tax-active-pill-text: #06321d;
+  --tax-active-dot: #f1fff5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .tax-rates-page {
+    --tax-violet: color-mix(
+      in srgb,
+      var(--color-accent-tint) 82%,
+      var(--color-surface)
+    );
+    --tax-violet-strong: color-mix(
+      in srgb,
+      var(--color-accent-tint) 95%,
+      var(--color-surface)
+    );
+    --tax-sky: color-mix(
+      in srgb,
+      var(--color-info-tint) 82%,
+      var(--color-surface)
+    );
+    --tax-mint: color-mix(
+      in srgb,
+      var(--color-success-tint) 82%,
+      var(--color-surface)
+    );
+    --tax-amber: color-mix(
+      in srgb,
+      var(--color-warning-tint) 82%,
+      var(--color-surface)
+    );
+    --tax-violet-ink: var(--color-accent-strong);
+    --tax-mint-ink: var(--color-success);
+    --tax-amber-ink: var(--color-warning);
+    --tax-active-pill-bg: #31d07c;
+    --tax-active-pill-border: #78f0a8;
+    --tax-active-pill-text: #06321d;
+    --tax-active-dot: #f1fff5;
+  }
+}

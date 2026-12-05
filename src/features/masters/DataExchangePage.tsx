@@ -660,27 +660,29 @@ export default function DataExchangePage({
               </p>
             </div>
           </header>
-          {canExport ? (
-            <ExportControls
-              companyName={companyName}
-              disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
-              exportFile={exchange.exportFile}
-            />
-          ) : (
-            <p className="field-hint">
-              Export is unavailable without data_exchange.view permission.
-            </p>
-          )}
-          {canImport ? (
-            <ImportControls
-              disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
-              importFile={exchange.importFile}
-            />
-          ) : (
-            <p className="field-hint">
-              Import is unavailable without data_exchange.manage permission.
-            </p>
-          )}
+          <div className="exchange-card-content">
+            {canExport ? (
+              <ExportControls
+                companyName={companyName}
+                disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
+                exportFile={exchange.exportFile}
+              />
+            ) : (
+              <p className="field-hint">
+                Export is unavailable without data_exchange.view permission.
+              </p>
+            )}
+            {canImport ? (
+              <ImportControls
+                disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
+                importFile={exchange.importFile}
+              />
+            ) : (
+              <p className="field-hint">
+                Import is unavailable without data_exchange.manage permission.
+              </p>
+            )}
+          </div>
         </article>
       </div>
       <p className="notice-box exchange-policy-note">

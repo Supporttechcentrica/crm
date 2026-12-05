@@ -20,7 +20,7 @@ const permissions = [
   "approval.view",
 ] as const;
 
-describe("executive dashboard", () => {
+describe("Insights page", () => {
   beforeEach(() => {
     sessionStorage.setItem("finance-crm:token", "test-bearer");
     vi.stubGlobal(
@@ -45,7 +45,7 @@ describe("executive dashboard", () => {
     sessionStorage.clear();
   });
 
-  function renderExecutive(
+  function renderInsights(
     overrides: Partial<{
       companyId: string;
       pagePermissions: (typeof permissions)[number][];
@@ -56,6 +56,7 @@ describe("executive dashboard", () => {
       <MemoryRouter>
         <ExecutiveDashboardPage
           companyId={overrides.companyId ?? "company-1"}
+          companyName="Acme Retail"
           permissions={overrides.pagePermissions ?? [...permissions]}
           permissionsAvailable={overrides.permissionsAvailable ?? true}
         />
@@ -63,44 +64,43 @@ describe("executive dashboard", () => {
     );
   }
 
-  it("restores the executive layout while rendering live API values", async () => {
-    const { container } = renderExecutive();
+  it("renders supported analysis with explicit period and balance context", async () => {
+    const { container } = renderInsights();
 
     expect(await screen.findByText("Acme Retail")).toBeVisible();
-    expect(container.querySelector(".executive-kpi-grid")).toBeInTheDocument();
+    expect(container.querySelector(".ins-presets")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Performance" })).toBeVisible();
     expect(
-      screen.getByRole("group", { name: "Executive reporting period" }),
+      screen.getByRole("heading", { name: "Billed sales and collections" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("heading", { name: "Financial Flow" }),
+      screen.getByRole("heading", { name: "Working capital quality" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("group", {
-        name: "Billed sales and collections over time",
-      }),
+      screen.getByRole("heading", { name: "Controls and obligations" }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Top customers by outstanding" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Compliance overview" }),
-    ).toBeVisible();
-    expect(screen.queryByLabelText("From")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Billed sales/ })).toBeVisible();
+    expect(container.querySelector(".ins-trend-svg")).toHaveAttribute(
+      "role",
+      "img",
+    );
 
-    fireEvent.click(screen.getByText("View exact values"));
-    const trendValues = screen.getByRole("region", {
-      name: "Financial flow values",
+    fireEvent.click(screen.getByText("View as table"));
+    const trendTable = screen.getByRole("table", {
+      name: "Billed sales and collections by period, in rupees.",
     });
-    expect(within(trendValues).getByText("₹ 400.00")).toBeVisible();
-    expect(within(trendValues).getByText("₹ 200.00")).toBeVisible();
-    expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
+    expect(within(trendTable).getByText("₹ 400.00")).toBeVisible();
+    expect(within(trendTable).getByText("₹ 200.00")).toBeVisible();
   });
 
-  it("maps executive period selections to supported date filters", async () => {
-    renderExecutive();
+  it("maps period and custom range selections to supported date filters", async () => {
+    renderInsights();
     await screen.findByText("Acme Retail");
 
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "This quarter" }),
+      ).toBeEnabled();
+    });
     fireEvent.click(screen.getByRole("button", { name: "This quarter" }));
     await waitFor(() => {
       const calls = vi.mocked(fetch).mock.calls;
@@ -109,41 +109,51 @@ describe("executive dashboard", () => {
       expect(String(input)).toContain("to_date=2026-11-27");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Financial year" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "2026-11-01" },
+    });
+    fireEvent.change(screen.getByLabelText("To"), {
+      target: { value: "2026-11-15" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply range" }));
+
     await waitFor(() => {
       const calls = vi.mocked(fetch).mock.calls;
-      const [input, init] = calls[calls.length - 1];
-      expect(String(input)).toContain("from_date=2026-04-01");
-      expect(String(input)).toContain("financial_year_id=fy-2026");
-      expect(new Headers(init?.headers).get("X-Company-ID")).toBe("company-1");
+      const [input] = calls[calls.length - 1];
+      expect(String(input)).toContain("from_date=2026-11-01");
+      expect(String(input)).toContain("to_date=2026-11-15");
+      expect(String(input)).toContain("as_of_date=2026-11-15");
+      expect(String(input)).toContain("include_all_financial_years=true");
     });
   });
 
   it("shows unsupported compliance data as unavailable, not fabricated", async () => {
-    renderExecutive();
+    renderInsights();
 
     expect(await screen.findByText("Acme Retail")).toBeVisible();
+    expect(screen.getByText("Compliance obligations")).toBeVisible();
     expect(
-      screen.getByText(/This data is not available from the backend yet/),
-    ).toBeVisible();
-    expect(screen.queryByText(/Sample Customer/)).not.toBeInTheDocument();
+      screen.getAllByText(/This data is not available from the backend yet/),
+    ).not.toHaveLength(0);
     expect(screen.queryByText(/Filed \(sample\)/)).not.toBeInTheDocument();
   });
 
   it("does not make the report request without its route permission", () => {
-    renderExecutive({ pagePermissions: ["sales.view"] });
+    renderInsights({ pagePermissions: ["sales.view"] });
     expect(screen.getByText(/accounting\.report\.view/)).toBeVisible();
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("reloads when the selected company changes", async () => {
-    const { rerender } = renderExecutive();
+    const { rerender } = renderInsights();
     await screen.findByText("Acme Retail");
 
     rerender(
       <MemoryRouter>
         <ExecutiveDashboardPage
           companyId="company-2"
+          companyName="Acme Retail"
           permissions={[...permissions]}
           permissionsAvailable
         />
@@ -156,6 +166,5 @@ describe("executive dashboard", () => {
         new Headers(calls[calls.length - 1][1]?.headers).get("X-Company-ID"),
       ).toBe("company-2");
     });
-    expect(screen.getByText("Acme Retail")).toBeVisible();
   });
 });

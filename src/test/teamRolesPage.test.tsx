@@ -154,6 +154,47 @@ describe("team screen", () => {
     expect(screen.getByText("No role assigned")).toBeVisible();
   });
 
+  it("uses distinct tones for super admin, admin, and accountant roles", async () => {
+    teamMocks.listMembers.mockResolvedValueOnce({
+      data: [
+        {
+          id: "super-admin",
+          name: "Platform Lead",
+          email: "super-admin@example.test",
+          role: "super_admin",
+        },
+        {
+          id: "admin",
+          name: "Workspace Admin",
+          email: "admin@example.test",
+          role: "admin",
+        },
+        {
+          id: "accountant",
+          name: "Finance Member",
+          email: "accountant@example.test",
+          role: "accountant",
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 3,
+    });
+
+    renderTeam();
+
+    expect(await screen.findByText("Super Admin")).toHaveClass(
+      "team-role-chip",
+      "is-super-admin",
+    );
+    expect(screen.getByText("Admin")).toHaveClass("team-role-chip", "is-admin");
+    expect(screen.getByText("Accountant")).toHaveClass(
+      "team-role-chip",
+      "is-accountant",
+    );
+  });
+
   it("shows an empty state without requesting data when no company is selected", async () => {
     renderTeam(["members.view"], "");
     expect(await screen.findByText("No team members found.")).toBeVisible();

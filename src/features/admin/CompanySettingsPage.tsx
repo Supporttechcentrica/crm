@@ -220,6 +220,14 @@ export function CompanySettingsPage({
   const canView =
     can("company.view", permissions) || can("company.manage", permissions);
   const canManage = can("company.manage", permissions);
+  const canViewDepositSetup = permissions.some((permission) =>
+    [
+      "accounting.view",
+      "accounting.manage",
+      "payment.view",
+      "payment.manage",
+    ].includes(permission),
+  );
   const sessionToken = sessionStorage.getItem("finance-crm:token");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const requestKey = JSON.stringify([companyId, loadAttempt]);
@@ -232,6 +240,10 @@ export function CompanySettingsPage({
   const loadError = currentLoad?.error ?? "";
   const states = currentLoad?.states ?? [];
   const stateError = currentLoad?.stateError ?? "";
+  const companyDisplayName =
+    profile?.trade_name?.trim() ||
+    profile?.legal_name ||
+    (loading ? "Loading company…" : "Company workspace");
   const [form, setForm] = useState<ProfileForm>(emptyProfile);
   const profileDirty =
     profile !== null &&
@@ -590,20 +602,59 @@ export function CompanySettingsPage({
 
   return (
     <section className="masters-page company-settings-page">
-      <div className="masters-page-toolbar">
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={() => {
-            setShowNewCompanyForm((current) => !current);
-            setNewCompanyError("");
-            setNewCompanyNotice("");
-          }}
-          disabled={newCompanyBusy}
-        >
-          {showNewCompanyForm ? "Cancel" : "Create company"}
-        </button>
-      </div>
+      <header className="company-settings-hero">
+        <div className="company-settings-hero-copy">
+          <span className="company-settings-hero-kicker">
+            Workspace control room
+          </span>
+          <h1>Company settings</h1>
+          <p>
+            Shape your business identity, payment details, and customer-facing
+            invoices.
+          </p>
+        </div>
+        <div className="company-settings-hero-actions">
+          <div className="company-settings-company-mark" aria-hidden="true">
+            {companyDisplayName.slice(0, 1).toLocaleUpperCase()}
+          </div>
+          <div className="company-settings-company-context">
+            <span>Active company</span>
+            <strong>{companyDisplayName}</strong>
+          </div>
+          <button
+            type="button"
+            className="secondary-button company-settings-create-button"
+            onClick={() => {
+              setShowNewCompanyForm((current) => !current);
+              setNewCompanyError("");
+              setNewCompanyNotice("");
+            }}
+            disabled={newCompanyBusy}
+          >
+            <span aria-hidden="true">{showNewCompanyForm ? "×" : "+"}</span>
+            {showNewCompanyForm ? "Cancel" : "Create company"}
+          </button>
+        </div>
+      </header>
+
+      {!loading && !loadError && profile ? (
+        <nav className="company-settings-nav" aria-label="Company settings">
+          <a href="#company-profile">
+            <span>01</span>Business identity
+          </a>
+          <a href="#company-payment">
+            <span>02</span>Payment details
+          </a>
+          {canViewDepositSetup ? (
+            <a href="#company-deposit-accounts">
+              <span>03</span>Deposit accounts
+            </a>
+          ) : null}
+          <a href="#company-branding">
+            <span>{canViewDepositSetup ? "04" : "03"}</span>Invoice branding
+          </a>
+        </nav>
+      ) : null}
 
       {newCompanyNotice ? (
         <p className="notice-box" role="status">
@@ -627,11 +678,14 @@ export function CompanySettingsPage({
       ) : null}
       {showNewCompanyForm ? (
         <form
-          className="panel master-form company-settings-form"
+          className="panel master-form company-settings-form company-create-form"
           onSubmit={submitNewCompany}
         >
           <div className="company-settings-section-heading">
             <div>
+              <span className="company-settings-section-kicker">
+                New workspace
+              </span>
               <h2>Create another company</h2>
               <p>
                 The new company will belong to your account and become the
@@ -775,11 +829,15 @@ export function CompanySettingsPage({
       {!loading && !loadError && profile ? (
         <>
           <form
-            className="panel master-form company-settings-form"
+            id="company-profile"
+            className="panel master-form company-settings-form company-profile-form"
             onSubmit={saveProfile}
           >
             <div className="company-settings-section-heading">
               <div>
+                <span className="company-settings-section-kicker">
+                  Legal entity · 01
+                </span>
                 <h2>Business identity</h2>
                 <p>These details appear on invoices and company records.</p>
               </div>
@@ -935,11 +993,15 @@ export function CompanySettingsPage({
           </form>
 
           <form
+            id="company-payment"
             className="panel master-form company-payment-form"
             onSubmit={savePaymentDetails}
           >
             <div className="company-settings-section-heading">
               <div>
+                <span className="company-settings-section-kicker">
+                  Payouts &amp; banking · 02
+                </span>
                 <h2>Payment details</h2>
                 <p>
                   These details are available to customers on your invoices.
@@ -1000,23 +1062,27 @@ export function CompanySettingsPage({
             ) : null}
           </form>
 
-          {permissions.some((permission) =>
-            [
-              "accounting.view",
-              "accounting.manage",
-              "payment.view",
-              "payment.manage",
-            ].includes(permission),
-          ) ? (
-            <DepositAccountSetup
-              companyId={companyId}
-              permissions={permissions}
-            />
+          {canViewDepositSetup ? (
+            <div
+              id="company-deposit-accounts"
+              className="company-deposit-wrapper"
+            >
+              <DepositAccountSetup
+                companyId={companyId}
+                permissions={permissions}
+              />
+            </div>
           ) : null}
 
-          <form className="panel master-form company-logo-form">
+          <form
+            id="company-branding"
+            className="panel master-form company-logo-form"
+          >
             <div className="company-settings-section-heading">
               <div>
+                <span className="company-settings-section-kicker">
+                  Customer-facing · {canViewDepositSetup ? "04" : "03"}
+                </span>
                 <h2>Invoice branding</h2>
                 <p>Upload PNG, JPEG, GIF, or WebP images up to 5 MB.</p>
               </div>

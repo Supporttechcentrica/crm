@@ -7,8 +7,11 @@ import {
 
 type SummaryResult = {
   key: string;
+  companyId: string;
   data?: DashboardSummary;
   error?: string;
+  lastGood?: DashboardSummary;
+  initialData?: DashboardSummary;
 };
 
 export function useDashboardSummary(
@@ -26,16 +29,35 @@ export function useDashboardSummary(
     const controller = new AbortController();
     void getDashboardSummary(companyId, filters, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ key: requestKey, data });
+        if (!controller.signal.aborted) {
+          setResult((previous) => {
+            const sameCompany = previous?.companyId === companyId;
+            return {
+              key: requestKey,
+              companyId,
+              data,
+              lastGood: data,
+              initialData: sameCompany ? (previous.initialData ?? data) : data,
+            };
+          });
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setResult({
-            key: requestKey,
-            error:
-              error instanceof Error
-                ? error.message
-                : "The dashboard summary could not be loaded.",
+          setResult((previous) => {
+            const sameCompany = previous?.companyId === companyId;
+            return {
+              key: requestKey,
+              companyId,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "The dashboard summary could not be loaded.",
+              lastGood: sameCompany
+                ? (previous.data ?? previous.lastGood)
+                : undefined,
+              initialData: sameCompany ? previous.initialData : undefined,
+            };
           });
         }
       });
@@ -45,6 +67,12 @@ export function useDashboardSummary(
   return {
     data: currentResult?.data,
     error: currentResult?.error,
+    lastGood:
+      result?.companyId === companyId
+        ? (result.data ?? result.lastGood)
+        : undefined,
+    initialData:
+      result?.companyId === companyId ? result.initialData : undefined,
     loading: enabled && Boolean(companyId) && currentResult === null,
     retry: () => setReload((value) => value + 1),
   };

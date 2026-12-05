@@ -231,10 +231,7 @@ describe("ui foundations", () => {
       "/accounting/journals",
       "Record daily transactions with precision and ease.",
     ],
-    [
-      "/prototypes/executive",
-      "Transform financial insights into informed decisions.",
-    ],
+    ["/insights", "Compare financial performance, working capital and risk."],
   ])("shows the requested page description on %s", (path, description) => {
     render(
       <MemoryRouter initialEntries={[path]}>

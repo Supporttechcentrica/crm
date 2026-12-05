@@ -137,6 +137,29 @@ function NoViewPermission() {
     </section>
   );
 }
+
+function teamRoleTone(role: string | null): string {
+  switch (role?.trim().toLocaleLowerCase().replace(/[_-]+/g, " ")) {
+    case "super admin":
+      return "is-super-admin";
+    case "admin":
+      return "is-admin";
+    case "account":
+    case "accountant":
+      return "is-accountant";
+    default:
+      return "";
+  }
+}
+
+function formatTeamRole(role: string | null): string {
+  if (!role?.trim()) return "No role assigned";
+  return role
+    .trim()
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
+}
+
 export function TeamPage({ permissions, companyId, currentUserId }: Props) {
   const canView = can("members.view", permissions);
   const canManage = can("members.manage", permissions);
@@ -241,30 +264,37 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
   return (
     <section className="masters-page team-page">
       <div className="team-page-header">
-        <div>
+        <div className="team-page-intro">
           <span className="team-page-eyebrow">Company access</span>
-          <strong>
-            {list.loading
-              ? "Loading members…"
-              : `${list.total} ${list.total === 1 ? "member" : "members"}`}
-          </strong>
+          <h1>Team &amp; access</h1>
+          <p>Manage the people and roles that can access your workspace.</p>
         </div>
-        {canManage ? (
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() => {
-              setMutationError(null);
-              setNewName("");
-              setNewEmail("");
-              setNewRole("viewer");
-              setDialog({ kind: "invite" });
-            }}
-          >
-            <span aria-hidden="true">+</span>
-            Invite member
-          </button>
-        ) : null}
+        <div className="team-page-header-actions">
+          <div className="team-member-count" aria-live="polite">
+            <span>Workspace members</span>
+            <strong>
+              {list.loading
+                ? "Loading members…"
+                : `${list.total} ${list.total === 1 ? "member" : "members"}`}
+            </strong>
+          </div>
+          {canManage ? (
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => {
+                setMutationError(null);
+                setNewName("");
+                setNewEmail("");
+                setNewRole("viewer");
+                setDialog({ kind: "invite" });
+              }}
+            >
+              <span aria-hidden="true">+</span>
+              Invite member
+            </button>
+          ) : null}
+        </div>
       </div>
       <MockModeBanner />
       {notice && <p role="status">{notice}</p>}
@@ -276,7 +306,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
       ) : list.loading ? (
         <p role="status">Loading team members…</p>
       ) : list.members.length === 0 ? (
-        <p className="empty-state">No team members found.</p>
+        <p className="empty-state team-empty-state">No team members found.</p>
       ) : (
         <div className="panel team-table-card">
           <div className="team-table-card-header">
@@ -311,8 +341,10 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                       </td>
                       <td>{member.email}</td>
                       <td>
-                        <span className="master-type-chip">
-                          {member.role ?? "No role assigned"}
+                        <span
+                          className={`master-type-chip team-role-chip ${teamRoleTone(member.role)}`}
+                        >
+                          {formatTeamRole(member.role)}
                         </span>
                       </td>
                       {canManage && (
@@ -320,6 +352,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                           <div className="team-actions">
                             <button
                               type="button"
+                              className="team-action-button is-role"
                               disabled={protectedRow}
                               title={
                                 protectedRow
@@ -333,6 +366,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                             </button>
                             <button
                               type="button"
+                              className="team-action-button is-danger"
                               disabled={protectedRow}
                               title={
                                 protectedRow
@@ -349,6 +383,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
                             </button>
                             <button
                               type="button"
+                              className="team-action-button is-password"
                               disabled={protectedRow}
                               title={
                                 protectedRow
