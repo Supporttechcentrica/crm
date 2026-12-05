@@ -202,6 +202,10 @@ function initials(name?: string | null): string {
   );
 }
 
+function isZeroAmount(value: unknown): boolean {
+  return Number.parseFloat(String(value ?? "")) === 0;
+}
+
 function splitDateTime(value?: string | null): { date: string; time: string } {
   const full = fullDateTime(value);
   if (full === "—") return { date: "—", time: "" };
@@ -1626,20 +1630,35 @@ export function JournalFormPage({
     );
   };
 
+  const lineCount = draft.lines.length;
+  const documentLabel = record?.document_number ?? null;
+
   return (
     <section className="journal-vouchers">
       <DraftNavigationGuard dirty={dirty} />
-      <div className="jv-page-heading">
-        <div>
-          <h2>
-            {currentId ? "Edit journal voucher" : "Create journal voucher"}
-          </h2>
-          <p>Save a draft first; posting is a separate, irreversible action.</p>
+      <header className="jv-page-heading jv-entry-head">
+        <div className="jv-entry-title">
+          <nav className="jv-crumbs" aria-label="Breadcrumb">
+            <Link to="/accounting/journals">Journal vouchers</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">
+              {currentId ? "Edit draft" : "New voucher"}
+            </span>
+          </nav>
+          <div className="jv-entry-title-row">
+            <h2>
+              {currentId ? "Edit journal voucher" : "Create journal voucher"}
+            </h2>
+            {documentLabel ? (
+              <span className="jv-docno">{documentLabel}</span>
+            ) : null}
+            {statusChip("draft")}
+          </div>
         </div>
-        <Link className="secondary-button" to="/accounting/journals">
-          All vouchers
-        </Link>
-      </div>
+        <p className="jv-entry-note">
+          Save a draft first. Posting is a separate action and cannot be undone.
+        </p>
+      </header>
 
       {error ? (
         <div
@@ -1723,11 +1742,14 @@ export function JournalFormPage({
         </div>
       ) : null}
 
-      <form className="jv-form" onSubmit={submit} noValidate>
-        <div className="jv-card">
-          <div className="jv-form-grid">
+      <form className="jv-form jv-entry-form" onSubmit={submit} noValidate>
+        <section className="jv-panel" aria-labelledby="jv-details-heading">
+          <div className="jv-panel-head">
+            <h3 id="jv-details-heading">Voucher details</h3>
+          </div>
+          <div className="jv-panel-body jv-details-grid">
             <label htmlFor="jv-financial-year">
-              Financial year
+              <span className="jv-label">Financial year</span>
               {currentId ? (
                 <input
                   id="jv-financial-year"
@@ -1759,7 +1781,7 @@ export function JournalFormPage({
                   ))}
                 </select>
               )}
-              <small id="jv-financial-year-help">
+              <small id="jv-financial-year-help" className="jv-hint">
                 The financial year cannot be changed after the draft is created.
               </small>
               <FieldError
@@ -1768,7 +1790,7 @@ export function JournalFormPage({
               />
             </label>
             <label htmlFor="jv-entry-date">
-              Entry date
+              <span className="jv-label">Entry date</span>
               <input
                 id="jv-entry-date"
                 type="date"
@@ -1780,7 +1802,12 @@ export function JournalFormPage({
                 aria-describedby="jv-entry-date-help jv-error-entry-date"
                 disabled={readOnly}
               />
-              <small id="jv-entry-date-help">
+              <small
+                id="jv-entry-date-help"
+                className={
+                  yearDateState === false ? "jv-hint jv-field-warn" : "jv-hint"
+                }
+              >
                 {yearDateState === false
                   ? "This date is outside the selected financial year; the server may reject it."
                   : "Use the accounting date for this voucher."}
@@ -1791,7 +1818,7 @@ export function JournalFormPage({
               />
             </label>
             <label htmlFor="jv-payment-method">
-              Payment method
+              <span className="jv-label">Payment method</span>
               <select
                 id="jv-payment-method"
                 value={draft.payment_method}
@@ -1818,7 +1845,7 @@ export function JournalFormPage({
                   </option>
                 ))}
               </select>
-              <small id="jv-payment-method-help">
+              <small id="jv-payment-method-help" className="jv-hint">
                 Optional. Choose an active company payment method.
               </small>
               {paymentMethodsError ? (
@@ -1831,8 +1858,25 @@ export function JournalFormPage({
                 message={errors.payment_method}
               />
             </label>
-            <label htmlFor="jv-name">
-              Voucher name
+            <label htmlFor="jv-reference">
+              <span className="jv-label">Reference</span>
+              <input
+                id="jv-reference"
+                value={draft.reference}
+                maxLength={100}
+                onChange={(event) =>
+                  updateField("reference", event.currentTarget.value)
+                }
+                aria-describedby="jv-reference-help jv-error-reference"
+                readOnly={readOnly}
+              />
+              <small id="jv-reference-help" className="jv-hint">
+                Optional source reference.
+              </small>
+              <FieldError id="jv-error-reference" message={errors.reference} />
+            </label>
+            <label htmlFor="jv-name" className="jv-span-2">
+              <span className="jv-label">Voucher name</span>
               <input
                 id="jv-name"
                 value={draft.name}
@@ -1844,32 +1888,17 @@ export function JournalFormPage({
                 aria-describedby="jv-name-help jv-error-name"
                 readOnly={readOnly}
               />
-              <small id="jv-name-help">
+              <small id="jv-name-help" className="jv-hint">
                 Use a short name to identify this voucher in the list.
               </small>
               <FieldError id="jv-error-name" message={errors.name} />
             </label>
-            <label htmlFor="jv-reference">
-              Reference
-              <input
-                id="jv-reference"
-                value={draft.reference}
-                maxLength={100}
-                onChange={(event) =>
-                  updateField("reference", event.currentTarget.value)
-                }
-                aria-describedby="jv-reference-help jv-error-reference"
-                readOnly={readOnly}
-              />
-              <small id="jv-reference-help">Optional source reference.</small>
-              <FieldError id="jv-error-reference" message={errors.reference} />
-            </label>
-            <label htmlFor="jv-narration" className="jv-narration-field">
-              Narration
+            <label htmlFor="jv-narration" className="jv-span-2">
+              <span className="jv-label">Narration</span>
               <textarea
                 id="jv-narration"
                 value={draft.narration}
-                rows={3}
+                rows={1}
                 maxLength={1000}
                 onChange={(event) =>
                   updateField("narration", event.currentTarget.value)
@@ -1878,75 +1907,23 @@ export function JournalFormPage({
                 aria-describedby="jv-narration-help jv-error-narration"
                 readOnly={readOnly}
               />
-              <small id="jv-narration-help">
+              <small id="jv-narration-help" className="jv-hint">
                 Explain the business purpose of this journal entry.
               </small>
               <FieldError id="jv-error-narration" message={errors.narration} />
             </label>
           </div>
-        </div>
+        </section>
 
-        <div className="jv-card">
-          <div className="jv-section-heading">
-            <div>
-              <h3>Supporting document</h3>
-              <p>Optional. PDF, JPEG, or PNG, up to 10 MB.</p>
-            </div>
-          </div>
-          <label htmlFor="jv-document-file">
-            Attachment
-            <input
-              id="jv-document-file"
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0] ?? null;
-                const fileError = file ? journalDocumentFileError(file) : null;
-                setAttachmentFile(fileError ? null : file);
-                setAttachmentError(fileError ?? "");
-                if (fileError) event.currentTarget.value = "";
-                setError(null);
-              }}
-              disabled={readOnly || busy}
-              aria-describedby="jv-document-help jv-document-error"
-            />
-            <small id="jv-document-help">
-              Files are uploaded to this journal voucher when you save.
-            </small>
-            <small
-              id="jv-document-error"
-              className="jv-field-error"
-              role={attachmentError ? "alert" : undefined}
-            >
-              {attachmentError}
-            </small>
-          </label>
-          {attachmentFile ? (
-            <label htmlFor="jv-document-title">
-              Attachment title
-              <input
-                id="jv-document-title"
-                value={attachmentTitle}
-                maxLength={255}
-                onChange={(event) =>
-                  setAttachmentTitle(event.currentTarget.value)
-                }
-                disabled={readOnly || busy}
-              />
-            </label>
-          ) : null}
-          {attachmentFile ? (
-            <p className="jv-document-selected">
-              Selected file: {attachmentFile.name} (
-              {Math.ceil(attachmentFile.size / 1024)} KB)
-            </p>
-          ) : null}
-        </div>
-
-        <div className="jv-card">
-          <div className="jv-section-heading">
-            <div>
-              <h3>Voucher lines</h3>
+        <section
+          className="jv-panel jv-lines-panel"
+          aria-labelledby="jv-lines-heading"
+        >
+          <div className="jv-panel-head">
+            <div className="jv-panel-title">
+              <h3 id="jv-lines-heading">
+                Journal lines <span className="jv-count">{lineCount}</span>
+              </h3>
               <p>
                 Use active, non-group accounts. Optionally assign a vendor or
                 customer to each line.
@@ -1955,7 +1932,7 @@ export function JournalFormPage({
             <div className="jv-line-heading-actions">
               <button
                 type="button"
-                className="secondary-button"
+                className="secondary-button jv-btn-sm"
                 disabled={
                   readOnly || creatingAccount || draft.lines.length >= 100
                 }
@@ -1966,11 +1943,12 @@ export function JournalFormPage({
                   }))
                 }
               >
+                <JvIcon name="plus" />
                 Add line
               </button>
               <button
                 type="button"
-                className="secondary-button"
+                className="secondary-button jv-btn-sm"
                 onClick={() => {
                   setCreatingAccount(true);
                   setAccountCreateError("");
@@ -1981,24 +1959,26 @@ export function JournalFormPage({
               </button>
             </div>
           </div>
-          {errors.lines ? (
-            <FieldError id="jv-error-lines" message={errors.lines} />
-          ) : null}
-          {partyLoadError ? (
-            <div className="jv-alert is-error" role="alert">
-              <p>Vendor and customer choices could not be loaded.</p>
-              <p>{partyLoadError}</p>
-            </div>
-          ) : null}
-          {!partyLoadError && missingPartyControlAccounts ? (
-            <div className="jv-alert is-error" role="alert">
-              <p>
-                Party choices need the SYS-AR and SYS-AP control accounts.
-                Contact an accounting administrator to check the Chart of
-                Accounts.
-              </p>
-            </div>
-          ) : null}
+          <div className="jv-panel-notes">
+            {errors.lines ? (
+              <FieldError id="jv-error-lines" message={errors.lines} />
+            ) : null}
+            {partyLoadError ? (
+              <div className="jv-alert is-error" role="alert">
+                <p>Vendor and customer choices could not be loaded.</p>
+                <p>{partyLoadError}</p>
+              </div>
+            ) : null}
+            {!partyLoadError && missingPartyControlAccounts ? (
+              <div className="jv-alert is-error" role="alert">
+                <p>
+                  Party choices need the SYS-AR and SYS-AP control accounts.
+                  Contact an accounting administrator to check the Chart of
+                  Accounts.
+                </p>
+              </div>
+            ) : null}
+          </div>
           {creatingAccount ? (
             <div className="jv-create-account">
               <label htmlFor="jv-new-account-code">Account code</label>
@@ -2044,7 +2024,7 @@ export function JournalFormPage({
               <div className="jv-create-account-actions">
                 <button
                   type="button"
-                  className="secondary-button"
+                  className="secondary-button jv-btn-sm"
                   onClick={() => void submitAssetAccount()}
                   disabled={accountCreateBusy || readOnly}
                 >
@@ -2068,15 +2048,22 @@ export function JournalFormPage({
             <table className="jv-table jv-lines-table">
               <thead>
                 <tr>
-                  <th scope="col">Account</th>
+                  <th scope="col" className="jv-col-no">
+                    #
+                  </th>
+                  <th scope="col" className="jv-col-account">
+                    Account
+                  </th>
                   <th scope="col">Description</th>
-                  <th scope="col" className="jv-number-cell">
+                  <th scope="col" className="jv-number-cell jv-col-amount">
                     Debit (INR)
                   </th>
-                  <th scope="col" className="jv-number-cell">
+                  <th scope="col" className="jv-number-cell jv-col-amount">
                     Credit (INR)
                   </th>
-                  <th scope="col">Actions</th>
+                  <th scope="col" className="jv-col-actions">
+                    <span className="jv-sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -2118,85 +2105,192 @@ export function JournalFormPage({
                   />
                 ))}
               </tbody>
+              <tfoot>
+                <tr className={totals.balanced ? "is-balanced" : "is-unbalanced"}>
+                  <th scope="row" colSpan={3}>
+                    Total
+                  </th>
+                  <td className="jv-number-cell">
+                    {formatIndianRupees(totals.debit)}
+                  </td>
+                  <td className="jv-number-cell">
+                    {formatIndianRupees(totals.credit)}
+                  </td>
+                  <td />
+                </tr>
+                {!totals.balanced ? (
+                  <tr className="jv-diff-row">
+                    <th scope="row" colSpan={3}>
+                      Difference
+                    </th>
+                    <td className="jv-number-cell" colSpan={2}>
+                      {formatIndianRupees(totals.difference)}
+                    </td>
+                    <td />
+                  </tr>
+                ) : null}
+              </tfoot>
             </table>
           </div>
-        </div>
+          {record ? (
+            <div className="jv-server-totals" role="status">
+              <strong>Server totals</strong>
+              <span>Debit {formatIndianRupees(record.total_debit)}</span>
+              <span>Credit {formatIndianRupees(record.total_credit)}</span>
+              {record.document_number ? (
+                <span>Voucher {record.document_number}</span>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
 
-        <div
-          className={`jv-totals ${totals.balanced ? "is-balanced" : "is-unbalanced"}`}
+        <section
+          className="jv-panel jv-attach-panel"
+          aria-labelledby="jv-attachment-heading"
         >
-          <div>
-            <span>Total debit</span>
-            <strong>{formatIndianRupees(totals.debit)}</strong>
+          <div className="jv-panel-head">
+            <h3 id="jv-attachment-heading">Supporting document</h3>
+            <p>Optional. PDF, JPEG, or PNG, up to 10 MB.</p>
           </div>
-          <div>
-            <span>Total credit</span>
-            <strong>{formatIndianRupees(totals.credit)}</strong>
-          </div>
-          <div className="jv-balance-state" role="status">
-            <span>{totals.balanced ? "✓ Balanced" : `! ${totalsLabel}`}</span>
-            {!totals.balanced ? (
-              <small>Save is allowed; posting is disabled.</small>
+          <div className="jv-panel-body jv-attach-grid">
+            <label htmlFor="jv-document-file">
+              <span className="jv-label">Attachment</span>
+              <input
+                id="jv-document-file"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0] ?? null;
+                  const fileError = file
+                    ? journalDocumentFileError(file)
+                    : null;
+                  setAttachmentFile(fileError ? null : file);
+                  setAttachmentError(fileError ?? "");
+                  if (fileError) event.currentTarget.value = "";
+                  setError(null);
+                }}
+                disabled={readOnly || busy}
+                aria-describedby="jv-document-help jv-document-error"
+              />
+              <small id="jv-document-help" className="jv-inline-hint">
+                Files are uploaded to this journal voucher when you save.
+              </small>
+              <small
+                id="jv-document-error"
+                className="jv-field-error"
+                role={attachmentError ? "alert" : undefined}
+              >
+                {attachmentError}
+              </small>
+            </label>
+            {attachmentFile ? (
+              <label htmlFor="jv-document-title">
+                <span className="jv-label">Attachment title</span>
+                <input
+                  id="jv-document-title"
+                  value={attachmentTitle}
+                  maxLength={255}
+                  onChange={(event) =>
+                    setAttachmentTitle(event.currentTarget.value)
+                  }
+                  disabled={readOnly || busy}
+                />
+                <small className="jv-inline-hint jv-document-selected">
+                  Selected file: {attachmentFile.name} (
+                  {Math.ceil(attachmentFile.size / 1024)} KB)
+                </small>
+              </label>
             ) : null}
           </div>
-        </div>
-        {record ? (
-          <div className="jv-server-totals" role="status">
-            <strong>Server totals</strong>
-            <span>Debit {formatIndianRupees(record.total_debit)}</span>
-            <span>Credit {formatIndianRupees(record.total_credit)}</span>
-            {record.document_number ? (
-              <span>Voucher {record.document_number}</span>
-            ) : null}
-          </div>
-        ) : null}
+        </section>
 
-        <div className="jv-sticky-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={cancel}
-            disabled={busy}
+        {retryNotice(retry)}
+
+        <div className="jv-actionbar">
+          <div
+            className={`jv-balance ${totals.balanced ? "is-balanced" : "is-unbalanced"}`}
+            role="status"
           >
-            Cancel
-          </button>
-          {currentId && !approvalPending ? (
+            <span className="jv-balance-icon" aria-hidden="true">
+              <JvIcon name={totals.balanced ? "check" : "alert"} />
+            </span>
+            <div>
+              <strong>{totals.balanced ? "Balanced" : totalsLabel}</strong>
+              <small>
+                {totals.balanced
+                  ? "Debit and credit totals match."
+                  : "Save is allowed; posting is disabled."}
+              </small>
+            </div>
+          </div>
+          <div className="jv-actionbar-buttons">
+            {currentId && !approvalPending ? (
+              <button
+                type="button"
+                className="danger-button"
+                onClick={() => void handleDelete()}
+                disabled={readOnly || busy || retry.remaining > 0}
+              >
+                Delete draft
+              </button>
+            ) : null}
             <button
               type="button"
-              className="danger-button"
-              onClick={() => void handleDelete()}
-              disabled={readOnly || busy || retry.remaining > 0}
+              className="secondary-button"
+              onClick={cancel}
+              disabled={busy}
             >
-              Delete draft
+              Cancel
             </button>
-          ) : null}
-          <button
-            type="submit"
-            className="secondary-button"
-            disabled={
-              readOnly ||
-              busy ||
-              lookupsLoading ||
-              retry.remaining > 0 ||
-              (!years.length && !record?.financial_year)
-            }
-          >
-            {busy ? "Saving…" : "Save draft"}
-          </button>
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() => void handlePost()}
-            disabled={!postEnabled}
-          >
-            Post voucher
-          </button>
+            <button
+              type="submit"
+              className="secondary-button"
+              disabled={
+                readOnly ||
+                busy ||
+                lookupsLoading ||
+                retry.remaining > 0 ||
+                (!years.length && !record?.financial_year)
+              }
+            >
+              {busy ? "Saving…" : "Save draft"}
+            </button>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => void handlePost()}
+              disabled={!postEnabled}
+            >
+              Post voucher
+            </button>
+          </div>
         </div>
-        {retryNotice(retry)}
       </form>
     </section>
   );
 }
+
+type JvIconName = "plus" | "copy" | "trash" | "check" | "alert";
+
+function JvIcon({ name }: { name: JvIconName }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      {name === "plus" ? <path d="M8 3.5v9M3.5 8h9" /> : null}
+      {name === "copy" ? (
+        <>
+          <rect x="5.5" y="5.5" width="7" height="7" rx="1.5" />
+          <path d="M10.5 5.5V5A1.5 1.5 0 0 0 9 3.5H5A1.5 1.5 0 0 0 3.5 5v4A1.5 1.5 0 0 0 5 10.5h.5" />
+        </>
+      ) : null}
+      {name === "trash" ? (
+        <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8h6l.5-8M6.8 7v3.5M9.2 7v3.5" />
+      ) : null}
+      {name === "check" ? <path d="M3.5 8.5l3 3 6-6.5" /> : null}
+      {name === "alert" ? <path d="M8 4v5M8 11.5v.01" /> : null}
+    </svg>
+  );
+}
+
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   return (
@@ -2271,6 +2365,20 @@ function JournalLineEditor({
         ? `account:${line.account_id}`
         : "";
 
+  const rowClass =
+    [
+      isCompanyLine ? "is-locked" : "",
+      accountError ||
+      lineError ||
+      errors[`lines.${index}.debit`] ||
+      errors[`lines.${index}.credit`] ||
+      errors[`lines.${index}.description`]
+        ? "has-error"
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+
   const selectAccount = (value: string) => {
     if (value.startsWith("account:")) {
       onChange({
@@ -2292,7 +2400,8 @@ function JournalLineEditor({
   };
 
   return (
-    <tr>
+    <tr className={rowClass}>
+      <td className="jv-line-no">{index + 1}</td>
       <td>
         <label className="jv-sr-only" htmlFor={`jv-account-${index}`}>
           Account for line {index + 1}
@@ -2381,6 +2490,7 @@ function JournalLineEditor({
         <input
           id={`jv-description-${index}`}
           value={line.description}
+          placeholder="Description"
           maxLength={255}
           onChange={(event) =>
             onChange({ description: event.currentTarget.value })
@@ -2400,6 +2510,7 @@ function JournalLineEditor({
         <input
           id={`jv-debit-${index}`}
           inputMode="decimal"
+          placeholder="0.00"
           value={line.debit}
           onChange={(event) =>
             onChange(writeAmount(line, "debit", event.currentTarget.value))
@@ -2420,6 +2531,7 @@ function JournalLineEditor({
         <input
           id={`jv-credit-${index}`}
           inputMode="decimal"
+          placeholder="0.00"
           value={line.credit}
           onChange={(event) =>
             onChange(writeAmount(line, "credit", event.currentTarget.value))
@@ -2434,24 +2546,28 @@ function JournalLineEditor({
         />
       </td>
       <td className="jv-line-actions">
-        <button
-          type="button"
-          className="ghost-button"
-          onClick={onDuplicate}
-          disabled={disabled || isCompanyLine || !canDuplicate}
-          aria-label={`Duplicate line ${index + 1}`}
-        >
-          Duplicate
-        </button>
-        <button
-          type="button"
-          className="ghost-button"
-          onClick={onRemove}
-          disabled={disabled || isCompanyLine || !canRemove}
-          aria-label={`Remove line ${index + 1}`}
-        >
-          Remove
-        </button>
+        <div className="jv-line-actions-inner">
+          <button
+            type="button"
+            className="jv-icon-button"
+            onClick={onDuplicate}
+            disabled={disabled || isCompanyLine || !canDuplicate}
+            aria-label={`Duplicate line ${index + 1}`}
+            title="Duplicate line"
+          >
+            <JvIcon name="copy" />
+          </button>
+          <button
+            type="button"
+            className="jv-icon-button is-danger"
+            onClick={onRemove}
+            disabled={disabled || isCompanyLine || !canRemove}
+            aria-label={`Remove line ${index + 1}`}
+            title="Remove line"
+          >
+            <JvIcon name="trash" />
+          </button>
+        </div>
       </td>
     </tr>
   );
@@ -2831,16 +2947,19 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
   const detailBalance = entry.status === "draft" && !totalsBalanced;
   return (
     <section className="journal-vouchers">
-      <div className="jv-page-heading">
-        <div>
-          <p className="jv-eyebrow">Journal voucher</p>
-          <h2>{entry.document_number ?? "Draft"}</h2>
-          {statusChip(entry.status)}
+      <div className="jv-page-heading jv-detail-head">
+        <div className="jv-entry-title">
+          <nav className="jv-crumbs" aria-label="Breadcrumb">
+            <Link to="/accounting/journals">Journal vouchers</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Voucher</span>
+          </nav>
+          <div className="jv-entry-title-row">
+            <h2>{entry.document_number ?? "Draft"}</h2>
+            {statusChip(entry.status)}
+          </div>
         </div>
         <div className="jv-detail-actions">
-          <Link className="secondary-button" to="/accounting/journals">
-            Back to vouchers
-          </Link>
           {entry.status === "draft" && canManage && !approval ? (
             <>
               <Link
@@ -3042,7 +3161,9 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           <table className="jv-table">
             <thead>
               <tr>
-                <th scope="col">Line</th>
+                <th scope="col" className="jv-col-no">
+                  #
+                </th>
                 <th scope="col">Account</th>
                 <th scope="col">Type</th>
                 <th scope="col">Description</th>
@@ -3059,16 +3180,31 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                 <tr key={line.id ?? `${line.account_id}-${index}`}>
                   <td>{line.line_number ?? index + 1}</td>
                   <td>
-                    {line.account
-                      ? `${line.account.code} - ${line.account.name}`
-                      : line.account_id}
+                    {line.account ? (
+                      <>
+                        <span className="jv-acct-code">
+                          {line.account.code}
+                        </span>{" "}
+                        {line.account.name}
+                      </>
+                    ) : (
+                      line.account_id
+                    )}
                   </td>
-                  <td>{line.account?.type ?? "—"}</td>
+                  <td>
+                    <span className="jv-type-tag">
+                      {line.account?.type ?? "—"}
+                    </span>
+                  </td>
                   <td>{line.description || "—"}</td>
-                  <td className="jv-number-cell">
+                  <td
+                    className={`jv-number-cell${isZeroAmount(line.debit) ? " jv-zero" : ""}`}
+                  >
                     {formatIndianRupees(line.debit)}
                   </td>
-                  <td className="jv-number-cell">
+                  <td
+                    className={`jv-number-cell${isZeroAmount(line.credit) ? " jv-zero" : ""}`}
+                  >
                     {formatIndianRupees(line.credit)}
                   </td>
                 </tr>
