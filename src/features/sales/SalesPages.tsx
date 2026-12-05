@@ -823,6 +823,14 @@ const listIconPaths = {
   chevron: "M6 9l6 6 6-6",
   check: "M5 12l5 5 9-10",
   columns: "M4 4h16v16H4zM9.5 4v16M14.5 4v16",
+  view: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
+  payment:
+    "M4 7h15a2 2 0 012 2v10H5a3 3 0 01-3-3V6a3 3 0 013-3h14v4M16 12h5M18.5 15h.01",
+  email: "M3 5.5h18v13H3zM3 7l9 6.5L21 7",
+  whatsapp:
+    "M20.5 11.5a8.5 8.5 0 01-12.4 7.6L3 20l1.2-4A8.5 8.5 0 1120.5 11.5zM8.2 6.5c-.7-.5-1.5-.2-1.7.6l-.3 1.1c.9 4.1 4.1 7.3 8.2 8.2l1.1-.3c.8-.2 1.1-1 .6-1.7l-1.2-1.8-1.7 1c-1.8-.8-3.2-2.2-4-4l1-1.7z",
+  issue:
+    "M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 14l2 2 4-4",
   invoice:
     "M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h4",
   paid: "M9 12l2 2 4-4M12 21a9 9 0 100-18 9 9 0 000 18z",
@@ -1909,7 +1917,15 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       <InvoiceRowActionsMenu
                         label={`More actions for ${row.document_number ?? row.number ?? "draft"}`}
                       >
-                        <Link to={detailPath}>View details</Link>
+                        <Link to={detailPath}>
+                          <span
+                            className="invoice-action-icon is-view"
+                            aria-hidden="true"
+                          >
+                            <SvgIcon path={listIconPaths.view} size={16} />
+                          </span>
+                          View details
+                        </Link>
                         {row.document_type === "sales_invoice" &&
                         row.status === "issued" &&
                         receiptBalance !== undefined &&
@@ -1925,10 +1941,10 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             }
                           >
                             <span
-                              className="invoice-rupee-icon"
+                              className="invoice-action-icon is-payment"
                               aria-hidden="true"
                             >
-                              ₹
+                              <SvgIcon path={listIconPaths.payment} size={16} />
                             </span>
                             Record payment
                           </button>
@@ -1940,6 +1956,12 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             type="button"
                             onClick={() => setEmailDocument(row)}
                           >
+                            <span
+                              className="invoice-action-icon is-email"
+                              aria-hidden="true"
+                            >
+                              <SvgIcon path={listIconPaths.email} size={16} />
+                            </span>
                             Email invoice
                           </button>
                         ) : null}
@@ -1951,6 +1973,15 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             disabled={sharingDocumentId !== null}
                             onClick={() => void shareInvoiceViaWhatsApp(row)}
                           >
+                            <span
+                              className="invoice-action-icon is-whatsapp"
+                              aria-hidden="true"
+                            >
+                              <SvgIcon
+                                path={listIconPaths.whatsapp}
+                                size={16}
+                              />
+                            </span>
                             {sharingDocumentId === row.id
                               ? "Opening WhatsApp…"
                               : "Share via WhatsApp"}
@@ -1973,6 +2004,12 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             }
                             onClick={() => void issueDraft(row)}
                           >
+                            <span
+                              className="invoice-action-icon is-issue"
+                              aria-hidden="true"
+                            >
+                              <SvgIcon path={listIconPaths.issue} size={16} />
+                            </span>
                             {unexpectedAdminApproval
                               ? "Issue unavailable"
                               : pendingApproval
@@ -3859,10 +3896,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     () => taxRates.filter((rate) => rate.type === "gst"),
     [taxRates],
   );
-  const cessRates = useMemo(
-    () => taxRates.filter((rate) => rate.type === "cess"),
-    [taxRates],
-  );
   const taxRateIdForLine = (line: LineDraft) => {
     if (line.tax_rate_id) return line.tax_rate_id;
     if (!line.tax_rate) return "";
@@ -4354,7 +4387,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         description: line.description || undefined,
         discount_percent: line.discount_percent,
         tax_rate_id: line.tax_rate_id || undefined,
-        cess_rate_id: line.cess_rate_id || undefined,
+        ...(line.cess_rate_id ? { cess_rate_id: line.cess_rate_id } : {}),
         ...(includeTrackingDetails && trackingMode === "batch"
           ? {
               batch_number: line.batch_number.trim() || undefined,
@@ -4704,15 +4737,15 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     errors: number;
     meta?: string;
   }> = [
-    { id: "ib-section-details", label: "Details", errors: detailsErrorCount },
     {
       id: "ib-section-customer",
       label: "Customer & supply",
       errors: customerErrorCount,
     },
+    { id: "ib-section-details", label: "Details", errors: detailsErrorCount },
     {
       id: "ib-section-items",
-      label: "Lines",
+      label: "Products & Services",
       errors: lineErrorCount,
       meta: String(lines.length),
     },
@@ -4828,148 +4861,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         <div className="sx-builder-layout invoice-builder-columns">
           <div className="sx-builder-main invoice-builder-main">
             <section
-              id="ib-section-details"
-              className="sx-card invoice-card ib-section"
-              aria-labelledby="ib-details-title"
-            >
-              <div className="ib-section-head">
-                <span className="ib-step" aria-hidden="true">
-                  1
-                </span>
-                <div>
-                  <h2 id="ib-details-title">Invoice details</h2>
-                  <p>Document type, financial year, dates and reference.</p>
-                </div>
-                {detailsErrorCount > 0 ? (
-                  <span className="ib-badge-error">
-                    {detailsErrorCount} to fix
-                  </span>
-                ) : null}
-              </div>
-              <div className="ib-grid ib-grid-3">
-                <label className="sx-field ib-field">
-                  <span>Document type</span>
-                  <select
-                    value={documentType}
-                    disabled={Boolean(id)}
-                    aria-label="Document type"
-                    aria-describedby="sales-document-type-help"
-                    onChange={(event) => {
-                      if (isSalesDocumentCreationType(event.target.value))
-                        setDocumentType(event.target.value);
-                    }}
-                  >
-                    {documentTypeOptions.map((type) => (
-                      <option key={type} value={type}>
-                        {documentTypeLabel(type)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="sx-field ib-field">
-                  <span>Financial year</span>
-                  <select
-                    value={financialYearId}
-                    disabled={Boolean(id)}
-                    onChange={(event) => {
-                      setFinancialYearId(event.target.value);
-                      setStale(Boolean(savedDocument));
-                    }}
-                    required={!id}
-                  >
-                    {years.length === 0 ? (
-                      <option value="" disabled>
-                        {yearsLoading
-                          ? "Loading financial years…"
-                          : yearsLoadFailed
-                            ? "Could not load financial years"
-                            : "No open financial year"}
-                      </option>
-                    ) : null}
-                    {financialYearId &&
-                    !years.some((year) => year.id === financialYearId) ? (
-                      <option value={financialYearId}>{financialYearId}</option>
-                    ) : null}
-                    {years.map((year) => (
-                      <option key={year.id} value={year.id}>
-                        {year.name ?? year.id}
-                      </option>
-                    ))}
-                  </select>
-                  {fieldErrors.financial_year_id ? (
-                    <small className="sx-field-error">
-                      {fieldErrors.financial_year_id}
-                    </small>
-                  ) : null}
-                </label>
-                <label className="sx-field ib-field">
-                  <span>Copy</span>
-                  <select
-                    value={copyType}
-                    onChange={(event) => {
-                      setCopyType(
-                        event.target.value as
-                          "original" | "duplicate" | "triplicate",
-                      );
-                      setStale(Boolean(savedDocument));
-                    }}
-                  >
-                    <option value="original">Original</option>
-                    <option value="duplicate">Duplicate</option>
-                    <option value="triplicate">Triplicate</option>
-                  </select>
-                </label>
-                <label className="sx-field ib-field">
-                  <span>Document date</span>
-                  <input
-                    type="date"
-                    value={documentDate}
-                    max={dueDate || undefined}
-                    onChange={(event) => {
-                      setDocumentDate(event.target.value);
-                      setStale(Boolean(savedDocument));
-                    }}
-                    required
-                  />
-                </label>
-                <label className="sx-field ib-field">
-                  <span>Due date</span>
-                  <input
-                    type="date"
-                    min={documentDate}
-                    value={dueDate}
-                    onChange={(event) => {
-                      setDueDate(event.target.value);
-                      setStale(Boolean(savedDocument));
-                    }}
-                  />
-                </label>
-                <label className="sx-field ib-field">
-                  <span>Reference</span>
-                  <input
-                    value={reference}
-                    onChange={(event) => {
-                      setReference(event.target.value);
-                      setStale(Boolean(savedDocument));
-                    }}
-                  />
-                </label>
-              </div>
-              <p className="ib-hint" id="sales-document-type-help">
-                Create tax invoices, quotations, and proforma invoices here.
-                Orders, challans, returns, and credit notes come from conversion
-                flows; journal vouchers belong to accounting.
-              </p>
-            </section>
-
-            <section
               id="ib-section-customer"
               className="sx-card invoice-card ib-section ib-customer"
               aria-labelledby="ib-customer-title"
             >
               <div className="ib-section-head">
                 <span className="ib-step" aria-hidden="true">
-                  2
+                  1
                 </span>
                 <div>
                   <h2 id="ib-customer-title">Customer &amp; supply</h2>
@@ -5224,22 +5122,50 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     required
                   />
                 </label>
-                <label className="sx-field ib-field">
-                  <span>Supply category</span>
-                  <select
-                    value={supplyCategory}
-                    onChange={(event) => {
-                      setSupplyCategory(
-                        event.target.value as typeof supplyCategory,
-                      );
-                      setStale(Boolean(savedDocument));
-                    }}
-                  >
-                    <option value="domestic">Domestic</option>
-                    <option value="export">Export</option>
-                    <option value="sez">SEZ</option>
-                  </select>
-                </label>
+                <fieldset
+                  className="ib-supply-field ib-span-2"
+                  aria-describedby={
+                    fieldErrors.supply_category
+                      ? "ib-supply-category-error"
+                      : undefined
+                  }
+                >
+                  <legend>Supply category</legend>
+                  <div className="ib-supply-options">
+                    {(
+                      [
+                        ["domestic", "Domestic"],
+                        ["export", "Export"],
+                        ["sez", "SEZ"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <label
+                        key={value}
+                        className={`ib-supply-option${supplyCategory === value ? " is-selected" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="supply_category"
+                          value={value}
+                          checked={supplyCategory === value}
+                          onChange={() => {
+                            setSupplyCategory(value);
+                            setStale(Boolean(savedDocument));
+                          }}
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {fieldErrors.supply_category ? (
+                    <small
+                      id="ib-supply-category-error"
+                      className="sx-field-error"
+                    >
+                      {fieldErrors.supply_category}
+                    </small>
+                  ) : null}
+                </fieldset>
                 {needsWarehouse ? (
                   <label className="sx-field ib-field">
                     <span>Warehouse</span>
@@ -5384,6 +5310,141 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
             </section>
 
             <section
+              id="ib-section-details"
+              className="sx-card invoice-card ib-section"
+              aria-labelledby="ib-details-title"
+            >
+              <div className="ib-section-head">
+                <span className="ib-step" aria-hidden="true">
+                  2
+                </span>
+                <div>
+                  <h2 id="ib-details-title">Invoice details</h2>
+                  <p>Document type, financial year, dates and reference.</p>
+                </div>
+                {detailsErrorCount > 0 ? (
+                  <span className="ib-badge-error">
+                    {detailsErrorCount} to fix
+                  </span>
+                ) : null}
+              </div>
+              <div className="ib-grid ib-grid-3">
+                <label className="sx-field ib-field">
+                  <span>Document type</span>
+                  <select
+                    value={documentType}
+                    disabled={Boolean(id)}
+                    aria-label="Document type"
+                    aria-describedby="sales-document-type-help"
+                    onChange={(event) => {
+                      if (isSalesDocumentCreationType(event.target.value))
+                        setDocumentType(event.target.value);
+                    }}
+                  >
+                    {documentTypeOptions.map((type) => (
+                      <option key={type} value={type}>
+                        {documentTypeLabel(type)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="sx-field ib-field">
+                  <span>Financial year</span>
+                  <select
+                    value={financialYearId}
+                    disabled={Boolean(id)}
+                    onChange={(event) => {
+                      setFinancialYearId(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                    required={!id}
+                  >
+                    {years.length === 0 ? (
+                      <option value="" disabled>
+                        {yearsLoading
+                          ? "Loading financial years…"
+                          : yearsLoadFailed
+                            ? "Could not load financial years"
+                            : "No open financial year"}
+                      </option>
+                    ) : null}
+                    {financialYearId &&
+                    !years.some((year) => year.id === financialYearId) ? (
+                      <option value={financialYearId}>{financialYearId}</option>
+                    ) : null}
+                    {years.map((year) => (
+                      <option key={year.id} value={year.id}>
+                        {year.name ?? year.id}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.financial_year_id ? (
+                    <small className="sx-field-error">
+                      {fieldErrors.financial_year_id}
+                    </small>
+                  ) : null}
+                </label>
+                <label className="sx-field ib-field">
+                  <span>Copy</span>
+                  <select
+                    value={copyType}
+                    onChange={(event) => {
+                      setCopyType(
+                        event.target.value as
+                          "original" | "duplicate" | "triplicate",
+                      );
+                      setStale(Boolean(savedDocument));
+                    }}
+                  >
+                    <option value="original">Original</option>
+                    <option value="duplicate">Duplicate</option>
+                    <option value="triplicate">Triplicate</option>
+                  </select>
+                </label>
+                <label className="sx-field ib-field">
+                  <span>Document date</span>
+                  <input
+                    type="date"
+                    value={documentDate}
+                    max={dueDate || undefined}
+                    onChange={(event) => {
+                      setDocumentDate(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                    required
+                  />
+                </label>
+                <label className="sx-field ib-field">
+                  <span>Due date</span>
+                  <input
+                    type="date"
+                    min={documentDate}
+                    value={dueDate}
+                    onChange={(event) => {
+                      setDueDate(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                  />
+                </label>
+                <label className="sx-field ib-field">
+                  <span>Reference</span>
+                  <input
+                    value={reference}
+                    onChange={(event) => {
+                      setReference(event.target.value);
+                      setStale(Boolean(savedDocument));
+                    }}
+                  />
+                </label>
+              </div>
+              <p className="ib-hint" id="sales-document-type-help">
+                Create tax invoices, quotations, and proforma invoices here.
+                Orders, challans, returns, and credit notes come from conversion
+                flows; journal vouchers belong to accounting.
+              </p>
+            </section>
+
+            <section
               id="ib-section-items"
               className="sx-card sx-lines-card invoice-card invoice-lines-card ib-section ib-items"
               aria-labelledby="ib-items-title"
@@ -5393,7 +5454,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   3
                 </span>
                 <div>
-                  <h2 id="ib-items-title">Lines</h2>
+                  <h2 id="ib-items-title">Products &amp; Services</h2>
                   <p>{lines.length} of 100 lines used</p>
                 </div>
                 {lineErrorCount > 0 ? (
@@ -5763,38 +5824,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                               {fieldErrors[`lines.${index}.tax_rate_id`]}
                             </small>
                           ) : null}
-                        </label>
-                        <label className="ib-f ib-s2">
-                          <span>Cess rate</span>
-                          <select
-                            aria-label="Cess rate"
-                            value={line.cess_rate_id}
-                            onChange={(event) =>
-                              updateLine(index, {
-                                cess_rate_id: event.target.value,
-                              })
-                            }
-                          >
-                            <option value="">No cess</option>
-                            {line.cess_rate_id &&
-                            !cessRates.some(
-                              (rate) => rate.id === line.cess_rate_id,
-                            ) ? (
-                              <option value={line.cess_rate_id}>
-                                Unavailable cess rate ({line.cess_rate_id})
-                              </option>
-                            ) : null}
-                            {cessRates.map((rate) => (
-                              <option key={rate.id} value={rate.id}>
-                                {rate.name} ({rate.rate}%)
-                              </option>
-                            ))}
-                          </select>
-                          {fieldErrors[`lines.${index}.cess_rate_id`] ? (
-                            <small className="sx-field-error ib-error">
-                              {fieldErrors[`lines.${index}.cess_rate_id`]}
-                            </small>
-                          ) : null}
                           {taxRateResult?.error ? (
                             <small className="sx-field-hint ib-error">
                               Tax rates could not be loaded.
@@ -5925,17 +5954,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   {fieldErrors.lines}
                 </p>
               ) : null}
-              <div className="sx-lines-foot ib-items-foot">
-                <button
-                  type="button"
-                  className="sx-btn sx-btn-ghost"
-                  disabled={lines.length >= 100}
-                  onClick={addLine}
-                >
-                  <Icon name="plus" />
-                  Add another line
-                </button>
-              </div>
             </section>
 
             <details

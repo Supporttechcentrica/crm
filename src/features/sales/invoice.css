@@ -410,17 +410,30 @@
   background: var(--color-surface-muted);
 }
 
-.invoice-rupee-icon {
+.invoice-action-icon {
   display: inline-grid;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 6px;
   color: var(--color-accent-strong);
   background: var(--color-accent-tint);
-  font-size: 12px;
-  font-weight: 700;
+}
+
+.invoice-action-icon.is-payment,
+.invoice-action-icon.is-whatsapp {
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+
+.invoice-action-icon.is-email {
+  color: var(--color-info);
+  background: var(--color-info-tint);
+}
+
+.invoice-action-icon svg {
+  display: block;
 }
 
 .invoice-row-menu-popover .invoice-row-share-error {
@@ -683,7 +696,37 @@
 }
 
 .invoice-builder-page {
+  padding-bottom: 0;
+}
+
+.invoice-builder-page .invoice-builder-form {
   padding-bottom: 84px;
+}
+
+.invoice-builder-page .invoice-action-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: var(--sb-w, 0px);
+  z-index: 30;
+  margin: 0;
+  border-radius: 0;
+}
+
+.app-shell.shell-v2.is-collapsed .invoice-builder-page .invoice-action-bar {
+  left: var(--sb-w-collapsed);
+}
+
+@media (max-width: 860px) {
+  .invoice-builder-page .invoice-action-bar {
+    left: 0;
+  }
+}
+
+@media (max-width: 680px) {
+  .invoice-builder-page .invoice-builder-form {
+    padding-bottom: 128px;
+  }
 }
 
 .invoice-builder-columns {
@@ -1338,11 +1381,21 @@
 /* ---- Customer ---- */
 
 .invoice-builder-page .ib-customer {
+  padding: 16px 18px 18px;
   background: linear-gradient(
     to bottom,
     var(--color-surface-muted),
     var(--color-surface) 120px
   );
+}
+
+.invoice-builder-page .ib-customer .ib-section-head {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+}
+
+.invoice-builder-page .ib-customer .ib-grid {
+  gap: 12px 14px;
 }
 
 .invoice-builder-page .ib-party-field > label {
@@ -1361,10 +1414,77 @@
 }
 
 .invoice-builder-page .ib-party-picker-control input {
-  min-height: 44px;
+  min-height: 40px;
   padding-right: 42px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.invoice-builder-page .ib-supply-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.invoice-builder-page .ib-supply-field legend {
+  margin-bottom: 6px;
+  color: var(--color-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.invoice-builder-page .ib-supply-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.invoice-builder-page .ib-supply-option {
+  display: flex;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: var(--color-surface);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.invoice-builder-page .ib-supply-option:hover {
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+.invoice-builder-page .ib-supply-option.is-selected {
+  border-color: var(--color-accent);
+  color: var(--color-accent-strong);
+  background: var(--color-accent-tint);
+  font-weight: 650;
+}
+
+.invoice-builder-page .ib-supply-option input {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  outline: none;
+}
+
+.invoice-builder-page .ib-supply-option input:focus {
+  outline: none;
+  box-shadow: none;
 }
 
 .invoice-builder-page
@@ -1680,6 +1800,21 @@
   border-radius: 8px;
 }
 
+.invoice-builder-page .ib-additional-body {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px 20px;
+}
+
+.invoice-builder-page .ib-additional-body .ib-field {
+  gap: 7px;
+}
+
+.invoice-builder-page .ib-additional-body textarea {
+  min-height: 160px;
+  padding: 11px 12px;
+  line-height: 1.55;
+}
+
 /* ---- Summary ---- */
 
 .invoice-builder-page .ib-summary {
@@ -1916,8 +2051,12 @@
   font-size: 11px;
 }
 
+.invoice-builder-page .ib-items-head > .sx-btn {
+  margin-left: auto;
+}
+
 .invoice-builder-page .ib-items-head .ib-badge-error + .sx-btn {
-  margin-left: 0;
+  margin-left: 12px;
 }
 
 .invoice-builder-page .ib-section {
@@ -2081,15 +2220,25 @@
 
 .invoice-builder-page .ib-line-list {
   display: grid;
-  gap: 14px;
-  margin-top: 18px;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.invoice-builder-page .ib-items {
+  padding: 16px 18px 18px;
+}
+
+.invoice-builder-page .ib-items-head {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
 }
 
 .invoice-builder-page .ib-line-card {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   container-type: inline-size;
-  padding: 16px 18px 18px;
+  padding: 12px 14px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-surface);
@@ -2114,7 +2263,7 @@
 .invoice-builder-page .ib-line-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -2183,14 +2332,14 @@
 .invoice-builder-page .ib-line-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 14px 14px;
+  gap: 10px 12px;
 }
 
 .invoice-builder-page .ib-f {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .invoice-builder-page .ib-f > span:first-child {
@@ -2227,6 +2376,12 @@
   transition:
     border-color 120ms ease,
     box-shadow 120ms ease;
+}
+
+.invoice-builder-page .ib-line-card .ib-f input:not([type="checkbox"]),
+.invoice-builder-page .ib-line-card .ib-f select {
+  min-height: 36px;
+  padding: 7px 9px;
 }
 
 .invoice-builder-page .ib-f input:focus-visible,
@@ -2327,24 +2482,6 @@
 
 .invoice-builder-page .ib-tracking-wide {
   grid-column: 1 / -1;
-}
-
-.invoice-builder-page .ib-items-foot {
-  padding: 14px 0 0;
-  border-top: 0;
-}
-
-.invoice-builder-page .ib-items-foot .sx-btn {
-  width: 100%;
-  justify-content: center;
-  border: 1px dashed var(--color-border-strong);
-  border-radius: 10px;
-}
-
-.invoice-builder-page .ib-items-foot .sx-btn:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-accent-strong);
-  background: var(--color-accent-tint);
 }
 
 /* Wrap fields as the card narrows — never scroll sideways */

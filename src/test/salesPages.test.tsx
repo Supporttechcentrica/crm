@@ -658,6 +658,31 @@ describe("sales screens", () => {
     }
   });
 
+  it("starts the invoice form with customer details before invoice details", () => {
+    renderBuilder();
+
+    const sectionNav = screen.getByRole("navigation", {
+      name: "Form sections",
+    });
+    const [customerNav, detailsNav, productsNav] =
+      within(sectionNav).getAllByRole("button");
+    expect(customerNav).toHaveTextContent("1Customer & supply");
+    expect(detailsNav).toHaveTextContent("2Details");
+    expect(productsNav).toHaveTextContent("3Products & Services");
+
+    const sections = Array.from(
+      document.querySelectorAll(".invoice-builder-main > section"),
+      (section) => section.id,
+    );
+    expect(sections.slice(0, 2)).toEqual([
+      "ib-section-customer",
+      "ib-section-details",
+    ]);
+    expect(
+      screen.getByRole("heading", { name: "Products & Services" }),
+    ).toBeInTheDocument();
+  });
+
   it("offers payment and share actions in the invoice row menu", async () => {
     mocks.list.mockResolvedValueOnce({
       data: [
@@ -1796,6 +1821,9 @@ describe("sales screens", () => {
   it("uses tax-rate IDs from the selector and shows server totals after save", async () => {
     renderBuilder();
     expect(await screen.findByText("Invoice summary")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Domestic" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "Export" }));
+    expect(screen.getByRole("radio", { name: "Export" })).toBeChecked();
     expect(
       screen.queryByText(/CGST|SGST|IGST|tax split/i),
     ).not.toBeInTheDocument();
@@ -1818,6 +1846,7 @@ describe("sales screens", () => {
       expect.objectContaining({
         party_id: "party-1",
         place_of_supply: "27",
+        supply_category: "export",
         copy_label: "ORIGINAL FOR RECIPIENT",
         lines: [
           expect.objectContaining({
@@ -1995,6 +2024,10 @@ describe("sales screens", () => {
   it("adds, removes, duplicates lines, and enforces the 100-line cap", async () => {
     renderBuilder();
     await screen.findByText("Line 1");
+    expect(
+      screen.queryByRole("button", { name: "Add another line" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add line" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Add line" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Duplicate" })[1]);
     expect(screen.getAllByText(/Line \d+/)).toHaveLength(3);
@@ -2098,7 +2131,7 @@ describe("sales screens", () => {
       expect(screen.getByLabelText("Price includes tax")).toBeVisible();
       expect(screen.getByLabelText("Discount %")).toBeVisible();
       expect(screen.getByLabelText("Tax rate")).toBeVisible();
-      expect(screen.getByLabelText("Cess rate")).toBeVisible();
+      expect(screen.queryByLabelText("Cess rate")).not.toBeInTheDocument();
       expect(mocks.listProducts).not.toHaveBeenCalled();
       expect(mocks.listVariants).not.toHaveBeenCalled();
 
@@ -2116,9 +2149,6 @@ describe("sales screens", () => {
       });
       fireEvent.change(screen.getByLabelText("Tax rate"), {
         target: { value: "gst-1" },
-      });
-      fireEvent.change(screen.getByLabelText("Cess rate"), {
-        target: { value: "cess-1" },
       });
       fireEvent.click(screen.getByLabelText("Price includes tax"));
       fireEvent.change(screen.getByLabelText("Terms and Conditions"), {
@@ -2139,10 +2169,10 @@ describe("sales screens", () => {
           description: "Monthly support",
           discount_percent: "5.00",
           tax_rate_id: "gst-1",
-          cess_rate_id: "cess-1",
           tax_inclusive: true,
         }),
       );
+      expect(input.lines[0]).not.toHaveProperty("cess_rate_id");
       expect(input.terms).toBe("Payment due on receipt.");
       expect(input.lines[0]).not.toHaveProperty("variant_id");
       expect(mocks.listProducts).not.toHaveBeenCalled();

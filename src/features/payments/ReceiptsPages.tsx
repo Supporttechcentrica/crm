@@ -1538,6 +1538,7 @@ export function ReceiptFormPage({
   );
   const [allocations, setAllocations] = useState<Record<string, string>>({});
   const [invoices, setInvoices] = useState<ReceiptInvoice[]>([]);
+  const [invoicesLoadedFor, setInvoicesLoadedFor] = useState("");
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -1674,11 +1675,14 @@ export function ReceiptFormPage({
     setCustomerPickerOpen(true);
   };
   const selectCustomer = (selected: Party) => {
-    setPartyId(selected.id);
+    if (selected.id !== partyId) {
+      setPartyId(selected.id);
+      setAllocations({});
+      setInvoices([]);
+      setInvoicesLoadedFor("");
+    }
     setParty(selected);
     setPartyQuery("");
-    setAllocations({});
-    setInvoices([]);
     setActivePartyIndex(-1);
     setCustomerPickerOpen(false);
   };
@@ -1794,14 +1798,16 @@ export function ReceiptFormPage({
           controller.signal,
         ),
       )
-      .then(
-        (result) =>
-          !controller.signal.aborted &&
-          setInvoices(result.data.map(normalizeOutstandingRow)),
-      )
-      .catch(
-        (caught) => !controller.signal.aborted && setError(errorText(caught)),
-      );
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setInvoices(result.data.map(normalizeOutstandingRow));
+        setInvoicesLoadedFor(partyId);
+      })
+      .catch((caught) => {
+        if (controller.signal.aborted) return;
+        setError(errorText(caught));
+        setInvoicesLoadedFor(partyId);
+      });
     return () => controller.abort();
   }, [companyId, partyId, today]);
 
@@ -1953,6 +1959,80 @@ export function ReceiptFormPage({
     }
   };
 
+  const outstandingTotal = invoices.length
+    ? addMoney(...invoices.map((invoice) => invoice.balance))
+    : "0.00";
+  const invoicesReady = Boolean(partyId) && invoicesLoadedFor === partyId;
+  const overdueCount = invoices.filter(
+    (invoice) =>
+      Boolean(invoice.dueDate) &&
+      invoice.dueDate < today &&
+      compareMoney(invoice.balance, "0") > 0,
+  ).length;
+  const fieldErrorKeys = Object.keys(fieldErrors);
+  const sectionErrorCount = (keys: string[]) =>
+    fieldErrorKeys.filter((key) => keys.includes(key)).length;
+  const customerErrorCount = sectionErrorCount(["party_id"]);
+  const paymentErrorCount = sectionErrorCount([
+    "payment_date",
+    "financial_year_id",
+    "account_id",
+    "payment_method",
+    "reference",
+    "amount",
+  ]);
+  const allocationErrorCount = sectionErrorCount(["allocations"]);
+  const paymentComplete =
+    amountValid &&
+    Boolean(method) &&
+    Boolean(yearId) &&
+    Boolean(accountId) &&
+    (method === "cash" || reference.trim() !== "");
+  const receiptSteps = [
+    {
+      id: "receipt-party_id",
+      label: "Received from",
+      done: Boolean(partyId),
+      errors: customerErrorCount,
+    },
+    {
+      id: "receipt-section-payment",
+      label: "Payment",
+      done: paymentComplete,
+      errors: paymentErrorCount,
+    },
+    {
+      id: "receipt-allocations",
+      label: "Allocation",
+      done: amountValid && !over,
+      errors: allocationErrorCount,
+    },
+  ];
+  const readiness: { tone: string; text: string } =
+    fieldErrorKeys.length > 0
+      ? { tone: "error", text: "Fix highlighted fields" }
+      : over
+        ? { tone: "error", text: "Over-allocated" }
+        : !partyId
+          ? { tone: "idle", text: "Choose a customer" }
+          : !amountValid
+            ? { tone: "idle", text: "Enter the amount" }
+            : { tone: "ready", text: "Ready to post" };
+  const scrollToSection = (sectionId: string) => {
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.document.getElementById(sectionId)?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+  const chosenAccount = accounts.find(
+    (account) => String(account.id) === accountId,
+  );
+  const hueStyle = (name: string) =>
+    ({ "--h": nameHue(name) }) as CSSProperties;
+
   return (
     <section className="receipt-page" aria-label="Receipt allocation">
       {!embedded ? <MockModeBanner /> : null}
@@ -1971,7 +2051,34 @@ export function ReceiptFormPage({
               </>
             ) : null}
           </div>
+          <span className={`rc-state-pill is-${readiness.tone}`}>
+            <span className="rc-state-dot" aria-hidden="true" />
+            {readiness.text}
+          </span>
         </header>
+      ) : null}
+      {!embedded ? (
+        <nav className="rc-steps" aria-label="Receipt steps">
+          {receiptSteps.map((step, index) => (
+            <button
+              key={step.id}
+              type="button"
+              className={`rc-step-item${step.done ? " is-done" : ""}`}
+              onClick={() => scrollToSection(step.id)}
+            >
+              <span className="rc-step-index" aria-hidden="true">
+                {step.done ? "✓" : index + 1}
+              </span>
+              {step.label}
+              {step.errors > 0 ? (
+                <span className="rc-step-error">
+                  {step.errors}
+                  <span className="sr-only"> fields need attention</span>
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </nav>
       ) : null}
       {error ? (
         <div className="receipt-error-summary" role="alert" ref={summaryRef}>
@@ -1998,383 +2105,500 @@ export function ReceiptFormPage({
       <form className="receipt-form" onSubmit={submit} noValidate>
         <div className="receipt-workspace-grid">
           <section
-            className="receipt-card receipt-details"
+            className="receipt-card rc-card"
             aria-labelledby="receipt-details-title"
           >
-            <div className="receipt-section-heading">
-              <div>
-                <p className="eyebrow">01 · Receipt</p>
+            <div className="receipt-section-heading rc-head">
+              <span className="rc-step" aria-hidden="true">
+                1
+              </span>
+              <div className="rc-head-text">
                 <h2 id="receipt-details-title">Receipt details</h2>
+                <p>Who paid, how much, and how the money was received.</p>
+              </div>
+              {customerErrorCount + paymentErrorCount > 0 ? (
+                <span className="rc-badge-error">
+                  {customerErrorCount + paymentErrorCount} to fix
+                </span>
+              ) : null}
+            </div>
+
+            <div className="rc-group">
+              <p className="rc-group-title">Customer details</p>
+              <div className="receipt-field rc-party-field" id="receipt-party_id">
+                <label htmlFor="receipt-party-search">Customer</label>
+                <div
+                  className="receipt-customer-picker"
+                  ref={customerPickerRef}
+                  onBlur={(event) => {
+                    const nextTarget = event.relatedTarget;
+                    if (
+                      nextTarget instanceof Node &&
+                      event.currentTarget.contains(nextTarget)
+                    ) {
+                      return;
+                    }
+                    setCustomerPickerOpen(false);
+                    setActivePartyIndex(-1);
+                  }}
+                >
+                  <div className="receipt-customer-picker-control">
+                    <input
+                      id="receipt-party-search"
+                      aria-invalid={Boolean(fieldErrors.party_id)}
+                      ref={customerSearchRef}
+                      type="search"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-haspopup="listbox"
+                      aria-expanded={customerPickerOpen}
+                      aria-controls={
+                        customerPickerOpen
+                          ? "receipt-customer-options"
+                          : undefined
+                      }
+                      aria-activedescendant={
+                        customerPickerOpen && customerOptions[activePartyIndex]
+                          ? `receipt-customer-option-${activePartyIndex}`
+                          : undefined
+                      }
+                      aria-busy={partyLoading}
+                      value={
+                        customerPickerOpen
+                          ? partyQuery
+                          : (selectedParty?.display_name ?? "")
+                      }
+                      autoComplete="off"
+                      onFocus={() => {
+                        if (!customerPickerOpen) openCustomerPicker();
+                      }}
+                      onChange={(event) => {
+                        setPartyId("");
+                        setParty(null);
+                        setAllocations({});
+                        setInvoices([]);
+                        setInvoicesLoadedFor("");
+                        setParties([]);
+                        setPartyLoading(true);
+                        setPartyLookupError("");
+                        setPartyPages({ customer: 1, both: 1 });
+                        setPartyQuery(event.target.value);
+                        setCustomerPickerOpen(true);
+                        setActivePartyIndex(-1);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "ArrowDown") {
+                          event.preventDefault();
+                          if (!customerPickerOpen) {
+                            openCustomerPicker();
+                            return;
+                          }
+                          setActivePartyIndex((current) =>
+                            Math.min(current + 1, customerOptions.length - 1),
+                          );
+                        } else if (event.key === "ArrowUp") {
+                          event.preventDefault();
+                          if (!customerPickerOpen) {
+                            openCustomerPicker();
+                          } else {
+                            setActivePartyIndex((current) =>
+                              current <= 0
+                                ? customerOptions.length - 1
+                                : current - 1,
+                            );
+                          }
+                        } else if (
+                          event.key === "Enter" &&
+                          customerPickerOpen
+                        ) {
+                          event.preventDefault();
+                          const active = customerOptions[activePartyIndex];
+                          if (active) selectCustomer(active);
+                        } else if (
+                          event.key === "Escape" &&
+                          customerPickerOpen
+                        ) {
+                          event.preventDefault();
+                          setCustomerPickerOpen(false);
+                          setActivePartyIndex(-1);
+                        }
+                      }}
+                      placeholder="Select or search customer"
+                    />
+                    <button
+                      type="button"
+                      className="receipt-customer-picker-toggle"
+                      aria-label={
+                        customerPickerOpen
+                          ? "Hide customer options"
+                          : "Show customer options"
+                      }
+                      aria-expanded={customerPickerOpen}
+                      onClick={() => {
+                        if (customerPickerOpen) {
+                          setCustomerPickerOpen(false);
+                          setActivePartyIndex(-1);
+                        } else {
+                          customerSearchRef.current?.focus();
+                        }
+                      }}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 16 16"
+                        focusable="false"
+                      >
+                        <path d="m3.5 6 4.5 4 4.5-4" />
+                      </svg>
+                    </button>
+                  </div>
+                  {customerPickerOpen ? (
+                    <div className="receipt-customer-picker-menu">
+                      <ul
+                        id="receipt-customer-options"
+                        role="listbox"
+                        aria-label="Customers"
+                      >
+                        {customerOptions.map((row, index) => (
+                          <li
+                            id={`receipt-customer-option-${index}`}
+                            key={row.id}
+                            role="option"
+                            aria-label={row.display_name}
+                            aria-selected={row.id === partyId}
+                            className={
+                              index === activePartyIndex
+                                ? "is-active"
+                                : undefined
+                            }
+                            onMouseDown={(event) => event.preventDefault()}
+                            onMouseEnter={() => setActivePartyIndex(index)}
+                            onClick={() => selectCustomer(row)}
+                          >
+                            <span
+                              className="rc-opt-avatar"
+                              aria-hidden="true"
+                              style={hueStyle(row.display_name)}
+                            >
+                              {initials(row.display_name)}
+                            </span>
+                            <span className="rc-opt-main">
+                              <strong>{row.display_name}</strong>
+                              <small>
+                                {[row.gstin, row.state_code]
+                                  .filter(Boolean)
+                                  .join(" · ") || "No GSTIN on file"}
+                              </small>
+                            </span>
+                            {row.id === partyId ? (
+                              <span className="rc-opt-check" aria-hidden="true">
+                                ✓
+                              </span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                      {partyLoading ? (
+                        <small role="status">Loading customers…</small>
+                      ) : null}
+                      {partyQuery.trim().length === 1 ? (
+                        <small role="status">
+                          Enter one more character to search all customers.
+                        </small>
+                      ) : null}
+                      {partyLookupError ? (
+                        <div role="alert">
+                          <p>{partyLookupError}</p>
+                          <button
+                            type="button"
+                            className="ghost-button"
+                            onClick={() =>
+                              setPartyLoadAttempt((attempt) => attempt + 1)
+                            }
+                          >
+                            Retry loading customers
+                          </button>
+                        </div>
+                      ) : null}
+                      {!partyLoading &&
+                      !partyLookupError &&
+                      customerOptions.length === 0 ? (
+                        <small role="status">No customers found.</small>
+                      ) : null}
+                      {hasMoreParties && !partyLookupError ? (
+                        <button
+                          type="button"
+                          className="ghost-button"
+                          disabled={partyLoading}
+                          onClick={loadMoreParties}
+                        >
+                          Load more customers
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+                {party ? (
+                  <div className="rc-party-card">
+                    <span
+                      className="rc-party-avatar"
+                      aria-hidden="true"
+                      style={hueStyle(party.display_name)}
+                    >
+                      {initials(party.display_name)}
+                    </span>
+                    <div className="rc-party-main">
+                      <strong>{party.display_name}</strong>
+                      <dl className="receipt-party-meta">
+                        <div>
+                          <dt>GSTIN</dt>
+                          <dd className="receipt-monospace">
+                            {party.gstin ?? "—"}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>State</dt>
+                          <dd>{party.state_code ?? "—"}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <div className="rc-party-due">
+                      <span>Outstanding</span>
+                      <strong>
+                        {invoicesReady
+                          ? formatIndianRupees(outstandingTotal)
+                          : "—"}
+                      </strong>
+                      <small>
+                        {!invoicesReady
+                          ? "Loading invoices…"
+                          : invoices.length === 0
+                            ? "No open invoices"
+                            : `${invoices.length} open invoice${invoices.length === 1 ? "" : "s"}${overdueCount > 0 ? ` · ${overdueCount} overdue` : ""}`}
+                      </small>
+                    </div>
+                  </div>
+                ) : (
+                  <small className="rc-hint">
+                    Choose a customer to see what they owe.
+                  </small>
+                )}
               </div>
             </div>
-            <div className="receipt-field">
-              <label htmlFor="receipt-party-search">Customer</label>
-              <div
-                className="receipt-customer-picker"
-                ref={customerPickerRef}
-                onBlur={(event) => {
-                  const nextTarget = event.relatedTarget;
-                  if (
-                    nextTarget instanceof Node &&
-                    event.currentTarget.contains(nextTarget)
-                  ) {
-                    return;
-                  }
-                  setCustomerPickerOpen(false);
-                  setActivePartyIndex(-1);
-                }}
-              >
-                <div className="receipt-customer-picker-control">
-                  <input
-                    id="receipt-party-search"
-                    aria-invalid={Boolean(fieldErrors.party_id)}
-                    ref={customerSearchRef}
-                    type="search"
-                    role="combobox"
-                    aria-autocomplete="list"
-                    aria-haspopup="listbox"
-                    aria-expanded={customerPickerOpen}
-                    aria-controls={
-                      customerPickerOpen
-                        ? "receipt-customer-options"
-                        : undefined
-                    }
-                    aria-activedescendant={
-                      customerPickerOpen && customerOptions[activePartyIndex]
-                        ? `receipt-customer-option-${activePartyIndex}`
-                        : undefined
-                    }
-                    aria-busy={partyLoading}
-                    value={
-                      customerPickerOpen
-                        ? partyQuery
-                        : (selectedParty?.display_name ?? "")
-                    }
-                    autoComplete="off"
-                    onFocus={() => {
-                      if (!customerPickerOpen) openCustomerPicker();
-                    }}
-                    onChange={(event) => {
-                      setPartyId("");
-                      setParty(null);
-                      setAllocations({});
-                      setInvoices([]);
-                      setParties([]);
-                      setPartyLoading(true);
-                      setPartyLookupError("");
-                      setPartyPages({ customer: 1, both: 1 });
-                      setPartyQuery(event.target.value);
-                      setCustomerPickerOpen(true);
-                      setActivePartyIndex(-1);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "ArrowDown") {
-                        event.preventDefault();
-                        if (!customerPickerOpen) {
-                          openCustomerPicker();
-                          return;
-                        }
-                        setActivePartyIndex((current) =>
-                          Math.min(current + 1, customerOptions.length - 1),
-                        );
-                      } else if (event.key === "ArrowUp") {
-                        event.preventDefault();
-                        if (!customerPickerOpen) {
-                          openCustomerPicker();
-                        } else {
-                          setActivePartyIndex((current) =>
-                            current <= 0
-                              ? customerOptions.length - 1
-                              : current - 1,
-                          );
-                        }
-                      } else if (event.key === "Enter" && customerPickerOpen) {
-                        event.preventDefault();
-                        const active = customerOptions[activePartyIndex];
-                        if (active) selectCustomer(active);
-                      } else if (event.key === "Escape" && customerPickerOpen) {
-                        event.preventDefault();
-                        setCustomerPickerOpen(false);
-                        setActivePartyIndex(-1);
+
+            <div className="rc-group" id="receipt-section-payment">
+              <p className="rc-group-title">Payment details</p>
+              <div className="rc-gridwrap">
+                <div className="rc-grid rc-grid-3">
+                  <div className="receipt-field receipt-amount-field rc-amount rc-span-all">
+                    <label htmlFor="receipt-amount">Amount (Rs)</label>
+                    <span className="rc-amount-wrap">
+                      <span className="rc-amount-mark" aria-hidden="true">
+                        ₹
+                      </span>
+                      <input
+                        id="receipt-amount"
+                        aria-invalid={Boolean(fieldErrors.amount)}
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        value={amount}
+                        onChange={(event) => setAmount(event.target.value)}
+                      />
+                    </span>
+                    <small>Enter the total received from the customer.</small>
+                  </div>
+                  <label className="receipt-field">
+                    <span>Receipt date</span>
+                    <input
+                      id="receipt-payment_date"
+                      aria-invalid={Boolean(fieldErrors.payment_date)}
+                      type="date"
+                      value={receiptDate}
+                      onChange={(event) => setReceiptDate(event.target.value)}
+                    />
+                  </label>
+                  <div className="receipt-field">
+                    <label htmlFor="receipt-payment_method">
+                      Payment method
+                    </label>
+                    <select
+                      id="receipt-payment_method"
+                      aria-invalid={Boolean(fieldErrors.payment_method)}
+                      aria-describedby={
+                        fieldErrors.payment_method
+                          ? "receipt-payment_method-error"
+                          : undefined
                       }
-                    }}
-                    placeholder="Select or search customer"
-                  />
-                  <button
-                    type="button"
-                    className="receipt-customer-picker-toggle"
-                    aria-label={
-                      customerPickerOpen
-                        ? "Hide customer options"
-                        : "Show customer options"
-                    }
-                    aria-expanded={customerPickerOpen}
-                    onClick={() => {
-                      if (customerPickerOpen) {
-                        setCustomerPickerOpen(false);
-                        setActivePartyIndex(-1);
-                      } else {
-                        customerSearchRef.current?.focus();
-                      }
-                    }}
-                  >
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 16 16"
-                      focusable="false"
+                      value={method}
+                      disabled={methodLoading || Boolean(methodError)}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setMethod(value);
+                        setAccountSelection(null);
+                        setFieldErrors((current) => {
+                          const next = { ...current };
+                          delete next.payment_method;
+                          if (value === "cash") delete next.reference;
+                          return next;
+                        });
+                      }}
                     >
-                      <path d="m3.5 6 4.5 4 4.5-4" />
-                    </svg>
-                  </button>
-                </div>
-                {customerPickerOpen ? (
-                  <div className="receipt-customer-picker-menu">
-                    <ul
-                      id="receipt-customer-options"
-                      role="listbox"
-                      aria-label="Customers"
-                    >
-                      {customerOptions.map((row, index) => (
-                        <li
-                          id={`receipt-customer-option-${index}`}
-                          key={row.id}
-                          role="option"
-                          aria-selected={row.id === partyId}
-                          className={
-                            index === activePartyIndex ? "is-active" : undefined
-                          }
-                          onMouseDown={(event) => event.preventDefault()}
-                          onMouseEnter={() => setActivePartyIndex(index)}
-                          onClick={() => selectCustomer(row)}
+                      <option value="">
+                        {methodLoading
+                          ? "Loading payment methods…"
+                          : "Select a payment method"}
+                      </option>
+                      {paymentMethods.map((paymentMethod) => (
+                        <option
+                          key={paymentMethod.value}
+                          value={paymentMethod.value}
                         >
-                          {row.display_name}
-                        </li>
+                          {paymentMethodLabel(paymentMethod)}
+                        </option>
                       ))}
-                    </ul>
-                    {partyLoading ? (
-                      <small role="status">Loading customers…</small>
-                    ) : null}
-                    {partyQuery.trim().length === 1 ? (
-                      <small role="status">
-                        Enter one more character to search all customers.
+                    </select>
+                    {fieldErrors.payment_method ? (
+                      <small
+                        className="receipt-field-error"
+                        id="receipt-payment_method-error"
+                      >
+                        {fieldErrors.payment_method}
                       </small>
                     ) : null}
-                    {partyLookupError ? (
+                    {methodError ? (
                       <div role="alert">
-                        <p>{partyLookupError}</p>
+                        <small className="receipt-field-error">
+                          Payment methods could not be loaded: {methodError}
+                        </small>
                         <button
                           type="button"
                           className="ghost-button"
                           onClick={() =>
-                            setPartyLoadAttempt((attempt) => attempt + 1)
+                            setMethodLoadAttempt((attempt) => attempt + 1)
                           }
                         >
-                          Retry loading customers
+                          Retry payment methods
                         </button>
                       </div>
                     ) : null}
-                    {!partyLoading &&
-                    !partyLookupError &&
-                    customerOptions.length === 0 ? (
-                      <small role="status">No customers found.</small>
-                    ) : null}
-                    {hasMoreParties && !partyLookupError ? (
-                      <button
-                        type="button"
-                        className="ghost-button"
-                        disabled={partyLoading}
-                        onClick={loadMoreParties}
-                      >
-                        Load more customers
-                      </button>
+                    {!methodLoading &&
+                    !methodError &&
+                    paymentMethods.length === 0 ? (
+                      <small role="status">
+                        No active payment methods are available.
+                      </small>
                     ) : null}
                   </div>
-                ) : null}
-              </div>
-              {party ? (
-                <dl className="receipt-party-meta">
-                  <div>
-                    <dt>GSTIN</dt>
-                    <dd className="receipt-monospace">{party.gstin ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>State</dt>
-                    <dd>{party.state_code ?? "—"}</dd>
-                  </div>
-                </dl>
-              ) : null}
-            </div>
-            <label className="receipt-field">
-              <span>Receipt date</span>
-              <input
-                id="receipt-payment_date"
-                aria-invalid={Boolean(fieldErrors.payment_date)}
-                type="date"
-                value={receiptDate}
-                onChange={(event) => setReceiptDate(event.target.value)}
-              />
-            </label>
-            <label className="receipt-field">
-              <span>Financial year</span>
-              <select
-                id="receipt-financial_year_id"
-                aria-invalid={Boolean(fieldErrors.financial_year_id)}
-                value={yearId}
-                onChange={(event) => setYearId(event.target.value)}
-              >
-                <option value="">Select open financial year</option>
-                {years.map((year) => (
-                  <option key={year.id} value={year.id}>
-                    {year.name}
-                  </option>
-                ))}
-              </select>
-              {years.length === 0 ? (
-                <small>No open financial year.</small>
-              ) : null}
-            </label>
-            <label className="receipt-field">
-              <span>Deposit account</span>
-              <select
-                id="receipt-account_id"
-                aria-invalid={Boolean(fieldErrors.account_id)}
-                value={accountId}
-                onChange={(event) =>
-                  setAccountSelection({
-                    companyId,
-                    method,
-                    accountId: event.target.value,
-                  })
-                }
-                disabled={!accounting}
-              >
-                <option value="">Select deposit account</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={String(account.id)}>
-                    {account.code
-                      ? `${account.name} (${account.code})`
-                      : account.name}
-                  </option>
-                ))}
-              </select>
-              {!accounting ? (
-                <small>
-                  You need accounting access to choose the deposit account
-                </small>
-              ) : methodAccountId !== null &&
-                methodAccountId !== undefined &&
-                methodAccount ? (
-                <small>
-                  Suggested by the selected payment method. You can change it.
-                </small>
-              ) : methodAccountId !== null && methodAccountId !== undefined ? (
-                <small role="alert">
-                  The payment method&apos;s default account is not an active
-                  payment account. Choose another account or update the method
-                  configuration.
-                </small>
-              ) : accounts.length > 1 && !methodLoading ? (
-                <small>
-                  No default account is configured for this payment method.
-                  Choose an account.
-                </small>
-              ) : null}
-            </label>
-            <div className="receipt-field">
-              <label htmlFor="receipt-payment_method">Payment method</label>
-              <select
-                id="receipt-payment_method"
-                aria-invalid={Boolean(fieldErrors.payment_method)}
-                aria-describedby={
-                  fieldErrors.payment_method
-                    ? "receipt-payment_method-error"
-                    : undefined
-                }
-                value={method}
-                disabled={methodLoading || Boolean(methodError)}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setMethod(value);
-                  setAccountSelection(null);
-                  setFieldErrors((current) => {
-                    const next = { ...current };
-                    delete next.payment_method;
-                    if (value === "cash") delete next.reference;
-                    return next;
-                  });
-                }}
-              >
-                <option value="">
-                  {methodLoading
-                    ? "Loading payment methods…"
-                    : "Select a payment method"}
-                </option>
-                {paymentMethods.map((paymentMethod) => (
-                  <option key={paymentMethod.value} value={paymentMethod.value}>
-                    {paymentMethodLabel(paymentMethod)}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.payment_method ? (
-                <small
-                  className="receipt-field-error"
-                  id="receipt-payment_method-error"
-                >
-                  {fieldErrors.payment_method}
-                </small>
-              ) : null}
-              {methodError ? (
-                <div role="alert">
-                  <small className="receipt-field-error">
-                    Payment methods could not be loaded: {methodError}
-                  </small>
-                  <button
-                    type="button"
-                    className="ghost-button"
-                    onClick={() =>
-                      setMethodLoadAttempt((attempt) => attempt + 1)
-                    }
-                  >
-                    Retry payment methods
-                  </button>
+                  <label className="receipt-field">
+                    <span>Deposit account</span>
+                    <select
+                      id="receipt-account_id"
+                      aria-invalid={Boolean(fieldErrors.account_id)}
+                      value={accountId}
+                      onChange={(event) =>
+                        setAccountSelection({
+                          companyId,
+                          method,
+                          accountId: event.target.value,
+                        })
+                      }
+                      disabled={!accounting}
+                    >
+                      <option value="">Select deposit account</option>
+                      {accounts.map((account) => (
+                        <option key={account.id} value={String(account.id)}>
+                          {account.code
+                            ? `${account.name} (${account.code})`
+                            : account.name}
+                        </option>
+                      ))}
+                    </select>
+                    {!accounting ? (
+                      <small>
+                        You need accounting access to choose the deposit account
+                      </small>
+                    ) : methodAccountId !== null &&
+                      methodAccountId !== undefined &&
+                      methodAccount ? (
+                      <small>
+                        Suggested by the selected payment method. You can change
+                        it.
+                      </small>
+                    ) : methodAccountId !== null &&
+                      methodAccountId !== undefined ? (
+                      <small role="alert">
+                        The payment method&apos;s default account is not an
+                        active payment account. Choose another account or update
+                        the method configuration.
+                      </small>
+                    ) : accounts.length > 1 && !methodLoading ? (
+                      <small>
+                        No default account is configured for this payment
+                        method. Choose an account.
+                      </small>
+                    ) : null}
+                  </label>
+                  <label className="receipt-field rc-span-2">
+                    <span>Reference</span>
+                    <input
+                      id="receipt-reference"
+                      aria-invalid={Boolean(fieldErrors.reference)}
+                      value={reference}
+                      onChange={(event) => setReference(event.target.value)}
+                      required={method !== "cash"}
+                      placeholder={
+                        method === "cash"
+                          ? "Optional for cash"
+                          : "Transaction, UTR or cheque number"
+                      }
+                    />
+                  </label>
+                  <label className="receipt-field">
+                    <span>Financial year</span>
+                    <select
+                      id="receipt-financial_year_id"
+                      aria-invalid={Boolean(fieldErrors.financial_year_id)}
+                      value={yearId}
+                      onChange={(event) => setYearId(event.target.value)}
+                    >
+                      <option value="">Select open financial year</option>
+                      {years.map((year) => (
+                        <option key={year.id} value={year.id}>
+                          {year.name}
+                        </option>
+                      ))}
+                    </select>
+                    {years.length === 0 ? (
+                      <small>No open financial year.</small>
+                    ) : null}
+                  </label>
                 </div>
-              ) : null}
-              {!methodLoading && !methodError && paymentMethods.length === 0 ? (
-                <small role="status">
-                  No active payment methods are available.
-                </small>
-              ) : null}
+              </div>
             </div>
-            <label className="receipt-field">
-              <span>Reference</span>
-              <input
-                id="receipt-reference"
-                aria-invalid={Boolean(fieldErrors.reference)}
-                value={reference}
-                onChange={(event) => setReference(event.target.value)}
-                required={method !== "cash"}
-              />
-            </label>
-            <label className="receipt-field receipt-amount-field">
-              <span>Amount (Rs)</span>
-              <input
-                id="receipt-amount"
-                aria-invalid={Boolean(fieldErrors.amount)}
-                inputMode="decimal"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-              />
-            </label>
           </section>
+
           <section
+            id="receipt-allocations"
             className="receipt-card receipt-outstanding"
             aria-labelledby="receipt-invoices-title"
           >
-            <div className="receipt-section-heading">
-              <div>
-                <p className="eyebrow">02 · Allocation</p>
+            <div className="receipt-section-heading rc-head">
+              <span className="rc-step" aria-hidden="true">
+                2
+              </span>
+              <div className="rc-head-text">
                 <h2 id="receipt-invoices-title">Outstanding invoices</h2>
+                <p>
+                  {invoicesReady && invoices.length > 0
+                    ? `${invoices.length} open · ${formatIndianRupees(outstandingTotal)} outstanding${validAllocations.length > 0 ? ` · ${validAllocations.length} allocated` : ""}`
+                    : "Match this receipt to the invoices it settles."}
+                </p>
               </div>
+              {allocationErrorCount > 0 ? (
+                <span className="rc-badge-error">
+                  {allocationErrorCount} to fix
+                </span>
+              ) : null}
               <div className="receipt-allocation-actions">
                 <button
                   type="button"
@@ -2403,14 +2627,33 @@ export function ReceiptFormPage({
                 </button>
               </div>
             </div>
-            {invoices.length === 0 ? (
-              <div className="receipt-state-panel">
+            {partyId && !invoicesReady ? (
+              <div
+                className="rc-loading"
+                aria-busy="true"
+                aria-label="Loading invoices"
+              >
+                <span className="receipt-skeleton receipt-skeleton-row" />
+                <span className="receipt-skeleton receipt-skeleton-row" />
+                <span className="receipt-skeleton receipt-skeleton-row" />
+              </div>
+            ) : invoices.length === 0 ? (
+              <div className="receipt-state-panel rc-empty">
+                <span className="rc-empty-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" focusable="false">
+                    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" />
+                  </svg>
+                </span>
                 <h3>No outstanding invoices</h3>
-                <p>Select a customer to review outstanding invoices.</p>
+                <p>
+                  {partyId
+                    ? "Nothing is outstanding for this customer."
+                    : "Select a customer to review outstanding invoices."}
+                </p>
               </div>
             ) : (
               <div className="receipt-table-scroll">
-                <table className="receipt-table">
+                <table className="receipt-table rc-table">
                   <thead>
                     <tr>
                       <th>Number</th>
@@ -2432,6 +2675,16 @@ export function ReceiptFormPage({
                             ? `Cannot exceed balance of Rs ${invoice.balance}`
                             : ""
                         : "";
+                      const rowState =
+                        !value || rowError
+                          ? null
+                          : compareMoney(value, invoice.balance) === 0
+                            ? "full"
+                            : "partial";
+                      const rowOverdue =
+                        Boolean(invoice.dueDate) &&
+                        invoice.dueDate < today &&
+                        compareMoney(invoice.balance, "0") > 0;
                       return (
                         <tr
                           key={invoice.id}
@@ -2443,57 +2696,90 @@ export function ReceiptFormPage({
                                 : undefined
                           }
                         >
-                          <td className="receipt-monospace">
+                          <td
+                            className="receipt-monospace rc-number-cell"
+                            data-label="Invoice"
+                          >
                             <Link
                               to={`/invoices/${encodeURIComponent(invoice.id)}`}
                             >
                               {invoice.number}
                             </Link>
+                            {rowState ? (
+                              <span className={`rc-row-state is-${rowState}`}>
+                                {rowState === "full"
+                                  ? "Settles invoice"
+                                  : "Part payment"}
+                              </span>
+                            ) : null}
                           </td>
-                          <td>{displayDate(invoice.invoiceDate)}</td>
-                          <td>{displayDate(invoice.dueDate)}</td>
-                          <td className="receipt-numeric">
+                          <td data-label="Date">
+                            {displayDate(invoice.invoiceDate)}
+                          </td>
+                          <td data-label="Due date">
+                            {displayDate(invoice.dueDate)}
+                            {rowOverdue ? (
+                              <span className="rc-overdue">Overdue</span>
+                            ) : null}
+                          </td>
+                          <td className="receipt-numeric" data-label="Total">
                             {formatIndianRupees(invoice.total)}
                           </td>
-                          <td className="receipt-numeric">
+                          <td className="receipt-numeric" data-label="Balance">
                             {formatIndianRupees(invoice.balance)}
                           </td>
-                          <td>
+                          <td className="rc-alloc-cell" data-label="Allocate">
                             <label
                               className="sr-only"
                               htmlFor={`receipt-allocation-${invoice.id}`}
                             >
                               Allocate to {invoice.number}
                             </label>
-                            <input
-                              id={`receipt-allocation-${invoice.id}`}
-                              className="receipt-allocation-input"
-                              inputMode="decimal"
-                              value={value}
-                              onChange={(event) =>
-                                setAllocations((current) => ({
-                                  ...current,
-                                  [invoice.id]: event.target.value,
-                                }))
-                              }
-                            />
+                            <span className="rc-affix">
+                              <span className="rc-affix-mark" aria-hidden="true">
+                                ₹
+                              </span>
+                              <input
+                                id={`receipt-allocation-${invoice.id}`}
+                                className="receipt-allocation-input"
+                                inputMode="decimal"
+                                placeholder="0.00"
+                                value={value}
+                                onChange={(event) =>
+                                  setAllocations((current) => ({
+                                    ...current,
+                                    [invoice.id]: event.target.value,
+                                  }))
+                                }
+                              />
+                            </span>
                             {rowError ? (
                               <small className="receipt-field-error">
                                 {rowError}
                               </small>
                             ) : null}
-                            <button
-                              type="button"
-                              className="receipt-fill-balance"
-                              onClick={() =>
-                                setAllocations((current) => ({
-                                  ...current,
-                                  [invoice.id]: invoice.balance,
-                                }))
-                              }
-                            >
-                              Fill balance
-                            </button>
+                            <span className="rc-alloc-tools">
+                              <button
+                                type="button"
+                                className="receipt-fill-balance"
+                                onClick={() =>
+                                  setAllocations((current) => ({
+                                    ...current,
+                                    [invoice.id]: invoice.balance,
+                                  }))
+                                }
+                              >
+                                Fill balance
+                              </button>
+                            </span>
+                            {rowState === "partial" ? (
+                              <small className="rc-remaining">
+                                Remaining{" "}
+                                {formatIndianRupees(
+                                  subtractMoney(invoice.balance, value),
+                                )}
+                              </small>
+                            ) : null}
                           </td>
                         </tr>
                       );
@@ -2582,13 +2868,61 @@ export function ReceiptFormPage({
             role="dialog"
             aria-modal="true"
             aria-labelledby="receipt-confirm-title"
-            className="receipt-result"
+            className="receipt-result rc-confirm"
           >
             <h2 id="receipt-confirm-title">Post receipt</h2>
             <p>
               This posts the receipt to the ledger and cannot be edited or
               deleted. Allocated invoices will show the new balance.
             </p>
+            <dl className="rc-confirm-list">
+              <div>
+                <dt>Received from</dt>
+                <dd>{party?.display_name ?? selectedParty?.display_name ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Receipt date</dt>
+                <dd>{displayDate(receiptDate)}</dd>
+              </div>
+              <div>
+                <dt>Method</dt>
+                <dd className="rc-confirm-method">
+                  {method ? <MethodIcon method={method} /> : null}
+                  {selectedPaymentMethod
+                    ? paymentMethodLabel(selectedPaymentMethod)
+                    : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>Deposit account</dt>
+                <dd>{chosenAccount?.name ?? "—"}</dd>
+              </div>
+              {reference.trim() ? (
+                <div>
+                  <dt>Reference</dt>
+                  <dd className="receipt-monospace">{reference.trim()}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>Applied to invoices</dt>
+                <dd>
+                  {formatIndianRupees(allocated)}
+                  {validAllocations.length > 0
+                    ? ` · ${validAllocations.length} invoice${validAllocations.length === 1 ? "" : "s"}`
+                    : ""}
+                </dd>
+              </div>
+              {compareMoney(unallocated, "0") > 0 ? (
+                <div>
+                  <dt>Held as advance</dt>
+                  <dd>{formatIndianRupees(unallocated)}</dd>
+                </div>
+              ) : null}
+              <div className="rc-confirm-total">
+                <dt>Amount received</dt>
+                <dd>{amountValid ? formatIndianRupees(amount) : "—"}</dd>
+              </div>
+            </dl>
             {conflict ? (
               <p role="alert">
                 {conflict}{" "}
