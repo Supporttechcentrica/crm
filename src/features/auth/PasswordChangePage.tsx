@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../shared/api/httpClient";
 import { ThemeControl } from "../../shared/ThemeControl";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 
 export interface PasswordChangePageProps {
   restricted: boolean;
@@ -84,13 +85,9 @@ export function PasswordChangePage({
           setGeneralError("Too many attempts. Please wait before retrying.");
         } else if (error.status === 422) {
           setFieldErrors(error.errors);
-          setGeneralError(error.message);
+          setGeneralError(getApiErrorMessage(error));
         } else {
-          setGeneralError(
-            error.requestId
-              ? `${error.message} Request ID: ${error.requestId}`
-              : error.message,
-          );
+          setGeneralError(getApiErrorMessage(error));
         }
       } else {
         setGeneralError("The password could not be changed. Please try again.");

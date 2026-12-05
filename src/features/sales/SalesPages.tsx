@@ -17,6 +17,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { ApiError, apiRequest } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import {
   addMoney,
   compareMoney,
@@ -26,7 +27,7 @@ import {
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
-import { PartyFormPage } from "../masters/PartyPages";
+import { PartyCreateDrawer } from "../masters/PartyPages";
 import {
   getPaymentDataSource,
   type OutstandingRow,
@@ -509,14 +510,7 @@ const typeTabs: Array<{ value: string; label: string }> = [
 const historyOnlyDocumentTypes = ["delivery_challan"];
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.requestId
-      ? `${error.message} Request ID: ${error.requestId}`
-      : error.message;
-  }
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 type CancellationAttempt =
@@ -1166,110 +1160,6 @@ function InvoiceReceiptDrawer({
         />
       </section>
     </div>
-  );
-}
-
-function InvoiceCustomerDrawer({
-  companyId,
-  permissions,
-  onClose,
-  onCreated,
-}: {
-  companyId: string;
-  permissions: Permission[];
-  onClose: () => void;
-  onCreated: (party: Party) => void;
-}) {
-  const drawerRef = useRef<HTMLElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const previousFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-        return;
-      }
-      if (event.key !== "Tab") return;
-
-      const focusable = drawerRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-      );
-      if (!focusable?.length) {
-        event.preventDefault();
-        drawerRef.current?.focus();
-        return;
-      }
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
-    };
-  }, [onClose]);
-
-  return createPortal(
-    <div
-      className="invoice-customer-drawer-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section
-        ref={drawerRef}
-        className="invoice-customer-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="invoice-customer-drawer-title"
-        tabIndex={-1}
-      >
-        <header className="invoice-customer-drawer-header">
-          <div>
-            <h2 id="invoice-customer-drawer-title">Create customer</h2>
-            <p>Add the customer and continue building this invoice.</p>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            aria-label="Close create customer"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </header>
-        <div className="invoice-customer-drawer-body">
-          <PartyFormPage
-            key={companyId}
-            companyId={companyId}
-            permissions={permissions}
-            defaultType="customer"
-            embedded
-            onCancel={onClose}
-            onCreated={onCreated}
-          />
-        </div>
-      </section>
-    </div>,
-    document.body,
   );
 }
 
@@ -2649,7 +2539,7 @@ function SharesList({
         if (!controller.signal.aborted) {
           const apiError = caught instanceof ApiError ? caught : null;
           setError({
-            message: apiError?.message ?? "Could not load shares.",
+            message: getApiErrorMessage(caught, "Could not load shares."),
             requestId: apiError?.requestId,
           });
         }
@@ -2682,10 +2572,7 @@ function SharesList({
       ) : null}
       {error ? (
         <div role="alert" className="sx-alert is-danger">
-          <p>{error.message}</p>
-          {error.requestId ? (
-            <p className="sx-alert-meta">Request ID: {error.requestId}</p>
-          ) : null}
+          <p>{getApiErrorMessage(error)}</p>
           <button
             type="button"
             className="sx-btn sx-btn-secondary sx-btn-sm"
@@ -2924,7 +2811,7 @@ function EmailDialog({
     } catch (caught) {
       if (caught instanceof ApiError) {
         if (caught.status === 409) {
-          setConflict(caught.message);
+          setConflict(getApiErrorMessage(caught));
           setMessage("");
         } else if (caught.status === 422) {
           setServerErrors(
@@ -2934,7 +2821,7 @@ function EmailDialog({
           setCountdown(caught.retryAfterSeconds ?? 0);
           setMessage("Too many requests. Retry later.");
         } else {
-          setMessage(caught.message);
+          setMessage(getApiErrorMessage(caught));
         }
         if (
           caught.status !== 429 &&
@@ -2944,7 +2831,7 @@ function EmailDialog({
           keyRef.current = null;
         }
       } else {
-        setMessage(caught instanceof Error ? caught.message : "Email failed.");
+        setMessage(getApiErrorMessage(caught, "The email could not be sent."));
       }
     } finally {
       setBusy(false);
@@ -3229,9 +3116,18 @@ function ConversionDialog({
             else general.push(...errors);
           }
           setLineErrors(mapped);
-          setSummaryErrors(general.length > 0 ? general : [caught.message]);
+          setSummaryErrors(
+            general.length > 0
+              ? general
+              : [
+                  getApiErrorMessage(
+                    caught,
+                    "Please review the highlighted information.",
+                  ),
+                ],
+          );
         } else {
-          setMessage(caught.message);
+          setMessage(getApiErrorMessage(caught));
         }
         if (caught.status === 409) setConflict(true);
         if (caught.status === 429) setCountdown(caught.retryAfterSeconds ?? 0);
@@ -6836,9 +6732,11 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         </div>
       </form>
       {customerDrawerOpen ? (
-        <InvoiceCustomerDrawer
+        <PartyCreateDrawer
           companyId={companyId}
           permissions={permissions}
+          defaultType="customer"
+          description="Add the customer and continue building this invoice."
           onClose={closeCustomerDrawer}
           onCreated={handleCustomerCreated}
         />

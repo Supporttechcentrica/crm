@@ -17,6 +17,7 @@ import {
 import { ApiError } from "../../shared/api/httpClient";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { compareMoney, formatIndianRupees } from "../../shared/lib/money";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { can, type Permission } from "../../shared/permissions";
 import {
   getCompanySettingsDataSource,
@@ -158,15 +159,13 @@ function useJournalSource() {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 function pageError(error: unknown): PageError {
   if (error instanceof ApiError) {
     return {
-      message: error.message,
+      message: getApiErrorMessage(error),
       requestId: error.requestId,
       status: error.status,
     };
@@ -296,12 +295,6 @@ function companySellerForPdf(
   };
 }
 
-function requestIdText(requestId?: string) {
-  return requestId ? (
-    <small className="jv-request-id">Request ID: {requestId}</small>
-  ) : null;
-}
-
 function retryNotice(retry: RetryState) {
   return retry.remaining > 0 ? (
     <p className="jv-retry-note" role="status">
@@ -417,8 +410,7 @@ function ListError({
 }) {
   return (
     <div className="jv-alert is-error" role="alert">
-      <p>{error.message}</p>
-      {requestIdText(error.requestId)}
+      <p>{getApiErrorMessage(error)}</p>
       {retrying ? (
         retryNotice(countdown)
       ) : (
@@ -1192,7 +1184,7 @@ export function JournalFormPage({
       const failure = pageError(caught);
       setAccountCreateError(
         failure.requestId
-          ? `${failure.message} Request ID: ${failure.requestId}`
+          ? failure.message
           : failure.message,
       );
     } finally {
@@ -1269,7 +1261,7 @@ export function JournalFormPage({
           const failure = pageError(caught);
           setPartyLoadError(
             failure.requestId
-              ? `${failure.message} Request ID: ${failure.requestId}`
+              ? failure.message
               : failure.message,
           );
         }
@@ -1301,7 +1293,7 @@ export function JournalFormPage({
         const failure = pageError(caught);
         setPaymentMethodsError(
           failure.requestId
-            ? `${failure.message} Request ID: ${failure.requestId}`
+            ? failure.message
             : failure.message,
         );
       })
@@ -1584,8 +1576,7 @@ export function JournalFormPage({
     return (
       <section className="journal-vouchers">
         <div className="jv-alert is-error" role="alert">
-          {error.message}
-          {requestIdText(error.requestId)}
+          {getApiErrorMessage(error)}
         </div>
         <Link to="/accounting/journals">Back to journal vouchers</Link>
       </section>
@@ -1668,8 +1659,7 @@ export function JournalFormPage({
           tabIndex={-1}
           aria-live="assertive"
         >
-          <p>{error.message}</p>
-          {requestIdText(error.requestId)}
+          <p>{getApiErrorMessage(error)}</p>
           {createUncertain ? (
             <p>
               <Link to="/accounting/journals">Check the draft list</Link> before
@@ -2610,8 +2600,7 @@ function ApprovalSummary({ approval }: { approval: JournalApproval }) {
 function DetailError({ error, back }: { error: PageError; back?: boolean }) {
   return (
     <div className="jv-alert is-error" role="alert">
-      <p>{error.message}</p>
-      {requestIdText(error.requestId)}
+      <p>{getApiErrorMessage(error)}</p>
       {back ? <Link to="/accounting/journals">Back to vouchers</Link> : null}
     </div>
   );
@@ -2830,9 +2819,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
       await printHtmlDocument(html);
     } catch (caught) {
       setPdfError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not prepare the journal voucher for printing.",
+        getApiErrorMessage(caught, "Could not prepare the journal voucher for printing."),
       );
     } finally {
       setPrintBusy(false);
@@ -2875,9 +2862,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
       );
     } catch (caught) {
       setPdfError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not generate or upload journal voucher PDF.",
+        getApiErrorMessage(caught, "Could not generate or upload journal voucher PDF."),
       );
     } finally {
       setPdfBusy(false);

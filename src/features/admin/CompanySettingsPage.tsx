@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError, isAbortError } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { can, type Permission } from "../../shared/permissions";
 import { getGstStates, type StateOption } from "../masters/partyDataSource";
 import "../masters/masters.css";
@@ -188,13 +189,7 @@ function normalizeWebsite(value: string): string {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const requestId = error.requestId ? ` Request ID: ${error.requestId}` : "";
-    return `${error.message}${requestId}`;
-  }
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 function imageDataUriPreview(value: string): string | undefined {

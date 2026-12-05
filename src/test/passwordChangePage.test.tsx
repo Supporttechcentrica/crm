@@ -103,7 +103,7 @@ describe("password change screen", () => {
         new ApiError({
           status: 0,
           kind: "network",
-          message: "A network error prevented the request.",
+          message: "We couldn't connect to the service. Check your connection and try again.",
         }),
       );
     render(
@@ -137,7 +137,9 @@ describe("password change screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide passwords" }));
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
     expect(
-      await screen.findByText("A network error prevented the request."),
+      await screen.findByText(
+        "We couldn't connect to the service. Check your connection and try again.",
+      ),
     ).toBeVisible();
   });
 });

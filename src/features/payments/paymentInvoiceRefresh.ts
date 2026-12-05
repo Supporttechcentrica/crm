@@ -8,6 +8,7 @@ import {
   type Payment,
   type ReceiptCreateInput,
 } from "./paymentDataSource";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 
 type InvoiceAllocation = {
   document_id?: string;
@@ -81,7 +82,5 @@ export async function allocateAdvanceAndRefreshInvoices(
 }
 
 export function invoiceRefreshErrorText(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "The invoice details could not be refreshed.";
+  return getApiErrorMessage(error, "The invoice details could not be refreshed.");
 }

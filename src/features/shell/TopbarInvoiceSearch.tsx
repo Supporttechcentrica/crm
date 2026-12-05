@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { z } from "zod";
 import { ApiError, apiRequest } from "../../shared/api/httpClient";
 import { formatIndianRupees } from "../../shared/lib/money";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 
 const moneyValueSchema = z
   .union([z.string(), z.number()])
@@ -131,9 +132,7 @@ function displayDate(value: string | null | undefined): string | undefined {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "Invoices could not be searched. Please try again.";
+  return getApiErrorMessage(error, "Invoices could not be searched. Please try again.");
 }
 
 export function TopbarInvoiceSearch({

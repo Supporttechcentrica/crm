@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { addMoney, formatIndianRupees } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
 import type { Party } from "./types";
@@ -102,11 +103,9 @@ function errorText(error: unknown) {
     if (error.status === 403) {
       return "You do not have permission to perform this action.";
     }
-    return error.message;
+    return getApiErrorMessage(error);
   }
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 function firstError(errors: FieldErrors, field: string) {

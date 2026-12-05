@@ -210,7 +210,7 @@ describe("http client helpers", () => {
   it("requires a company ID and attaches company-scoped headers", async () => {
     await expect(
       apiRequest("/api/company", { scope: "company" }),
-    ).rejects.toThrow("A company-scoped request requires a companyId.");
+    ).rejects.toThrow("A company workspace could not be identified.");
     respond(200, JSON.stringify({ ok: true }));
     await apiRequest("/api/company", {
       scope: "company",
@@ -369,7 +369,7 @@ describe("http client helpers", () => {
     });
     await expect(apiRequest("/api/resource")).rejects.toMatchObject({
       status: 500,
-      message: "Request failed.",
+      message: "We couldn't complete the request. Please try again.",
       requestId: "req-empty",
       retryAfterSeconds: 4,
       isRetryable: true,
@@ -543,7 +543,7 @@ describe("http client helpers", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(apiRequest("/api/resource")).rejects.toMatchObject({
       kind: "contract",
-      message: "An authenticated request requires a session token.",
+      message: "Your session is no longer valid. Please sign in again.",
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -551,7 +551,7 @@ describe("http client helpers", () => {
   it("uses ApiError defaults for incomplete error descriptors", () => {
     expect(new ApiError()).toMatchObject({
       status: 500,
-      message: "Request failed.",
+      message: "We couldn't complete the request. Please try again.",
       errors: {},
       kind: "http",
       isRetryable: false,

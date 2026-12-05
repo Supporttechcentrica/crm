@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { can, type Permission } from "../../shared/permissions";
 import {
   getFinancialYearsDataSource,
@@ -12,13 +13,7 @@ import { MockModeBanner } from "../masters/MockModeBanner";
 type Props = { permissions: Permission[]; companyId: string };
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const requestId = error.requestId ? ` Request ID: ${error.requestId}` : "";
-    return `${error.message}${requestId}`;
-  }
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 function fieldErrors(error: unknown): Record<string, string> {

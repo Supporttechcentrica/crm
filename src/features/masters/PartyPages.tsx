@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   Link,
   useLocation,
@@ -7,6 +14,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { ApiError } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { can, type Permission } from "../../shared/permissions";
 import {
   getGstDetails,
@@ -102,15 +110,118 @@ function usePartyNotice() {
   return [notice, setNotice] as const;
 }
 
+export function PartyCreateDrawer({
+  companyId,
+  permissions,
+  defaultType,
+  description,
+  onClose,
+  onCreated,
+}: {
+  companyId: string;
+  permissions: Permission[];
+  defaultType: PartyKind;
+  description: string;
+  onClose: () => void;
+  onCreated: (party: Party) => void;
+}) {
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerTitle = `Create ${defaultType}`;
+  const titleId = `party-create-drawer-title-${defaultType}`;
+
+  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = drawerRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) {
+        event.preventDefault();
+        drawerRef.current?.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="party-create-drawer-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        ref={drawerRef}
+        className="party-create-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+      >
+        <header className="party-create-drawer-header">
+          <div>
+            <h2 id={titleId}>{drawerTitle}</h2>
+            <p>{description}</p>
+          </div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            aria-label={`Close ${drawerTitle.toLowerCase()}`}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </header>
+        <div className="party-create-drawer-body">
+          <PartyFormPage
+            key={`${companyId}-${defaultType}`}
+            companyId={companyId}
+            permissions={permissions}
+            defaultType={defaultType}
+            embedded
+            onCancel={onClose}
+            onCreated={onCreated}
+          />
+        </div>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
 function partyError(error: unknown) {
-  if (error instanceof ApiError) {
-    return error.requestId
-      ? `${error.message} Request ID: ${error.requestId}`
-      : error.message;
-  }
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 type CursorPage<T> = {
@@ -509,7 +620,20 @@ export function PartyListPage({
     message: string;
     failed: boolean;
   } | null>(null);
+  const [createDrawerType, setCreateDrawerType] = useState<PartyKind | null>(
+    null,
+  );
   const manage = can("party.manage", permissions);
+  const closeCreateDrawer = useCallback(() => setCreateDrawerType(null), []);
+  const handlePartyCreated = useCallback(
+    (party: Party) => {
+      setCreateDrawerType(null);
+      const label = party.type === "vendor" ? "Vendor" : "Customer";
+      setNotice(`${label} created successfully.`);
+      setReload((value) => value + 1);
+    },
+    [setNotice, setReload],
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(search), 300);
@@ -612,11 +736,9 @@ export function PartyListPage({
             type="button"
             className="primary-button"
             onClick={() =>
-              navigate(
-                partyType
-                  ? `/masters/${partyType}s/new`
-                  : "/masters/parties/new",
-              )
+              partyType
+                ? setCreateDrawerType(partyType)
+                : navigate("/masters/parties/new")
             }
           >
             <span aria-hidden="true">+</span>
@@ -932,6 +1054,16 @@ export function PartyListPage({
           </nav>
         ) : null}
       </div>
+      {createDrawerType ? (
+        <PartyCreateDrawer
+          companyId={companyId}
+          permissions={permissions}
+          defaultType={createDrawerType}
+          description={`Add ${createDrawerType} details without leaving this page.`}
+          onClose={closeCreateDrawer}
+          onCreated={handlePartyCreated}
+        />
+      ) : null}
     </section>
   );
 }
@@ -1258,7 +1390,7 @@ export function PartyFormPage({
 
   return (
     <section
-      className={`masters-page party-form-page${embedded ? " is-embedded" : ""}`}
+      className={`masters-page party-form-page${embedded ? " is-embedded" : ""}${!id && defaultType ? " is-create-form" : ""}`}
     >
       <MockModeBanner />
       {error || Object.keys(fieldErrors).length > 0 ? (

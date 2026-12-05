@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../shared/api/httpClient";
 import { ThemeControl } from "../../shared/ThemeControl";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 
 type Props = {
   onAccept: (
@@ -12,14 +13,13 @@ type Props = {
 };
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.requestId
-      ? `${error.message} Request ID: ${error.requestId}`
-      : error.message;
+  if (error instanceof ApiError && error.status === 422) {
+    return "Please review the password requirements and try again.";
   }
-  return error instanceof Error
-    ? error.message
-    : "The invitation could not be accepted. Please try again.";
+  return getApiErrorMessage(
+    error,
+    "The invitation could not be accepted. Please try again.",
+  );
 }
 
 export function InvitationAcceptancePage({ onAccept }: Props) {

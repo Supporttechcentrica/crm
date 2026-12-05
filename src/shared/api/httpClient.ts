@@ -29,7 +29,7 @@ export class ApiError extends Error {
   readonly isRetryable: boolean;
 
   constructor(data: ApiErrorShape = {}) {
-    super(data.message ?? "Request failed.");
+    super(data.message ?? "We couldn't complete the request. Please try again.");
     this.name = "ApiError";
     this.status = data.status ?? 500;
     this.errors = data.errors ?? {};
@@ -109,7 +109,7 @@ function addAuthHeader(headers: Headers, scope: ApiScope): void {
     throw new ApiError({
       status: 0,
       kind: "contract",
-      message: "An authenticated request requires a session token.",
+      message: "Your session is no longer valid. Please sign in again.",
     });
   }
   headers.set("Authorization", `Bearer ${token}`);
@@ -185,7 +185,7 @@ export async function apiRequest<T>(
   } = options;
 
   if (scope === "company" && !companyId) {
-    throw new Error("A company-scoped request requires a companyId.");
+    throw new Error("A company workspace could not be identified. Please select a company and try again.");
   }
 
   const controller = new AbortController();
@@ -245,7 +245,7 @@ export async function apiRequest<T>(
         throw new ApiError({
           status: response.status,
           kind: "http",
-          message: "Request failed.",
+          message: "We couldn't complete the request. Please try again.",
           isRetryable: response.status === 429 || response.status >= 500,
           requestId: response.headers.get("x-request-id") ?? undefined,
           retryAfterSeconds: parseRetryAfter(
@@ -263,7 +263,7 @@ export async function apiRequest<T>(
       if (!response.ok) {
         throw new ApiError({
           status: response.status,
-          message: "The server returned a non-JSON response.",
+          message: "The service returned an unexpected response. Please try again.",
           kind: "parse",
           requestId: response.headers.get("x-request-id") ?? undefined,
           isRetryable: response.status >= 500,
@@ -278,7 +278,7 @@ export async function apiRequest<T>(
     } catch {
       throw new ApiError({
         status: response.status,
-        message: "Malformed JSON response.",
+        message: "The service returned an unexpected response. Please try again.",
         kind: "parse",
         requestId: response.headers.get("x-request-id") ?? undefined,
       });
@@ -334,7 +334,7 @@ export async function apiRequest<T>(
       throw new ApiError({
         status: 0,
         kind: "network",
-        message: "A network error prevented the request from completing.",
+        message: "We couldn't connect to the service. Check your connection and try again.",
       });
     }
 
@@ -345,7 +345,7 @@ export async function apiRequest<T>(
     throw new ApiError({
       status: 500,
       kind: "contract",
-      message: "Unexpected request error.",
+      message: "We couldn't complete the request. Please try again.",
     });
   } finally {
     window.clearTimeout(timeout);
@@ -456,7 +456,7 @@ export async function apiDownload(
       throw new ApiError({
         status: 0,
         kind: "network",
-        message: "A network error prevented the request from completing.",
+        message: "We couldn't connect to the service. Check your connection and try again.",
       });
     }
     if (error instanceof ApiError) {
@@ -465,7 +465,7 @@ export async function apiDownload(
     throw new ApiError({
       status: 500,
       kind: "contract",
-      message: "Unexpected request error.",
+      message: "We couldn't complete the request. Please try again.",
     });
   } finally {
     window.clearTimeout(timeout);

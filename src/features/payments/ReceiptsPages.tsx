@@ -14,6 +14,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { ApiError, newIdempotencyKey } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import {
   addMoney,
   compareMoney,
@@ -885,7 +886,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
       }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
-        setAllocationConflict(caught.message);
+        setAllocationConflict(getApiErrorMessage(caught));
       } else {
         setSaveError(errorText(caught));
       }
@@ -1424,10 +1425,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 function normalizeOutstandingRow(row: OutstandingRow): ReceiptInvoice {
@@ -1939,7 +1937,7 @@ export function ReceiptFormPage({
       else navigate(`/money/receipts/${encodeURIComponent(payment.id)}`);
     } catch (caught) {
       if (caught instanceof ApiError) {
-        if (caught.status === 409) setConflict(caught.message);
+        if (caught.status === 409) setConflict(getApiErrorMessage(caught));
         if (caught.status === 422)
           setFieldErrors(
             Object.fromEntries(
@@ -1951,7 +1949,7 @@ export function ReceiptFormPage({
           );
         if (caught.status === 429)
           setRetrySeconds(caught.retryAfterSeconds ?? 30);
-        setError(caught.status === 422 ? "" : caught.message);
+        setError(caught.status === 422 ? "" : getApiErrorMessage(caught));
       } else setError(errorText(caught));
     } finally {
       setBusy(false);

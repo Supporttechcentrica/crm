@@ -1,13 +1,8 @@
 import { ApiError } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 
 export function teamErrorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const requestId = error.requestId ? ` Request ID: ${error.requestId}` : "";
-    return `${error.message}${requestId}`;
-  }
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 export function retrySeconds(error: unknown): number {

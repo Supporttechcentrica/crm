@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError, isAbortError } from "../../shared/api/httpClient";
+import { isAbortError } from "../../shared/api/httpClient";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { can, type Permission } from "../../shared/permissions";
 import {
   RealPaymentDataSource,
@@ -13,13 +14,7 @@ type Props = {
 };
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const requestId = error.requestId ? ` Request ID: ${error.requestId}` : "";
-    return `${error.message}${requestId}`;
-  }
-  return error instanceof Error
-    ? error.message
-    : "The request could not be completed.";
+  return getApiErrorMessage(error, "The request could not be completed.");
 }
 
 function accountLabel(account: DepositAccount): string {

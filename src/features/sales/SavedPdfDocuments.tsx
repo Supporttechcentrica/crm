@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { downloadFrontendPdf } from "./frontendPdf";
 import {
   downloadSavedDocument,
@@ -40,7 +41,7 @@ function downloadName(
 }
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : "The request failed.";
+  return getApiErrorMessage(error, "The saved PDF could not be loaded.");
 }
 
 export function SavedPdfDocuments({

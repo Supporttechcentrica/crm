@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { getSalesDataSource } from "../sales/salesDataSource";
 import {
   mapRecentInvoice,
@@ -101,10 +102,7 @@ export function useInvoiceStatusStats(
         if (!controller.signal.aborted) {
           setResult({
             key,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Invoice status counts could not be loaded.",
+            error: getApiErrorMessage(error, "Invoice status counts could not be loaded."),
           });
         }
       });

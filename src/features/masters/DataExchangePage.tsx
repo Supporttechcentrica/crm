@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { MockModeBanner } from "./MockModeBanner";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { getDataExchangeDataSource } from "./dataExchangeDataSource";
 import type {
   DataExchangeDataSource,
@@ -41,14 +42,14 @@ type Props = {
 function messageForError(error: unknown, operation: "export" | "import") {
   if (error instanceof ApiError) {
     if (error.status === 403) {
-      return error.message || `You do not have permission to ${operation}.`;
+      return `You do not have permission to ${operation}.`;
     }
     if (error.status === 413) {
       return "The server rejected the selected file because it is too large (413).";
     }
-    return error.message;
+    return getApiErrorMessage(error);
   }
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error) return getApiErrorMessage(error);
   return `The ${operation} request failed.`;
 }
 
@@ -327,9 +328,7 @@ function ImportControls({
     } catch (caught) {
       if (sequence !== validationSequence.current) return;
       setInputError(
-        caught instanceof Error
-          ? caught.message
-          : "The selected file could not be read.",
+        getApiErrorMessage(caught, "The selected file could not be read."),
       );
     }
   };
@@ -371,7 +370,7 @@ function ImportControls({
       if (caught instanceof ApiError && caught.status === 422) {
         setValidationErrors(
           parseImportErrors({
-            message: caught.message,
+            message: getApiErrorMessage(caught),
             errors: caught.errors,
           }),
         );

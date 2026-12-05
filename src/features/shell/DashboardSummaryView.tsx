@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { Link } from "react-router-dom";
 import { can, type Permission } from "../../shared/permissions";
 import {
@@ -3036,10 +3037,7 @@ export function DashboardSummaryView({
         if (!controller.signal.aborted) {
           setFinancialYearsResult({
             companyId,
-            error:
-              error instanceof Error
-                ? error.message
-                : "The financial years could not be loaded.",
+            error: getApiErrorMessage(error, "The financial years could not be loaded."),
           });
         }
       });

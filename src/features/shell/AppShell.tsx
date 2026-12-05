@@ -410,14 +410,23 @@ function SessionTimeRemaining({ expiresAt }: { expiresAt?: string | null }) {
 const MOBILE_QUERY = "(max-width: 860px)"; // keep in sync with sidebar.css
 
 function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(
-    () => window.matchMedia(MOBILE_QUERY).matches,
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window.matchMedia === "function"
+      ? window.matchMedia(MOBILE_QUERY).matches
+      : false,
   );
   useEffect(() => {
+    if (typeof window.matchMedia !== "function") {
+      return;
+    }
     const query = window.matchMedia(MOBILE_QUERY);
     const update = () => setIsMobile(query.matches);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", update);
+      return () => query.removeEventListener("change", update);
+    }
+    query.addListener(update);
+    return () => query.removeListener(update);
   }, []);
   return isMobile;
 }

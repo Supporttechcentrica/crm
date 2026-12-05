@@ -49,6 +49,7 @@ import { resolveReturnTo } from "./shared/lib/returnTo";
 import { ThemeControl } from "./shared/ThemeControl";
 import { PasswordChangePage } from "./features/auth/PasswordChangePage";
 import type { CompanyProfile } from "./features/admin/companySettingsDataSource";
+import { getApiErrorMessage } from "./shared/lib/userMessages";
 const PartyListPage = lazy(() =>
   import("./features/masters/PartyPages").then((module) => ({
     default: module.PartyListPage,
@@ -266,15 +267,18 @@ function LoginScreen({
         if (caught.status === 429) {
           setError("Request limit reached");
           setRetrySeconds(caught.retryAfterSeconds ?? 60);
+        } else if (caught.status === 401) {
+          setError("Email or password is incorrect.");
         } else if (caught.kind === "timeout" || caught.status === 0) {
-          setError("");
+          setError(
+            caught.kind === "timeout"
+              ? "The request took too long. Please try again."
+              : "We couldn't connect to the service. Check your connection and try again.",
+          );
         } else if (caught.status >= 500) {
-          setError("Account details unavailable");
+          setError("Sign-in is temporarily unavailable. Please try again shortly.");
         } else {
-          const requestId = caught.requestId
-            ? ` Request ID: ${caught.requestId}`
-            : "";
-          setError(`${caught.message}${requestId}`);
+          setError(getApiErrorMessage(caught));
         }
         setApiError(
           caught.kind === "network" || caught.kind === "timeout"

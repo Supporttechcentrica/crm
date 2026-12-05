@@ -131,6 +131,9 @@ describe("Party page edge states", () => {
         </MemoryRouter>,
       );
 
+      expect(view.container.querySelector(".party-form-page")).toHaveClass(
+        "is-create-form",
+      );
       expect(
         await screen.findByRole("heading", {
           name:
@@ -234,6 +237,86 @@ describe("Party page edge states", () => {
       await screen.findByText("Customer created successfully."),
     ).toBeVisible();
     expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
+  });
+
+  it("creates a customer in a side drawer without leaving the customer list", async () => {
+    const user = userEvent.setup();
+    sourceMocks.create.mockResolvedValueOnce({
+      ...party,
+      id: "party-new",
+      display_name: "New drawer customer",
+    });
+    render(
+      <MemoryRouter initialEntries={["/masters/customers"]}>
+        <PartyListPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          partyType="customer"
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("ZZ-TEST Party");
+    await user.click(screen.getByRole("button", { name: "New customer" }));
+
+    const drawer = await screen.findByRole("dialog", {
+      name: "Create customer",
+    });
+    expect(drawer).toBeVisible();
+    expect(screen.getByRole("button", { name: "New customer" })).toBeVisible();
+
+    await user.type(
+      screen.getByLabelText(/Display name/),
+      "New drawer customer",
+    );
+    await user.click(screen.getByRole("button", { name: "Save customer" }));
+
+    expect(
+      await screen.findByText("Customer created successfully."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("dialog", { name: "Create customer" }),
+    ).not.toBeInTheDocument();
+    expect(sourceMocks.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates a vendor in the same side drawer without leaving the vendor list", async () => {
+    const user = userEvent.setup();
+    sourceMocks.create.mockResolvedValueOnce({
+      ...party,
+      id: "vendor-new",
+      type: "vendor",
+      display_name: "New drawer vendor",
+    });
+    render(
+      <MemoryRouter initialEntries={["/masters/vendors"]}>
+        <PartyListPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          partyType="vendor"
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("ZZ-TEST Party");
+    await user.click(screen.getByRole("button", { name: "New vendor" }));
+
+    const drawer = await screen.findByRole("dialog", {
+      name: "Create vendor",
+    });
+    expect(drawer).toBeVisible();
+    expect(screen.getByRole("button", { name: "New vendor" })).toBeVisible();
+
+    await user.type(screen.getByLabelText(/Display name/), "New drawer vendor");
+    await user.click(screen.getByRole("button", { name: "Save vendor" }));
+
+    expect(
+      await screen.findByText("Vendor created successfully."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("dialog", { name: "Create vendor" }),
+    ).not.toBeInTheDocument();
+    expect(sourceMocks.list).toHaveBeenCalledTimes(2);
   });
 
   it("preserves complete billing and shipping details when editing a customer", async () => {

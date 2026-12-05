@@ -7,8 +7,8 @@
 
 /* ---- sidebar palette (follows the app's light / dark theme) ---- */
 .app-shell.shell-v2 {
-  --sb-bg: #e8def5;
-  --sb-border: #ebe8f5;
+  --sb-bg: #ffffff;
+  --sb-border: #e8eaef;
   --sb-text: #5b6475;
   --sb-text-hover: #1b1630;
   --sb-label: #8a8fa3;
@@ -87,7 +87,7 @@
   flex-direction: column;
   padding: 0;
   border-right: 1px solid var(--sb-border);
-  background: color-mix(in srgb, var(--sb-bg) 84%, transparent);
+  background: var(--sb-bg);
   -webkit-backdrop-filter: blur(12px) saturate(130%);
   backdrop-filter: blur(12px) saturate(130%);
   box-shadow: 8px 0 24px rgb(34 22 62 / 6%);
@@ -305,7 +305,7 @@
   width: 100%;
   margin-top: auto;
   border: 0;
-  background-color: color-mix(in srgb, var(--sb-bg) 84%, transparent);
+  background-color: var(--sb-bg);
 }
 
 .shell-v2 .nav-sign-out:hover {
