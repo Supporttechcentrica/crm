@@ -1749,7 +1749,9 @@ export function PartyFormPage({
           >
             {busy
               ? "Saving…"
-              : `Save ${id ? (type === "both" ? "party" : type) : (defaultType ?? "party")}`}
+              : !id && defaultType
+                ? "Save"
+                : `Save ${id ? (type === "both" ? "party" : type) : "party"}`}
           </button>
         </div>
       </form>

@@ -193,7 +193,7 @@ describe("Party page edge states", () => {
     );
 
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST Vendor");
-    await user.click(screen.getByRole("button", { name: "Save vendor" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(sourceMocks.create).toHaveBeenCalledWith(
       "C-101",
@@ -231,7 +231,7 @@ describe("Party page edge states", () => {
     );
 
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST Customer");
-    await user.click(screen.getByRole("button", { name: "Save customer" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
       await screen.findByText("Customer created successfully."),
@@ -269,7 +269,7 @@ describe("Party page edge states", () => {
       screen.getByLabelText(/Display name/),
       "New drawer customer",
     );
-    await user.click(screen.getByRole("button", { name: "Save customer" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
       await screen.findByText("Customer created successfully."),
@@ -308,7 +308,7 @@ describe("Party page edge states", () => {
     expect(screen.getByRole("button", { name: "New vendor" })).toBeVisible();
 
     await user.type(screen.getByLabelText(/Display name/), "New drawer vendor");
-    await user.click(screen.getByRole("button", { name: "Save vendor" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
       await screen.findByText("Vendor created successfully."),

@@ -629,7 +629,7 @@ describe("sales screens", () => {
     fireEvent.change(screen.getByLabelText(/Display name/), {
       target: { value: "New customer" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save customer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(mocks.partyCreate).toHaveBeenCalledOnce());
     expect(mocks.partyCreate).toHaveBeenCalledWith(
