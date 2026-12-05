@@ -4,6 +4,7 @@ import { useDashboardSummary } from "../shell/useDashboardSummary";
 import { ExecutiveReadout } from "./ExecutiveReadout";
 import { InsightFeed } from "./InsightFeed";
 import { InsightsFilterBar } from "./InsightsFilterBar";
+import { InsightsTicker } from "./InsightsTicker";
 import { SkeletonBlock } from "./InsightsParts";
 import {
   ControlsSection,
@@ -12,6 +13,7 @@ import {
   WorkingCapitalSection,
 } from "./InsightsSections";
 import { InsightsMotionProvider } from "./useInsightsMotion";
+import { InsightsFxLayer } from "./useInsightsFx";
 import {
   anchorFrom,
   buildFilters,
@@ -21,6 +23,7 @@ import {
   type PeriodPreset,
 } from "./insightsModel";
 import "./insights.css";
+import "./insightsFx.css";
 
 export type InsightsPageProps = {
   companyId: string;
@@ -114,6 +117,10 @@ export function InsightsPage({
     [shown],
   );
   const refreshing = summary.loading && Boolean(lastGood);
+  // Changes whenever a new period or fresh data arrives, so the FX layer replays its count-ups.
+  const fxSignature = model
+    ? `${model.context.from}|${model.context.to}|${model.context.generatedAt ?? ""}`
+    : "";
 
   function selectPreset(next: PeriodPreset) {
     setPreset(next);
@@ -213,6 +220,7 @@ export function InsightsPage({
           aria-busy={refreshing}
         >
           <InsightsMotionProvider rootRef={motionRootRef}>
+            <InsightsFxLayer signature={fxSignature} />
             {refreshing ? (
               <p className="ins-refreshing" role="status">
                 Updating for the new period…
@@ -226,6 +234,7 @@ export function InsightsPage({
                 onRetry={summary.retry}
               />
             ) : null}
+            <InsightsTicker model={model} />
             <ExecutiveReadout model={model} permissions={permissions} />
             <PerformanceSection model={model} permissions={permissions} />
             <WorkingCapitalSection model={model} permissions={permissions} />

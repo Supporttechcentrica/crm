@@ -1925,8 +1925,9 @@ export function JournalFormPage({
                 Journal lines <span className="jv-count">{lineCount}</span>
               </h3>
               <p>
-                Use active, non-group accounts. Optionally assign a vendor or
-                customer to each line.
+                {currentId
+                  ? "Use active, non-group accounts. Optionally assign a vendor or customer to each line."
+                  : "The first line uses the company account. Choose a customer or vendor for other lines."}
               </p>
             </div>
             <div className="jv-line-heading-actions">
@@ -1946,17 +1947,19 @@ export function JournalFormPage({
                 <JvIcon name="plus" />
                 Add line
               </button>
-              <button
-                type="button"
-                className="secondary-button jv-btn-sm"
-                onClick={() => {
-                  setCreatingAccount(true);
-                  setAccountCreateError("");
-                }}
-                disabled={readOnly}
-              >
-                Create asset account
-              </button>
+              {currentId ? (
+                <button
+                  type="button"
+                  className="secondary-button jv-btn-sm"
+                  onClick={() => {
+                    setCreatingAccount(true);
+                    setAccountCreateError("");
+                  }}
+                  disabled={readOnly}
+                >
+                  Create asset account
+                </button>
+              ) : null}
             </div>
           </div>
           <div className="jv-panel-notes">
@@ -1979,7 +1982,7 @@ export function JournalFormPage({
               </div>
             ) : null}
           </div>
-          {creatingAccount ? (
+          {currentId && creatingAccount ? (
             <div className="jv-create-account">
               <label htmlFor="jv-new-account-code">Account code</label>
               <input
@@ -2075,6 +2078,7 @@ export function JournalFormPage({
                     accounts={accounts}
                     companyAccount={companyAccount}
                     isCompanyLine={index === 0 && !currentId}
+                    allowLedgerAccounts={Boolean(currentId)}
                     parties={parties}
                     partiesLoading={partiesLoading}
                     receivableAccountId={receivableAccountId}
@@ -2106,7 +2110,9 @@ export function JournalFormPage({
                 ))}
               </tbody>
               <tfoot>
-                <tr className={totals.balanced ? "is-balanced" : "is-unbalanced"}>
+                <tr
+                  className={totals.balanced ? "is-balanced" : "is-unbalanced"}
+                >
                   <th scope="row" colSpan={3}>
                     Total
                   </th>
@@ -2291,7 +2297,6 @@ function JvIcon({ name }: { name: JvIconName }) {
   );
 }
 
-
 function FieldError({ id, message }: { id: string; message?: string }) {
   return (
     <small id={id} className="jv-field-error">
@@ -2320,6 +2325,7 @@ function JournalLineEditor({
   accounts,
   companyAccount,
   isCompanyLine,
+  allowLedgerAccounts,
   parties,
   partiesLoading,
   receivableAccountId,
@@ -2337,6 +2343,7 @@ function JournalLineEditor({
   accounts: JournalAccount[];
   companyAccount?: JournalAccount;
   isCompanyLine: boolean;
+  allowLedgerAccounts: boolean;
   parties: Party[];
   partiesLoading: boolean;
   receivableAccountId?: string;
@@ -2429,24 +2436,30 @@ function JournalLineEditor({
             )
           ) : (
             <>
-              <option value="">Select account, customer, or vendor</option>
-              <optgroup label="Ledger accounts">
-                {accounts
-                  .filter(
-                    (account) =>
-                      account.is_active === true &&
-                      account.is_group === false &&
-                      account.id !== companyAccount?.id,
-                  )
-                  .map((account) => (
-                    <option
-                      key={`account-${account.id}`}
-                      value={`account:${account.id}`}
-                    >
-                      {account.code} - {account.name} ({account.type})
-                    </option>
-                  ))}
-              </optgroup>
+              <option value="">
+                {allowLedgerAccounts
+                  ? "Select account, customer, or vendor"
+                  : "Select customer or vendor"}
+              </option>
+              {allowLedgerAccounts ? (
+                <optgroup label="Ledger accounts">
+                  {accounts
+                    .filter(
+                      (account) =>
+                        account.is_active === true &&
+                        account.is_group === false &&
+                        account.id !== companyAccount?.id,
+                    )
+                    .map((account) => (
+                      <option
+                        key={`account-${account.id}`}
+                        value={`account:${account.id}`}
+                      >
+                        {account.code} - {account.name} ({account.type})
+                      </option>
+                    ))}
+                </optgroup>
+              ) : null}
               <optgroup label="Customers and vendors">
                 {parties.flatMap((party) => [
                   (party.type === "customer" || party.type === "both") &&

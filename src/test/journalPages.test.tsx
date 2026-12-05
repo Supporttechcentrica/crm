@@ -283,7 +283,9 @@ function renderAt(
   );
 }
 
-async function fillBalancedDraft(secondAccountValue = "account:income") {
+async function fillBalancedDraft(
+  secondAccountValue = "party-customer:party-customer",
+) {
   await screen.findByLabelText(/^Narration/);
   fireEvent.change(screen.getByLabelText(/^Voucher name/), {
     target: { value: "Cash opening" },
@@ -772,15 +774,9 @@ describe("journal voucher create and edit", () => {
     expect(mocks.listAccounts).not.toHaveBeenCalled();
   });
 
-  it("creates an asset account and selects its returned ID on the journal line", async () => {
-    renderAt("/accounting/journals/new");
+  it("creates an asset account and selects it when editing a journal", async () => {
+    renderAt("/accounting/journals/journal-1/edit");
     await screen.findByLabelText(/^Narration/);
-    expect(screen.getByLabelText("Account for line 1")).toHaveValue(
-      "company-ledger",
-    );
-    expect(
-      screen.getByLabelText("Account for line 1").querySelectorAll("option"),
-    ).toHaveLength(1);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Create asset account" }),
@@ -875,7 +871,7 @@ describe("journal voucher create and edit", () => {
     expect(await screen.findByText("Bank transfer")).toBeVisible();
   });
 
-  it("combines customer and vendor options with accounts on non-company lines", async () => {
+  it("offers only customer and vendor choices on new journal lines", async () => {
     renderAt("/accounting/journals/new");
     await waitFor(() =>
       expect(
@@ -887,6 +883,14 @@ describe("journal voucher create and edit", () => {
     expect(screen.getByLabelText("Account for line 1")).toHaveValue(
       "company-ledger",
     );
+    expect(
+      screen
+        .getByLabelText("Account for line 2")
+        .querySelector('option[value="account:income"]'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create asset account" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Party for line 2")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Account for line 2"), {
       target: { value: "party-customer:party-customer" },
@@ -1030,7 +1034,7 @@ describe("journal voucher create and edit", () => {
       target: { value: "Unbalanced draft" },
     });
     fireEvent.change(screen.getByLabelText("Account for line 2"), {
-      target: { value: "account:income" },
+      target: { value: "party-customer:party-customer" },
     });
     fireEvent.change(screen.getByLabelText("Debit for line 1"), {
       target: { value: "20.00" },

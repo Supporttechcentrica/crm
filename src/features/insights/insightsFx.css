@@ -1,0 +1,1414 @@
+/* ==========================================================================
+   Insights FX: the bold motion layer.
+   Import AFTER insights.css. Additive only; it uses the same colour tokens, so
+   light and dark themes both work. prefers-reduced-motion switches it all off.
+   ========================================================================== */
+
+@property --fx-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.ins-page {
+  position: relative;
+  isolation: isolate;
+}
+
+/* ---------- Ambient aurora behind the whole page ---------- */
+
+.ins-page::before {
+  position: fixed;
+  z-index: -2;
+  inset: -20vmax;
+  background:
+    radial-gradient(
+      38vmax 38vmax at 18% 22%,
+      color-mix(in srgb, var(--color-accent-strong) 30%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      34vmax 34vmax at 82% 30%,
+      color-mix(in srgb, var(--color-info) 26%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      40vmax 40vmax at 60% 85%,
+      color-mix(in srgb, var(--color-success) 20%, transparent),
+      transparent 70%
+    );
+  content: "";
+  pointer-events: none;
+  translate: 0 calc(var(--fx-progress, 0) * -9vmax);
+  animation: fx-orbs 26s ease-in-out infinite alternate;
+}
+
+/* ---------- Cursor glow + scroll progress ---------- */
+
+.ins-fx-glow {
+  position: fixed;
+  z-index: -1;
+  top: -300px;
+  left: -300px;
+  width: 600px;
+  height: 600px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-accent-strong) 26%, transparent),
+    transparent 64%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s var(--ins-ease-out);
+  will-change: transform;
+}
+
+.ins-page[data-fx-pointer="on"] .ins-fx-glow {
+  opacity: 1;
+}
+
+.ins-fx-progress {
+  position: fixed;
+  z-index: 60;
+  inset: 0 0 auto 0;
+  height: 4px;
+  pointer-events: none;
+}
+
+.ins-fx-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--color-accent-strong),
+    var(--color-info),
+    var(--color-success),
+    var(--color-accent-strong)
+  );
+  background-size: 300% 100%;
+  box-shadow: 0 0 14px 1px
+    color-mix(in srgb, var(--color-accent-strong) 70%, transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: fx-flow 4s linear infinite;
+}
+
+/* ---------- Glass panels (so the aurora glows through) ---------- */
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .ins-page .ins-panel,
+  .ins-page .ins-filters {
+    background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    backdrop-filter: blur(14px) saturate(1.3);
+  }
+
+  .ins-page .ins-readout-side {
+    background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+}
+
+/* ---------- Filter bar: a flowing light strip, faster while loading ---------- */
+
+.ins-filters {
+  position: relative;
+  overflow: hidden;
+}
+
+.ins-filters::before {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-accent-strong),
+    var(--color-info),
+    var(--color-success),
+    transparent
+  );
+  background-size: 200% 100%;
+  content: "";
+  pointer-events: none;
+  animation: fx-flow 5s linear infinite;
+}
+
+.ins-filters[aria-busy="true"]::before {
+  height: 4px;
+  animation-duration: 0.9s;
+}
+
+.ins-page .ins-presets [role="group"]::before {
+  background: linear-gradient(
+    120deg,
+    var(--color-accent-strong),
+    color-mix(in srgb, var(--color-accent-strong) 55%, var(--color-info))
+  );
+  box-shadow: 0 6px 18px -4px
+    color-mix(in srgb, var(--color-accent-strong) 75%, transparent);
+  transition: transform 520ms var(--ins-ease-spring);
+}
+
+/* ---------- Executive readout: the hero ---------- */
+
+.ins-readout:not(.ins-readout--loading) {
+  animation: fx-readout-in 0.95s var(--ins-ease-out) both;
+}
+
+.ins-page .ins-readout::before {
+  inset: -40% -20%;
+  background:
+    radial-gradient(
+      40% 55% at 22% 40%,
+      color-mix(in srgb, var(--color-accent-strong) 55%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      35% 50% at 78% 30%,
+      color-mix(in srgb, var(--color-info) 50%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      30% 45% at 60% 95%,
+      color-mix(in srgb, var(--color-success) 40%, transparent),
+      transparent 70%
+    );
+  opacity: 0.5;
+  animation: fx-aurora 14s ease-in-out infinite alternate;
+}
+
+/* A light arc that endlessly circles the readout border. */
+.ins-readout:not(.ins-readout--loading)::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--fx-angle),
+    transparent 0 60%,
+    var(--color-accent-strong) 78%,
+    var(--color-info) 90%,
+    transparent 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  content: "";
+  pointer-events: none;
+  animation: fx-spin 6s linear infinite;
+}
+
+/* A highlight sweeps through the headline, then rests, then sweeps again. */
+.ins-readout-headline [data-ins-hero-line] {
+  display: block;
+  background: linear-gradient(
+    100deg,
+    currentColor 0 42%,
+    var(--color-accent-strong) 49%,
+    var(--color-info) 54%,
+    currentColor 61% 100%
+  );
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: fx-sheen 8s ease-in-out 2.2s infinite;
+}
+
+.ins-mode {
+  position: relative;
+  padding-left: 26px;
+}
+
+.ins-mode::before,
+.ins-mode::after {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--color-accent-strong);
+  content: "";
+}
+
+.ins-mode::after {
+  animation: fx-ping 1.8s var(--ins-ease-out) infinite;
+}
+
+.ins-mode--insufficient::before,
+.ins-mode--insufficient::after {
+  background: var(--color-muted);
+}
+
+.ins-evidence li {
+  transition:
+    padding-left 0.25s var(--ins-ease-out),
+    background 0.25s var(--ins-ease-out);
+}
+
+.ins-evidence li:hover {
+  padding-left: 12px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-accent-strong) 12%, transparent),
+    transparent 85%
+  );
+}
+
+.ins-diverge-bar {
+  overflow: hidden;
+}
+
+.ins-diverge-bar--good {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--ins-good) 75%, transparent);
+}
+
+.ins-diverge-bar--bad {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--ins-bad) 75%, transparent);
+}
+
+.ins-diverge-bar::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.5) 50%,
+    transparent 70%
+  );
+  content: "";
+  translate: -120% 0;
+  animation: fx-shine 3.6s ease-in-out 1.8s infinite;
+}
+
+.ins-diverge-value {
+  text-shadow: 0 0 18px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+/* ---------- Ticker ---------- */
+
+.ins-ticker {
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 7%,
+    #000 93%,
+    transparent
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 7%,
+    #000 93%,
+    transparent
+  );
+}
+
+.ins-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: fx-marquee 38s linear infinite;
+}
+
+.ins-ticker:hover .ins-ticker-track {
+  animation-play-state: paused;
+}
+
+.ins-ticker-half {
+  display: flex;
+}
+
+.ins-ticker-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 11px 0 11px 30px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ins-ticker-item::after {
+  margin-left: 20px;
+  color: var(--color-accent-strong);
+  content: "✦";
+}
+
+.ins-ticker-label {
+  font-weight: 650;
+}
+
+.ins-ticker-value {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---------- Section headings ---------- */
+
+.ins-section-head {
+  position: relative;
+  padding-left: 18px;
+}
+
+.ins-section-head::before {
+  position: absolute;
+  top: 0.2em;
+  bottom: 0.2em;
+  left: 0;
+  width: 6px;
+  border-radius: 6px;
+  background: linear-gradient(var(--color-accent-strong), var(--color-info));
+  box-shadow: 0 0 14px
+    color-mix(in srgb, var(--color-accent-strong) 60%, transparent);
+  content: "";
+  transform-origin: top center;
+}
+
+.ins-section-head[data-fx-reveal="in"]::before {
+  animation: fx-draw-y 0.7s var(--ins-ease-out)
+    calc(var(--fx-delay, 0ms) + 0.25s) both;
+}
+
+/* ---------- Scroll reveals ---------- */
+
+.ins-page[data-fx="on"] [data-fx-reveal] {
+  transition:
+    opacity 0.75s var(--ins-ease-out) var(--fx-delay, 0ms),
+    translate 0.95s var(--ins-ease-spring) var(--fx-delay, 0ms),
+    scale 0.95s var(--ins-ease-spring) var(--fx-delay, 0ms),
+    filter 0.75s var(--ins-ease-out) var(--fx-delay, 0ms);
+}
+
+.ins-page[data-fx="on"] [data-fx-reveal="pending"] {
+  opacity: 0;
+  filter: blur(12px);
+  translate: 0 56px;
+  scale: 0.94;
+}
+
+.ins-page[data-fx="on"] [data-fx-reveal="pending"][data-fx-from="left"] {
+  translate: -72px 24px;
+}
+
+.ins-page[data-fx="on"] [data-fx-reveal="pending"][data-fx-from="right"] {
+  translate: 72px 24px;
+}
+
+.ins-page[data-fx="on"] [data-fx-reveal="pending"][data-fx-from="zoom"] {
+  translate: 0 0;
+  scale: 0.8;
+}
+
+/* After the entrance, hand transitions back to hover effects. */
+.ins-page[data-fx="on"] [data-fx-reveal="done"] {
+  transition: none;
+}
+
+.ins-page[data-fx="on"] .ins-panel[data-fx-reveal="done"] {
+  transition:
+    transform 0.18s ease-out,
+    box-shadow 0.3s var(--ins-ease-out),
+    border-color 0.3s var(--ins-ease-out);
+}
+
+/* ---------- Panels: spotlight, tilt, glow ---------- */
+
+.ins-page .ins-panel {
+  position: relative;
+  isolation: isolate;
+}
+
+.ins-page .ins-panel::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--color-accent-strong) 20%, transparent),
+    transparent 62%
+  );
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s var(--ins-ease-out);
+}
+
+.ins-page .ins-panel.fx-hot::before {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ins-page .ins-panel.fx-hot {
+    border-color: color-mix(
+      in srgb,
+      var(--color-accent-strong) 50%,
+      var(--color-border)
+    );
+    box-shadow:
+      0 26px 60px -28px
+        color-mix(in srgb, var(--color-accent-strong) 60%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--color-accent-strong) 18%, transparent);
+    transform: perspective(1100px) rotateX(var(--fx-rx, 0deg))
+      rotateY(var(--fx-ry, 0deg)) translateY(-3px);
+  }
+}
+
+.fx-refresh {
+  animation: fx-flash 0.95s var(--ins-ease-out) var(--fx-delay, 0ms) both;
+}
+
+/* ---------- Ledger rows ---------- */
+
+.ins-ledger-row {
+  position: relative;
+}
+
+.ins-ledger-row::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -12px;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-accent-strong) 13%, transparent),
+    transparent 85%
+  );
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleX(0.6);
+  transform-origin: left center;
+  transition:
+    opacity 0.25s var(--ins-ease-out),
+    transform 0.35s var(--ins-ease-out);
+}
+
+.ins-ledger-row:hover::before {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.ins-ledger-label {
+  transition: translate 0.25s var(--ins-ease-out);
+}
+
+.ins-ledger-row:hover .ins-ledger-label {
+  translate: 5px 0;
+}
+
+.ins-ledger-values strong {
+  transform-origin: right center;
+  transition: scale 0.25s var(--ins-ease-spring);
+}
+
+.ins-ledger-row:hover .ins-ledger-values strong {
+  scale: 1.07;
+}
+
+.ins-tax-total strong,
+.ins-derived > strong {
+  background: linear-gradient(
+    100deg,
+    var(--color-text) 0 40%,
+    var(--color-accent-strong) 50%,
+    var(--color-text) 60% 100%
+  );
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: fx-sheen 7s ease-in-out 1.5s infinite;
+}
+
+/* ---------- Delta badges ---------- */
+
+.ins-delta > span[aria-hidden="true"] {
+  display: inline-block;
+  animation: fx-pulse-scale 1.8s ease-in-out infinite;
+}
+
+.ins-delta--bad {
+  animation: fx-ring-bad 2.4s ease-out infinite;
+}
+
+.ins-delta--good {
+  animation: fx-ring-good 3s ease-out infinite;
+}
+
+/* ---------- Trend chart ---------- */
+
+.ins-line--sales {
+  filter: drop-shadow(
+    0 4px 8px color-mix(in srgb, var(--color-accent-strong) 55%, transparent)
+  );
+}
+
+.ins-line--collections {
+  animation: fx-march 1.4s linear infinite;
+}
+
+.ins-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: scale 0.2s var(--ins-ease-spring);
+}
+
+.ins-dot:hover {
+  scale: 1.6;
+}
+
+.ins-cursor-dot {
+  filter: drop-shadow(
+    0 0 6px color-mix(in srgb, var(--color-accent-strong) 80%, transparent)
+  );
+}
+
+/* ---------- Aging bars ---------- */
+
+.ins-aging-col {
+  transition: translate 0.3s var(--ins-ease-spring);
+}
+
+.ins-aging-col:hover {
+  translate: 0 -5px;
+}
+
+.ins-aging-bar {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform var(--ins-dur-base) var(--ins-ease-out),
+    filter 0.25s var(--ins-ease-out);
+}
+
+.ins-aging-col:hover .ins-aging-bar {
+  filter: brightness(1.12) saturate(1.25);
+}
+
+.ins-aging-bar::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.45) 50%,
+    transparent 70%
+  );
+  content: "";
+  translate: -120% 0;
+  animation: fx-shine 4.5s ease-in-out
+    calc(1.5s + var(--ins-aging-index, 0) * 0.35s) infinite;
+}
+
+.ins-aging-bar--over_90 {
+  box-shadow: 0 0 20px color-mix(in srgb, var(--ins-bad) 60%, transparent);
+}
+
+/* ---------- Donut ---------- */
+
+.ins-donut {
+  position: relative;
+}
+
+.ins-donut::before {
+  position: absolute;
+  inset: -9px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+  animation: fx-orbit 24s linear infinite;
+}
+
+.ins-donut svg {
+  animation: fx-breathe 3.2s ease-in-out infinite;
+}
+
+/* ---------- Tax composition ---------- */
+
+.ins-stack {
+  transition: height 0.3s var(--ins-ease-spring);
+}
+
+.ins-stack:hover {
+  height: 30px;
+}
+
+.ins-stack-seg {
+  position: relative;
+  overflow: hidden;
+}
+
+.ins-stack-seg::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.4) 50%,
+    transparent 70%
+  );
+  content: "";
+  translate: -120% 0;
+  animation: fx-shine 5s ease-in-out 2s infinite;
+}
+
+.ins-legend-swatch {
+  transition: scale 0.25s var(--ins-ease-spring);
+}
+
+.ins-legend li:hover .ins-legend-swatch {
+  scale: 1.6;
+}
+
+/* ---------- Customers ---------- */
+
+.ins-customers tbody tr {
+  transition: background 0.25s var(--ins-ease-out);
+}
+
+.ins-customers tbody tr:hover {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-accent-strong) 11%, transparent),
+    transparent 80%
+  );
+}
+
+.ins-rank {
+  transition:
+    rotate 0.3s var(--ins-ease-spring),
+    scale 0.3s var(--ins-ease-spring),
+    background 0.2s var(--ins-ease-out);
+}
+
+.ins-customers tbody tr:hover .ins-rank {
+  border-color: var(--color-accent-strong);
+  color: var(--color-on-accent);
+  background: var(--color-accent-strong);
+  rotate: -8deg;
+  scale: 1.15;
+}
+
+.ins-customers tbody tr:first-child .ins-rank {
+  animation: fx-ring-accent 2.6s ease-out infinite;
+}
+
+.ins-share-track span {
+  position: relative;
+  background: linear-gradient(
+    90deg,
+    var(--color-accent-strong),
+    color-mix(in srgb, var(--color-accent-strong) 55%, var(--color-info))
+  );
+}
+
+.ins-share-track span::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.5) 50%,
+    transparent 70%
+  );
+  content: "";
+  translate: -120% 0;
+  animation: fx-shine 4s ease-in-out 2s infinite;
+}
+
+/* ---------- Findings ---------- */
+
+.ins-finding {
+  transition:
+    background 0.3s var(--ins-ease-out),
+    padding-left 0.3s var(--ins-ease-out);
+}
+
+.ins-finding:hover {
+  padding-left: 22px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-accent-strong) 7%, transparent),
+    transparent 70%
+  );
+}
+
+.ins-finding--high {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ins-bad) 9%, transparent),
+    transparent 45%
+  );
+}
+
+.ins-finding--high::before {
+  box-shadow: 0 0 16px 2px color-mix(in srgb, var(--ins-bad) 70%, transparent);
+  animation: fx-bar-pulse 1.8s ease-in-out infinite;
+}
+
+.ins-finding--high .ins-severity > span[aria-hidden="true"] {
+  display: inline-block;
+  animation: fx-shake 3.2s ease-in-out 1s infinite;
+}
+
+.ins-finding[data-fx-reveal="in"] .ins-severity > span[aria-hidden="true"] {
+  animation: fx-pop 0.7s var(--ins-ease-spring)
+    calc(var(--fx-delay, 0ms) + 0.35s) both;
+}
+
+/* ---------- Buttons ---------- */
+
+.ins-page .ins-button,
+.ins-page .ins-reset {
+  position: relative;
+  overflow: hidden;
+  transition:
+    translate 0.18s var(--ins-ease-out),
+    box-shadow 0.25s var(--ins-ease-out),
+    color 0.2s var(--ins-ease-out);
+}
+
+.ins-page .ins-button::before {
+  background: linear-gradient(
+    110deg,
+    var(--color-accent-strong),
+    color-mix(in srgb, var(--color-accent-strong) 65%, var(--color-info))
+  );
+}
+
+.ins-page .ins-button:hover:not(:disabled) {
+  box-shadow: 0 10px 26px -10px
+    color-mix(in srgb, var(--color-accent-strong) 85%, transparent);
+}
+
+.ins-fx-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.28;
+  pointer-events: none;
+  scale: 0;
+  animation: fx-ripple 0.65s var(--ins-ease-out) forwards;
+}
+
+/* ---------- Loading skeleton: louder ---------- */
+
+.ins-skeleton .loading-skeleton {
+  animation: fx-skeleton-pulse 1.1s ease-in-out infinite alternate;
+}
+
+/* ---------- Pause everything when the tab is hidden ---------- */
+
+.ins-page[data-fx-hidden="true"] *,
+.ins-page[data-fx-hidden="true"] *::before,
+.ins-page[data-fx-hidden="true"] *::after,
+.ins-page[data-fx-hidden="true"]::before {
+  animation-play-state: paused !important;
+}
+
+/* ---------- Small screens: calmer ---------- */
+
+@media (max-width: 720px) {
+  .ins-ticker-item {
+    padding-block: 9px;
+    font-size: 13px;
+  }
+
+  .ins-page .ins-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* ---------- Keyframes ---------- */
+
+@keyframes fx-orbs {
+  0% {
+    transform: translate3d(-3%, -2%, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) rotate(6deg) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-2%, 5%, 0) rotate(-5deg) scale(1.02);
+  }
+}
+
+@keyframes fx-aurora {
+  0% {
+    transform: translate3d(-4%, -3%, 0) rotate(-3deg) scale(1);
+  }
+  100% {
+    transform: translate3d(5%, 4%, 0) rotate(4deg) scale(1.12);
+  }
+}
+
+@keyframes fx-flow {
+  to {
+    background-position: 300% 0;
+  }
+}
+
+@keyframes fx-spin {
+  to {
+    --fx-angle: 360deg;
+  }
+}
+
+@keyframes fx-readout-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    clip-path: inset(0 100% 0 0 round 20px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    clip-path: inset(0 0 0 0 round 20px);
+  }
+}
+
+@keyframes fx-sheen {
+  0%,
+  55% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
+@keyframes fx-ping {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+
+@keyframes fx-shine {
+  0%,
+  55% {
+    translate: -120% 0;
+  }
+  100% {
+    translate: 120% 0;
+  }
+}
+
+@keyframes fx-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes fx-draw-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes fx-flash {
+  0% {
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--color-accent-strong) 60%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 20px transparent;
+  }
+}
+
+@keyframes fx-pulse-scale {
+  50% {
+    scale: 1.3;
+  }
+}
+
+@keyframes fx-ring-bad {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ins-bad) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
+@keyframes fx-ring-good {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ins-good) 45%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+@keyframes fx-ring-accent {
+  0% {
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--color-accent-strong) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
+@keyframes fx-march {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes fx-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fx-breathe {
+  50% {
+    filter: drop-shadow(
+      0 0 10px color-mix(in srgb, var(--color-accent-strong) 45%, transparent)
+    );
+  }
+}
+
+@keyframes fx-bar-pulse {
+  50% {
+    box-shadow: 0 0 26px 5px color-mix(in srgb, var(--ins-bad) 80%, transparent);
+  }
+}
+
+@keyframes fx-shake {
+  0%,
+  88%,
+  100% {
+    rotate: 0deg;
+  }
+  91% {
+    rotate: -14deg;
+  }
+  94% {
+    rotate: 12deg;
+  }
+  97% {
+    rotate: -8deg;
+  }
+}
+
+@keyframes fx-pop {
+  0% {
+    opacity: 0;
+    scale: 0;
+  }
+  60% {
+    scale: 1.5;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes fx-ripple {
+  to {
+    opacity: 0;
+    scale: 1;
+  }
+}
+
+@keyframes fx-skeleton-pulse {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------- Multi-colour palette: every box gets its own hue pair ---------- */
+
+.ins-page {
+  --fx-c: var(--color-accent-strong);
+  --fx-c2: var(--color-info);
+}
+
+.ins-panel[aria-labelledby="ins-trend-title"] {
+  --fx-c: #8b5cf6;
+  --fx-c2: #22d3ee;
+}
+.ins-panel[aria-labelledby="ins-movement-title"] {
+  --fx-c: #10b981;
+  --fx-c2: #84cc16;
+}
+.ins-panel[aria-labelledby="ins-tax-title"] {
+  --fx-c: #f59e0b;
+  --fx-c2: #f43f5e;
+}
+.ins-panel[aria-labelledby="ins-ar-title"] {
+  --fx-c: #3b82f6;
+  --fx-c2: #6366f1;
+}
+.ins-panel[aria-labelledby="ins-overdue-title"] {
+  --fx-c: #f43f5e;
+  --fx-c2: #fb923c;
+}
+.ins-panel[aria-labelledby="ins-ap-title"] {
+  --fx-c: #14b8a6;
+  --fx-c2: #38bdf8;
+}
+.ins-panel[aria-labelledby="ins-customers-title"] {
+  --fx-c: #d946ef;
+  --fx-c2: #8b5cf6;
+}
+.ins-panel[aria-labelledby="ins-controls-title"] {
+  --fx-c: #06b6d4;
+  --fx-c2: #3b82f6;
+}
+.ins-panel[aria-labelledby="ins-feeds-title"] {
+  --fx-c: #f97316;
+  --fx-c2: #eab308;
+}
+.ins-panel[aria-labelledby="ins-findings"] {
+  --fx-c: #6366f1;
+  --fx-c2: #ec4899;
+}
+
+.ins-section-head:has(#ins-performance) {
+  --fx-c: #8b5cf6;
+  --fx-c2: #22d3ee;
+}
+.ins-section-head:has(#ins-working-capital) {
+  --fx-c: #3b82f6;
+  --fx-c2: #14b8a6;
+}
+.ins-section-head:has(#ins-customers) {
+  --fx-c: #d946ef;
+  --fx-c2: #8b5cf6;
+}
+.ins-section-head:has(#ins-controls) {
+  --fx-c: #06b6d4;
+  --fx-c2: #f97316;
+}
+.ins-section-head:has(#ins-findings) {
+  --fx-c: #6366f1;
+  --fx-c2: #ec4899;
+}
+
+.ins-section-head::before {
+  background: linear-gradient(var(--fx-c), var(--fx-c2));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--fx-c) 60%, transparent);
+}
+
+/* Coloured top strip plus a soft corner tint on each panel. */
+.ins-page .ins-panel {
+  background-image:
+    linear-gradient(90deg, var(--fx-c), var(--fx-c2)),
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in srgb, var(--fx-c) 11%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      90% 70% at 100% 100%,
+      color-mix(in srgb, var(--fx-c2) 8%, transparent),
+      transparent 60%
+    );
+  background-repeat: no-repeat;
+  background-size:
+    100% 3px,
+    100% 100%,
+    100% 100%;
+  background-position:
+    top left,
+    0 0,
+    0 0;
+}
+
+.ins-page .ins-panel::before {
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--fx-c) 24%, transparent),
+    color-mix(in srgb, var(--fx-c2) 10%, transparent) 40%,
+    transparent 65%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ins-page .ins-panel.fx-hot {
+    border-color: color-mix(in srgb, var(--fx-c) 55%, var(--color-border));
+    box-shadow:
+      0 26px 60px -28px color-mix(in srgb, var(--fx-c) 65%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--fx-c2) 25%, transparent);
+  }
+}
+
+/* A coloured dot before each panel title. */
+.ins-panel-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ins-panel-head h3::before {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--fx-c), var(--fx-c2));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--fx-c) 70%, transparent);
+  content: "";
+  animation: fx-pulse-scale 2.4s ease-in-out infinite;
+}
+
+.ins-ledger-row::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--fx-c) 16%, transparent),
+    transparent 85%
+  );
+}
+
+.ins-customers tbody tr:hover {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--fx-c) 13%, transparent),
+    transparent 80%
+  );
+}
+
+.ins-customers tbody tr:hover .ins-rank,
+.ins-customers tbody tr:first-child .ins-rank {
+  border-color: var(--fx-c);
+}
+
+.ins-customers tbody tr:hover .ins-rank {
+  background: linear-gradient(135deg, var(--fx-c), var(--fx-c2));
+}
+
+/* Customer share bars: a different hue per rank. */
+.ins-customers tbody tr:nth-child(5n + 1) {
+  --fx-row: #d946ef;
+  --fx-row2: #8b5cf6;
+}
+.ins-customers tbody tr:nth-child(5n + 2) {
+  --fx-row: #3b82f6;
+  --fx-row2: #22d3ee;
+}
+.ins-customers tbody tr:nth-child(5n + 3) {
+  --fx-row: #10b981;
+  --fx-row2: #84cc16;
+}
+.ins-customers tbody tr:nth-child(5n + 4) {
+  --fx-row: #f59e0b;
+  --fx-row2: #f97316;
+}
+.ins-customers tbody tr:nth-child(5n + 5) {
+  --fx-row: #f43f5e;
+  --fx-row2: #ec4899;
+}
+
+.ins-share-track span {
+  background: linear-gradient(
+    90deg,
+    var(--fx-row, var(--fx-c)),
+    var(--fx-row2, var(--fx-c2))
+  );
+  box-shadow: 0 0 10px
+    color-mix(in srgb, var(--fx-row, var(--fx-c)) 55%, transparent);
+}
+
+.ins-customers .ins-rank {
+  border-color: color-mix(
+    in srgb,
+    var(--fx-row, var(--fx-c)) 60%,
+    var(--color-border)
+  );
+  color: var(--fx-row, var(--color-muted));
+}
+
+/* Trend chart: colourful lines and series swatches. */
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-line--sales {
+  stroke: #8b5cf6;
+  filter: drop-shadow(0 4px 10px color-mix(in srgb, #8b5cf6 60%, transparent));
+}
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-line--collections {
+  stroke: #22d3ee;
+}
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-swatch--sales {
+  border-top-color: #8b5cf6;
+}
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-swatch--collections {
+  border-top-color: #22d3ee;
+}
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-dot--sales {
+  stroke: #8b5cf6;
+}
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-dot--collections {
+  stroke: #22d3ee;
+}
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-cursor-dot {
+  fill: #8b5cf6;
+}
+.ins-panel[aria-labelledby="ins-trend-title"] .ins-cursor-dot--square {
+  fill: #22d3ee;
+}
+
+/* Tax composition: vivid segments. */
+.ins-stack-seg--cgst {
+  background: linear-gradient(90deg, #8b5cf6, #6366f1);
+}
+.ins-stack-seg--sgst {
+  background: linear-gradient(90deg, #06b6d4, #3b82f6);
+}
+.ins-stack-seg--igst {
+  background: repeating-linear-gradient(135deg, #10b981 0 5px, #34d399 5px 8px);
+}
+.ins-stack-seg--cess {
+  background: repeating-linear-gradient(45deg, #f59e0b 0 4px, #fb923c 4px 7px);
+}
+
+/* Aging buckets: richer ramp from calm to hot. */
+.ins-aging-bar--current {
+  background: linear-gradient(180deg, #34d399, #10b981);
+}
+.ins-aging-bar--1_30 {
+  background: linear-gradient(180deg, #38bdf8, #3b82f6);
+}
+.ins-aging-bar--31_60 {
+  background: linear-gradient(180deg, #fbbf24, #f59e0b);
+}
+
+/* Ticker and readout: colour per item. */
+.ins-ticker-item:nth-child(4n + 1)::after {
+  color: #8b5cf6;
+}
+.ins-ticker-item:nth-child(4n + 2)::after {
+  color: #22d3ee;
+}
+.ins-ticker-item:nth-child(4n + 3)::after {
+  color: #f59e0b;
+}
+.ins-ticker-item:nth-child(4n + 4)::after {
+  color: #ec4899;
+}
+
+.ins-evidence li:nth-child(3n + 1) {
+  --fx-c: #8b5cf6;
+}
+.ins-evidence li:nth-child(3n + 2) {
+  --fx-c: #22d3ee;
+}
+.ins-evidence li:nth-child(3n + 3) {
+  --fx-c: #f59e0b;
+}
+
+.ins-evidence li:hover {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--fx-c) 16%, transparent),
+    transparent 85%
+  );
+}
+
+.ins-evidence li {
+  border-left: 3px solid var(--fx-c);
+  padding-left: 10px;
+}
+
+/* Donut: ring colour follows the box hue. */
+.ins-donut::before {
+  border-color: color-mix(in srgb, var(--fx-c) 70%, transparent);
+}
+
+.ins-legend li:nth-child(4n + 1) .ins-legend-name {
+  color: inherit;
+}
+
+/* Section titles get a gradient. */
+.ins-section-head h2 {
+  background: linear-gradient(100deg, var(--color-text) 0 55%, var(--fx-c));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* ---------- Print and reduced motion ---------- */
+
+@media print {
+  .ins-page [data-fx-reveal] {
+    opacity: 1 !important;
+    filter: none !important;
+    translate: none !important;
+    scale: none !important;
+  }
+
+  .ins-fx-progress,
+  .ins-fx-glow,
+  .ins-ticker {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ins-page [data-fx-reveal] {
+    opacity: 1 !important;
+    filter: none !important;
+    translate: none !important;
+    scale: none !important;
+  }
+
+  .ins-fx-progress,
+  .ins-fx-glow {
+    display: none;
+  }
+
+  .ins-readout-headline [data-ins-hero-line],
+  .ins-tax-total strong,
+  .ins-derived > strong,
+  .ins-section-head h2 {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+
+  .ins-ticker-track {
+    width: auto;
+    flex-wrap: wrap;
+  }
+
+  .ins-ticker-half + .ins-ticker-half {
+    display: none;
+  }
+
+  .ins-ticker {
+    border-radius: 14px;
+  }
+}
