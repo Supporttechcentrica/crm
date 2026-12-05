@@ -762,6 +762,46 @@ describe("sales screens", () => {
     });
   });
 
+  it("cancels issued invoices from the row actions and shows confirmation", async () => {
+    const cancelledInvoice = {
+      ...issuedDocument,
+      status: "cancelled" as const,
+    };
+    mocks.list.mockResolvedValueOnce({
+      data: [issuedDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.cancel.mockResolvedValueOnce(cancelledInvoice);
+    renderSales("/invoices", null);
+
+    const invoiceRow = await screen.findByRole("row", {
+      name: /SI-2026-27-000001/,
+    });
+    fireEvent.mouseEnter(
+      within(invoiceRow).getByLabelText("More actions for SI-2026-27-000001"),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cancel invoice" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Cancel this invoice?" });
+    expect(dialog).toHaveTextContent("number will not be reused");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm cancellation" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Invoice SI-2026-27-000001 cancelled successfully.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(mocks.cancel).toHaveBeenCalledWith("C-1", issuedDocument.id);
+    expect(
+      await screen.findByText("Cancelled", { selector: ".invoice-status" }),
+    ).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the receipt drawer from invoice details without navigating", async () => {
     mocks.get.mockResolvedValue({
       ...issuedDocument,
@@ -964,6 +1004,33 @@ describe("sales screens", () => {
     expect(await screen.findByText("SI-NO-DUE-DATE")).toBeVisible();
     expect(screen.queryByText("SI-2026-27-000001")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  });
+
+  it("limits the overdue view to issued invoices past due with a balance", async () => {
+    const overdueDocument: SalesDocument = {
+      ...issuedDocument,
+      id: "overdue-invoice",
+      document_number: "SI-OVERDUE",
+      due_date: "2000-01-01",
+      balance: "100.00",
+    };
+    const currentDocument: SalesDocument = {
+      ...issuedDocument,
+      id: "current-invoice",
+      document_number: "SI-CURRENT",
+      due_date: "2099-01-01",
+      balance: "100.00",
+    };
+    mocks.list.mockResolvedValueOnce({
+      data: [overdueDocument, currentDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+
+    renderBuilder("/invoices?status=issued&attention=overdue");
+
+    expect(await screen.findByText("SI-OVERDUE")).toBeVisible();
+    expect(screen.queryByText("SI-CURRENT")).not.toBeInTheDocument();
   });
 
   it("defaults the invoice list to invoices", async () => {
@@ -3270,7 +3337,7 @@ it("shows conversion 429 countdown without replaying the request", async () => {
   expect(mocks.convert).toHaveBeenCalledTimes(1);
 });
 
-it.each(["sales_quote", "sales_order", "delivery_challan"])(
+it.each(["sales_invoice", "sales_quote", "sales_order"])(
   "confirms cancellation of issued %s and handles server refusal",
   async (documentType) => {
     mocks.get.mockResolvedValue({
@@ -3283,17 +3350,54 @@ it.each(["sales_quote", "sales_order", "delivery_challan"])(
     renderDetail(["sales.manage"]);
     await screen.findByText(issuedDocument.document_number ?? "");
     fireEvent.click(screen.getByText("Actions"));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel document" }));
+    const isInvoice = documentType === "sales_invoice";
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: isInvoice ? "Cancel invoice" : "Cancel document",
+      }),
+    );
     const dialog = screen.getByRole("dialog", {
-      name: "Cancel this document?",
+      name: isInvoice ? "Cancel this invoice?" : "Cancel this document?",
     });
     expect(dialog).toHaveTextContent("number will not be reused");
-    expect(dialog).toHaveTextContent("cannot be edited or issued again");
+    expect(dialog).toHaveTextContent("locked against editing and re-issuing");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Confirm cancellation" }),
     );
-    expect(await screen.findByText("The period is locked")).toBeVisible();
+    expect(await screen.findByText(/The period is locked/)).toBeVisible();
+    expect(dialog).toHaveTextContent("Latest server status: Issued");
     expect(mocks.cancel).toHaveBeenCalledWith("C-1", issuedDocument.id);
+  },
+);
+
+it.each([
+  [403, "Cancellation permission denied", "do not have permission"],
+  [422, "Cancellation validation failed", "validation rules"],
+  [429, "Too many cancellation requests", "rate-limited"],
+])(
+  "provides actionable guidance for cancellation HTTP %s errors",
+  async (status, serverMessage, guidance) => {
+    mocks.get.mockResolvedValue(issuedDocument);
+    mocks.cancel.mockRejectedValueOnce(
+      new ApiError({
+        status,
+        message: serverMessage,
+        retryAfterSeconds: status === 429 ? 8 : undefined,
+      }),
+    );
+    renderDetail(["sales.manage"]);
+    await screen.findByText(issuedDocument.document_number ?? "");
+    fireEvent.click(screen.getByText("Actions"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel invoice" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm cancellation" }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(guidance);
+    expect(alert).toHaveTextContent(serverMessage);
+    if (status === 429) expect(alert).toHaveTextContent("8 seconds");
+    expect(alert).toHaveTextContent("Latest server status: Issued");
   },
 );
 
@@ -3316,15 +3420,74 @@ it("marks an issued non-accounting document cancelled after confirmation", async
   expect(screen.queryByText("Actions")).not.toBeInTheDocument();
 });
 
-it("hides cancel for invoices and returns and points to credit notes", async () => {
+it("shows a cancellation success message on the invoice detail page", async () => {
+  mocks.get.mockResolvedValue(issuedDocument);
+  mocks.cancel.mockResolvedValue({
+    ...issuedDocument,
+    status: "cancelled",
+  });
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel invoice" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+
+  expect(
+    await screen.findByText(
+      "Invoice SI-2026-27-000001 cancelled successfully.",
+    ),
+  ).toHaveAttribute("role", "status");
+  expect(screen.getByText("Cancelled")).toBeVisible();
+  expect(screen.queryByText("Actions")).not.toBeInTheDocument();
+});
+
+it("reconciles an interrupted cancellation without requiring a page refresh", async () => {
+  const cancelledInvoice = {
+    ...issuedDocument,
+    status: "cancelled" as const,
+  };
+  mocks.get
+    .mockResolvedValueOnce(issuedDocument)
+    .mockRejectedValueOnce(new Error("Status service temporarily unavailable"))
+    .mockResolvedValueOnce(cancelledInvoice);
+  mocks.cancel.mockRejectedValueOnce(
+    new ApiError({
+      status: 0,
+      kind: "timeout",
+      message: "The cancellation request timed out.",
+    }),
+  );
+  renderDetail(["sales.manage"]);
+  await screen.findByText(issuedDocument.document_number ?? "");
+  fireEvent.click(screen.getByText("Actions"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel invoice" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+
+  const dialog = screen.getByRole("dialog", { name: "Cancel this invoice?" });
+  expect(
+    await within(dialog).findByRole("button", {
+      name: "Check document status",
+    }),
+  ).toBeVisible();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Check document status" }),
+  );
+
+  expect(
+    await screen.findByText(
+      "Cancellation confirmed. Invoice SI-2026-27-000001 is now cancelled.",
+    ),
+  ).toHaveAttribute("role", "status");
+  expect(screen.getByText("Cancelled")).toBeVisible();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("offers invoice cancellation and points issued returns to credit notes", async () => {
   mocks.get.mockResolvedValue(issuedDocument);
   renderDetail(["sales.manage"]);
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
-  expect(
-    screen.queryByRole("button", { name: "Cancel document" }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByText(/Create a credit note instead/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Cancel invoice" })).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Create credit note" }),
   ).toBeVisible();
@@ -3339,7 +3502,7 @@ it("hides cancel for invoices and returns and points to credit notes", async () 
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
   expect(
-    screen.queryByRole("button", { name: "Cancel document" }),
+    screen.queryByRole("button", { name: "Cancel invoice" }),
   ).not.toBeInTheDocument();
   expect(
     screen.getByText(/Create a credit note from the original invoice/),

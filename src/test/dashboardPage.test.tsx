@@ -350,20 +350,22 @@ describe("dashboard page", () => {
 
     await screen.findByRole("heading", { name: "Needs attention" });
     const attention = screen.getByRole("region", { name: "Needs attention" });
-    expect(
-      within(attention).getByRole("link", { name: /Pending approvals/ }),
-    ).toHaveAttribute(
+    const overdueLink = within(attention).getByRole("link", {
+      name: /Overdue invoices/,
+    });
+    expect(overdueLink).toHaveAttribute(
       "href",
-      "/invoices?status=draft&attention=pending-approval",
+      "/invoices?status=issued&attention=overdue",
     );
+    expect(overdueLink).toHaveTextContent("1");
     expect(
       within(attention).getByRole("link", { name: /Draft invoices/ }),
     ).toHaveAttribute("href", "/invoices?status=draft");
-    expect(
-      within(attention).getByRole("link", {
-        name: /Invoices without due date/,
-      }),
-    ).toHaveAttribute("href", "/invoices?status=issued&attention=no-due-date");
+    const cancelledLink = within(attention).getByRole("link", {
+      name: /Cancelled invoices/,
+    });
+    expect(cancelledLink).toHaveAttribute("href", "/invoices?status=cancelled");
+    await waitFor(() => expect(cancelledLink).toHaveTextContent("0"));
   });
 
   it("keeps payables ageing and cash flow hidden when their metrics are available", async () => {

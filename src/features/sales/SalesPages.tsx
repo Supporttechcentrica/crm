@@ -517,6 +517,125 @@ function errorText(error: unknown): string {
     : "The request could not be completed.";
 }
 
+type CancellationAttempt =
+  | {
+      status: "cancelled";
+      document: SalesDocument;
+      reconciled: boolean;
+    }
+  | {
+      status: "failed";
+      document: SalesDocument;
+      message: string;
+    }
+  | {
+      status: "unverified";
+      message: string;
+    };
+
+function cancellationTarget(document: SalesDocument): string {
+  const label =
+    document.document_type === "sales_invoice"
+      ? "invoice"
+      : documentTypeLabel(document.document_type).toLowerCase();
+  const number = document.document_number ?? document.number;
+  return number ? `${label} ${number}` : `this ${label}`;
+}
+
+function cancellationConfirmationMessage(document: SalesDocument): string {
+  const party = document.party?.display_name
+    ? ` for ${document.party.display_name}`
+    : "";
+  return `You are about to cancel ${cancellationTarget(document)}${party}. This is a permanent action. Its assigned number will not be reused, and the document will be locked against editing and re-issuing.`;
+}
+
+function cancellationSuccessMessage(
+  document: SalesDocument,
+  reconciled: boolean,
+): string {
+  const target = cancellationTarget(document);
+  const sentenceTarget = target[0].toUpperCase() + target.slice(1);
+  return reconciled
+    ? `Cancellation confirmed. ${sentenceTarget} is now cancelled.`
+    : `${sentenceTarget} cancelled successfully.`;
+}
+
+function cancellationFailureMessage(
+  requestError: unknown,
+  currentDocument?: SalesDocument,
+  verificationError?: unknown,
+): string {
+  let guidance = "The cancellation request could not be completed.";
+  if (requestError instanceof ApiError) {
+    if (requestError.status === 403) {
+      guidance =
+        "You do not have permission to cancel this document. Contact your administrator if you believe this is incorrect.";
+    } else if (requestError.status === 409) {
+      guidance =
+        "The document state or accounting period does not allow cancellation. Review the latest document and period status before retrying.";
+    } else if (requestError.status === 422) {
+      guidance =
+        "The cancellation request did not meet the server's validation rules. Review the document details before retrying.";
+    } else if (requestError.status === 429) {
+      guidance = `Cancellation is temporarily rate-limited.${requestError.retryAfterSeconds === undefined ? "" : ` Try again in ${requestError.retryAfterSeconds} seconds.`}`;
+    } else if (
+      requestError.kind === "network" ||
+      requestError.kind === "timeout" ||
+      requestError.kind === "parse"
+    ) {
+      guidance =
+        "The cancellation response could not be confirmed. The server status has been checked below.";
+    }
+  }
+
+  const requestDetails = errorText(requestError);
+  if (currentDocument) {
+    const status =
+      currentDocument.status[0].toUpperCase() + currentDocument.status.slice(1);
+    return `${guidance} ${requestDetails} Latest server status: ${status}. Cancellation was not completed.`;
+  }
+  return `${guidance} ${requestDetails} The latest status could not be verified${verificationError ? `: ${errorText(verificationError)}` : ""}. Do not retry until the server status is confirmed.`;
+}
+
+async function cancelAndReconcile(
+  cancel: () => Promise<SalesDocument>,
+  getCurrent: () => Promise<SalesDocument>,
+): Promise<CancellationAttempt> {
+  try {
+    return {
+      status: "cancelled",
+      document: await cancel(),
+      reconciled: false,
+    };
+  } catch (requestError) {
+    let currentDocument: SalesDocument;
+    try {
+      currentDocument = await getCurrent();
+    } catch (verificationError) {
+      return {
+        status: "unverified",
+        message: cancellationFailureMessage(
+          requestError,
+          undefined,
+          verificationError,
+        ),
+      };
+    }
+    if (currentDocument.status === "cancelled") {
+      return {
+        status: "cancelled",
+        document: currentDocument,
+        reconciled: true,
+      };
+    }
+    return {
+      status: "failed",
+      document: currentDocument,
+      message: cancellationFailureMessage(requestError, currentDocument),
+    };
+  }
+}
+
 function expectsDirectIssue(role?: string | null): boolean {
   return role === "owner" || role === "admin";
 }
@@ -1052,7 +1171,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const requestedAttention = searchParams.get("attention");
   const attentionFilter =
     requestedAttention === "pending-approval" ||
-    requestedAttention === "no-due-date"
+    requestedAttention === "no-due-date" ||
+    requestedAttention === "overdue"
       ? requestedAttention
       : "";
   const partyParam = searchParams.get("party_id") ?? "";
@@ -1090,6 +1210,14 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   );
   const [issueNotice, setIssueNotice] = useState("");
   const [issueError, setIssueError] = useState("");
+  const [invoiceToCancel, setInvoiceToCancel] = useState<SalesDocument | null>(
+    null,
+  );
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelNotice, setCancelNotice] = useState("");
+  const [cancelError, setCancelError] = useState("");
+  const [cancelStatusCheckNeeded, setCancelStatusCheckNeeded] = useState(false);
   const [emailDocument, setEmailDocument] = useState<SalesDocument | null>(
     null,
   );
@@ -1106,6 +1234,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [adminIssueMismatchIds, setAdminIssueMismatchIds] = useState<
     Set<string>
   >(() => new Set());
+  const today = new Date().toISOString().slice(0, 10);
   const manage = can("sales.manage", permissions);
   const canViewOutput = can("output.view", permissions);
   const canManageOutput = can("output.manage", permissions);
@@ -1127,6 +1256,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       return row.status === "draft" && row.approval_status === "pending";
     if (attentionFilter === "no-due-date")
       return row.status === "issued" && !row.due_date;
+    if (attentionFilter === "overdue") return isOverdueInvoice(row, today);
     return true;
   });
   const error =
@@ -1332,10 +1462,94 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       setIssuingDocumentId(null);
     }
   };
+  const applyInvoiceUpdate = (updated: SalesDocument) => {
+    setRows((current) =>
+      current.flatMap((row) => {
+        if (row.id !== updated.id) return [row];
+        return statusParam === "issued" && updated.status !== "issued"
+          ? []
+          : [updated];
+      }),
+    );
+  };
+  const cancelInvoice = async () => {
+    const target = invoiceToCancel;
+    if (
+      !target ||
+      !manage ||
+      cancelBusy ||
+      target.document_type !== "sales_invoice" ||
+      target.status !== "issued"
+    )
+      return;
+    setCancelBusy(true);
+    setCancelError("");
+    setCancelNotice("");
+    setCancelStatusCheckNeeded(false);
+    try {
+      const source = await getSalesDataSource();
+      const attempt = await cancelAndReconcile(
+        () => source.cancel(companyId, target.id),
+        () => source.get(companyId, target.id),
+      );
+      if (attempt.status === "cancelled") {
+        applyInvoiceUpdate(attempt.document);
+        setInvoiceToCancel(null);
+        setCancelDialogOpen(false);
+        setCancelStatusCheckNeeded(false);
+        setCancelNotice(
+          cancellationSuccessMessage(attempt.document, attempt.reconciled),
+        );
+      } else {
+        if (attempt.status === "failed") {
+          applyInvoiceUpdate(attempt.document);
+          setInvoiceToCancel(attempt.document);
+        }
+        setCancelError(attempt.message);
+        setCancelStatusCheckNeeded(attempt.status === "unverified");
+      }
+    } catch (caught) {
+      setCancelError(
+        `Cancellation could not be completed. ${errorText(caught)}`,
+      );
+    } finally {
+      setCancelBusy(false);
+    }
+  };
+  const verifyInvoiceCancellation = async () => {
+    const target = invoiceToCancel;
+    if (!target || !manage || cancelBusy || !cancelStatusCheckNeeded) return;
+    setCancelBusy(true);
+    setCancelError("");
+    try {
+      const source = await getSalesDataSource();
+      const current = await source.get(companyId, target.id);
+      applyInvoiceUpdate(current);
+      setInvoiceToCancel(current);
+      setCancelStatusCheckNeeded(false);
+      if (current.status === "cancelled") {
+        setInvoiceToCancel(null);
+        setCancelDialogOpen(false);
+        setCancelNotice(cancellationSuccessMessage(current, true));
+      } else {
+        const status =
+          current.status[0].toUpperCase() + current.status.slice(1);
+        setCancelError(
+          `The server reports ${cancellationTarget(current)} is ${status}. Cancellation was not completed. Review the latest document status before trying again.`,
+        );
+      }
+    } catch (caught) {
+      setCancelError(
+        `Status verification failed. ${errorText(caught)} The latest status is still unknown; check it again before retrying cancellation.`,
+      );
+      setCancelStatusCheckNeeded(true);
+    } finally {
+      setCancelBusy(false);
+    }
+  };
   const newDocumentType = isSalesDocumentCreationType(typeParam)
     ? typeParam
     : "sales_invoice";
-  const today = new Date().toISOString().slice(0, 10);
   const ready = !loading && !error;
   const invoiceOverview = invoicePageSummary(visibleRows, today);
   const showInvoiceOverview =
@@ -1696,6 +1910,29 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             Could not issue invoice: {issueError}
           </p>
         ) : null}
+        {cancelNotice ? (
+          <p className="invoice-action-notice" role="status">
+            {cancelNotice}
+          </p>
+        ) : null}
+        {cancelError && !cancelDialogOpen ? (
+          <p className="invoice-action-error" role="alert">
+            <strong>Cancellation was not completed.</strong> {cancelError}
+            {cancelStatusCheckNeeded ? (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={cancelBusy}
+                  onClick={() => void verifyInvoiceCancellation()}
+                >
+                  {cancelBusy ? "Checking status…" : "Check invoice status"}
+                </button>
+              </>
+            ) : null}
+          </p>
+        ) : null}
       </div>
 
       {loading ? (
@@ -1965,6 +2202,37 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             Email invoice
                           </button>
                         ) : null}
+                        {manage &&
+                        row.document_type === "sales_invoice" &&
+                        row.status === "issued" ? (
+                          <button
+                            type="button"
+                            disabled={
+                              cancelStatusCheckNeeded &&
+                              invoiceToCancel?.id !== row.id
+                            }
+                            onClick={() => {
+                              const resolvingStatus =
+                                cancelStatusCheckNeeded &&
+                                invoiceToCancel?.id === row.id;
+                              if (!resolvingStatus) {
+                                setCancelError("");
+                                setCancelNotice("");
+                                setCancelStatusCheckNeeded(false);
+                                setInvoiceToCancel(row);
+                              }
+                              setCancelDialogOpen(true);
+                            }}
+                          >
+                            <span
+                              className="invoice-action-icon"
+                              aria-hidden="true"
+                            >
+                              <SvgIcon path="M6 6l12 12M18 6L6 18" size={16} />
+                            </span>
+                            Cancel invoice
+                          </button>
+                        ) : null}
                         {row.document_type === "sales_invoice" &&
                         row.status === "issued" &&
                         canViewOutput ? (
@@ -2124,6 +2392,79 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             setReload((value) => value + 1);
           }}
         />
+      ) : null}
+      {invoiceToCancel && cancelDialogOpen ? (
+        <div className="sx-modal-backdrop" role="presentation">
+          <div
+            className="sx-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-invoice-title"
+          >
+            <div className="sx-modal-head">
+              <span className="sx-modal-icon">
+                <Icon name="alert" />
+              </span>
+              <div>
+                <h2 id="cancel-invoice-title">Cancel this invoice?</h2>
+                <p className="sx-muted-text">
+                  {cancellationConfirmationMessage(invoiceToCancel)}
+                </p>
+              </div>
+            </div>
+            <div className="sx-modal-body">
+              {cancelError ? (
+                <p role="alert" className="sx-alert is-danger">
+                  <strong>Cancellation was not completed.</strong>
+                  <span>{cancelError}</span>
+                </p>
+              ) : null}
+            </div>
+            <div className="sx-modal-actions">
+              <button
+                type="button"
+                className="sx-btn sx-btn-secondary"
+                disabled={cancelBusy}
+                onClick={() => {
+                  setCancelDialogOpen(false);
+                  if (!cancelStatusCheckNeeded) setInvoiceToCancel(null);
+                }}
+              >
+                Keep invoice
+              </button>
+              {cancelStatusCheckNeeded ? (
+                <button
+                  type="button"
+                  className="sx-btn sx-btn-secondary"
+                  disabled={cancelBusy}
+                  onClick={() => void verifyInvoiceCancellation()}
+                >
+                  {cancelBusy ? "Checking status…" : "Check invoice status"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="sx-btn sx-btn-danger-ghost"
+                disabled={
+                  cancelBusy ||
+                  cancelStatusCheckNeeded ||
+                  invoiceToCancel.status !== "issued"
+                }
+                onClick={() => void cancelInvoice()}
+              >
+                {cancelBusy
+                  ? cancelStatusCheckNeeded
+                    ? "Checking status…"
+                    : "Cancelling…"
+                  : cancelStatusCheckNeeded
+                    ? "Check status before retrying"
+                    : invoiceToCancel.status === "issued"
+                      ? "Confirm cancellation"
+                      : "Cancellation unavailable"}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </section>
   );
@@ -2961,6 +3302,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState("");
+  const [cancelNotice, setCancelNotice] = useState("");
+  const [cancelStatusCheckNeeded, setCancelStatusCheckNeeded] = useState(false);
   const [issueBusy, setIssueBusy] = useState(false);
   const [issueError, setIssueError] = useState("");
   const [issueNotice, setIssueNotice] = useState("");
@@ -3187,19 +3530,67 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
     if (
       !id ||
       !canManage ||
+      cancelBusy ||
       document.status !== "issued" ||
-      document.document_type === "delivery_challan"
+      !["sales_invoice", "sales_quote", "sales_order"].includes(
+        document.document_type,
+      )
     )
       return;
     setCancelBusy(true);
     setCancelError("");
+    setCancelNotice("");
+    setCancelStatusCheckNeeded(false);
     try {
       const source = await getSalesDataSource();
-      const cancelled = await source.cancel(companyId, id);
-      setDocument(cancelled);
-      setCancelOpen(false);
+      const attempt = await cancelAndReconcile(
+        () => source.cancel(companyId, id),
+        () => source.get(companyId, id),
+      );
+      if (attempt.status === "cancelled") {
+        setDocument(attempt.document);
+        setCancelOpen(false);
+        setCancelStatusCheckNeeded(false);
+        setCancelNotice(
+          cancellationSuccessMessage(attempt.document, attempt.reconciled),
+        );
+      } else {
+        if (attempt.status === "failed") setDocument(attempt.document);
+        setCancelError(attempt.message);
+        setCancelStatusCheckNeeded(attempt.status === "unverified");
+      }
     } catch (caught) {
-      setCancelError(errorText(caught));
+      setCancelError(
+        `Cancellation could not be completed. ${errorText(caught)}`,
+      );
+    } finally {
+      setCancelBusy(false);
+    }
+  };
+  const verifyDocumentCancellation = async () => {
+    if (!id || !canManage || cancelBusy || !cancelStatusCheckNeeded) return;
+    setCancelBusy(true);
+    setCancelError("");
+    try {
+      const source = await getSalesDataSource();
+      const current = await source.get(companyId, id);
+      setDocument(current);
+      setCancelStatusCheckNeeded(false);
+      if (current.status === "cancelled") {
+        setCancelOpen(false);
+        setCancelNotice(cancellationSuccessMessage(current, true));
+      } else {
+        const status =
+          current.status[0].toUpperCase() + current.status.slice(1);
+        setCancelError(
+          `The server reports ${cancellationTarget(current)} is ${status}. Cancellation was not completed. Review the latest document status before trying again.`,
+        );
+      }
+    } catch (caught) {
+      setCancelError(
+        `Status verification failed. ${errorText(caught)} The latest status is still unknown; check it again before retrying cancellation.`,
+      );
+      setCancelStatusCheckNeeded(true);
     } finally {
       setCancelBusy(false);
     }
@@ -3208,7 +3599,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const canCancel =
     document.status === "issued" &&
     canManage &&
-    ["sales_quote", "sales_order"].includes(document.document_type);
+    ["sales_invoice", "sales_quote", "sales_order"].includes(
+      document.document_type,
+    );
   const hasOutputActions = downloadable || canEmail;
   const showActions =
     document.status === "issued" && (hasOutputActions || canManage);
@@ -3350,21 +3743,24 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   <button
                     type="button"
                     className="sx-menu-item"
-                    onClick={() => setCancelOpen(true)}
+                    onClick={() => {
+                      if (!cancelStatusCheckNeeded) {
+                        setCancelError("");
+                        setCancelNotice("");
+                      }
+                      setCancelOpen(true);
+                    }}
                   >
                     <Icon name="trash" />
-                    Cancel document
+                    {document.document_type === "sales_invoice"
+                      ? "Cancel invoice"
+                      : "Cancel document"}
                   </button>
                 ) : null}
-                {canManage &&
-                (document.document_type === "sales_invoice" ||
-                  document.document_type === "sales_return") ? (
+                {canManage && document.document_type === "sales_return" ? (
                   <p className="sx-field-hint">
-                    Invoices and returns with issued journals cannot be
-                    cancelled.
-                    {document.document_type === "sales_invoice" ? (
-                      <> Create a credit note instead.</>
-                    ) : document.source_document_id ? (
+                    Issued returns cannot be cancelled. Create a credit note
+                    {document.source_document_id ? (
                       <>
                         {" "}
                         <Link to={`/invoices/${document.source_document_id}`}>
@@ -3434,6 +3830,27 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         <p className="sx-alert is-danger" role="alert">
           Could not issue invoice: {issueError}
         </p>
+      ) : null}
+      {cancelNotice ? (
+        <p className="sx-alert is-success" role="status">
+          {cancelNotice}
+        </p>
+      ) : null}
+      {!cancelOpen && cancelError ? (
+        <div className="sx-alert is-danger" role="alert">
+          <strong>Cancellation was not completed.</strong>
+          <span>{cancelError}</span>
+          {cancelStatusCheckNeeded ? (
+            <button
+              type="button"
+              className="sx-btn sx-btn-secondary"
+              disabled={cancelBusy}
+              onClick={() => void verifyDocumentCancellation()}
+            >
+              {cancelBusy ? "Checking status…" : "Check document status"}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {downloadError ? (
         <p className="sx-alert is-danger" role="alert">
@@ -3693,17 +4110,21 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 <Icon name="alert" />
               </span>
               <div>
-                <h2 id="cancel-sales-title">Cancel this document?</h2>
+                <h2 id="cancel-sales-title">
+                  {document.document_type === "sales_invoice"
+                    ? "Cancel this invoice?"
+                    : "Cancel this document?"}
+                </h2>
                 <p className="sx-muted-text">
-                  Its number will not be reused, and it cannot be edited or
-                  issued again.
+                  {cancellationConfirmationMessage(document)}
                 </p>
               </div>
             </div>
             <div className="sx-modal-body">
               {cancelError ? (
                 <p role="alert" className="sx-alert is-danger">
-                  {cancelError}
+                  <strong>Cancellation was not completed.</strong>
+                  <span>{cancelError}</span>
                 </p>
               ) : null}
             </div>
@@ -3711,17 +4132,44 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               <button
                 type="button"
                 className="sx-btn sx-btn-secondary"
-                onClick={() => setCancelOpen(false)}
+                disabled={cancelBusy}
+                onClick={() => {
+                  setCancelOpen(false);
+                }}
               >
-                Keep document
+                {document.document_type === "sales_invoice"
+                  ? "Keep invoice"
+                  : "Keep document"}
               </button>
+              {cancelStatusCheckNeeded ? (
+                <button
+                  type="button"
+                  className="sx-btn sx-btn-secondary"
+                  disabled={cancelBusy}
+                  onClick={() => void verifyDocumentCancellation()}
+                >
+                  {cancelBusy ? "Checking status…" : "Check document status"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="sx-btn sx-btn-danger-ghost"
-                disabled={cancelBusy}
+                disabled={
+                  cancelBusy ||
+                  cancelStatusCheckNeeded ||
+                  document.status !== "issued"
+                }
                 onClick={() => void cancelDocument()}
               >
-                Confirm cancellation
+                {cancelBusy
+                  ? cancelStatusCheckNeeded
+                    ? "Checking status…"
+                    : "Cancelling…"
+                  : cancelStatusCheckNeeded
+                    ? "Check status before retrying"
+                    : document.status === "issued"
+                      ? "Confirm cancellation"
+                      : "Cancellation unavailable"}
               </button>
             </div>
           </div>

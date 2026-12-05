@@ -650,7 +650,14 @@ describe("real sales data source", () => {
                 document_number: "INV-1TC/2026-27/065",
               },
             }
-          : documentResponse,
+          : mutation.path.endsWith("/cancel")
+            ? {
+                data: {
+                  ...sampleDocument,
+                  status: "cancelled",
+                },
+              }
+            : documentResponse,
       );
       await mutation.run();
       const [url, init] = vi.mocked(fetch).mock.calls[0] as [
@@ -954,6 +961,19 @@ describe("real sales data source", () => {
     expect(headers.get("X-Company-ID")).toBe("C-7");
     expect(headers.get("Idempotency-Key")).toBeNull();
     expect(init.body).toBeUndefined();
+  });
+
+  it("rejects a cancellation response that leaves the document issued", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, {
+      ...sampleDocument,
+      document_type: "sales_invoice",
+      status: "issued",
+    });
+
+    await expect(source.cancel("C-7", "invoice-1")).rejects.toMatchObject({
+      message: "The server did not cancel the document.",
+    });
   });
 
   it.each([

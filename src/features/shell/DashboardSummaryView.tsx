@@ -1347,27 +1347,29 @@ function AgingTable({
 function NeedsAttentionView({
   metrics,
   canViewInvoices,
+  cancelledInvoiceCount,
 }: {
   metrics: DashboardSummaryMetrics;
   canViewInvoices: boolean;
+  cancelledInvoiceCount?: number;
 }) {
   const items: Array<{
     label: string;
     hint: string;
     value: string;
-    tone: "amber" | "purple" | "blue";
+    tone: "amber" | "purple" | "blue" | "red";
     icon: WidgetIconName;
     to: string;
   }> = [
     {
-      label: "Pending approvals",
-      hint: "Waiting for a decision",
-      value: metrics.pending_approvals.available
-        ? String(metricCount(metrics.pending_approvals))
+      label: "Overdue invoices",
+      hint: "Past due and still outstanding",
+      value: metrics.overdue_receivables.available
+        ? String(metricCount(metrics.overdue_receivables, "invoice_count"))
         : "—",
       tone: "amber",
-      icon: "pending",
-      to: "/invoices?status=draft&attention=pending-approval",
+      icon: "overdue",
+      to: "/invoices?status=issued&attention=overdue",
     },
     {
       label: "Draft invoices",
@@ -1380,14 +1382,15 @@ function NeedsAttentionView({
       to: "/invoices?status=draft",
     },
     {
-      label: "Invoices without due date",
-      hint: "Aged from the document date",
-      value: metrics.receivables_no_due_date.available
-        ? String(metrics.receivables_no_due_date.value.invoice_count)
-        : "—",
-      tone: "blue",
-      icon: "calendar",
-      to: "/invoices?status=issued&attention=no-due-date",
+      label: "Cancelled invoices",
+      hint: "Invoices no longer active",
+      value:
+        cancelledInvoiceCount === undefined
+          ? "—"
+          : String(cancelledInvoiceCount),
+      tone: "red",
+      icon: "list",
+      to: "/invoices?status=cancelled",
     },
   ];
   const counts = items.map((item) => {
@@ -2703,6 +2706,7 @@ function DashboardPageContent({
             canViewInvoices={
               permissionsAvailable && can("sales.view", permissions)
             }
+            cancelledInvoiceCount={statusCounts?.cancelled}
           />
         </DashboardWidget>
       </div>

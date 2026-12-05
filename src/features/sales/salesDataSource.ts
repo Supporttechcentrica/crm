@@ -396,11 +396,15 @@ export class RealSalesDataSource implements SalesDataSource {
       `/api/v1/sales/documents/${encodeURIComponent(id)}/cancel`,
       { scope: "company", companyId, method: "POST" },
     );
-    return unwrap(
+    const cancelled = unwrap(
       salesDocumentSchema,
       response,
       "The server returned a malformed cancelled document.",
     );
+    if (cancelled.status !== "cancelled") {
+      throw contractError("The server did not cancel the document.");
+    }
+    return cancelled;
   }
   async listOpenFinancialYears(companyId: string, signal?: AbortSignal) {
     const response = await apiRequest<unknown>(
