@@ -9,7 +9,7 @@
     "lint": "eslint . --max-warnings=0",
     "format:check": "prettier --check .",
     "test": "vitest run",
-"test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage",
     "build": "tsc -b && node scripts/check-contrast.mjs && node scripts/check-production-env.mjs && vite build && node scripts/check-production-fixtures.mjs && node scripts/check-production-routes.mjs",
     "bundle:check": "node scripts/bundle-check.mjs",
     "audit": "npm audit --audit-level=high --omit=dev",

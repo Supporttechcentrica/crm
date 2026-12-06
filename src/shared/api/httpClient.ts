@@ -29,7 +29,9 @@ export class ApiError extends Error {
   readonly isRetryable: boolean;
 
   constructor(data: ApiErrorShape = {}) {
-    super(data.message ?? "We couldn't complete the request. Please try again.");
+    super(
+      data.message ?? "We couldn't complete the request. Please try again.",
+    );
     this.name = "ApiError";
     this.status = data.status ?? 500;
     this.errors = data.errors ?? {};
@@ -200,7 +202,9 @@ export async function apiRequest<T>(
   } = options;
 
   if (scope === "company" && !companyId) {
-    throw new Error("A company workspace could not be identified. Please select a company and try again.");
+    throw new Error(
+      "A company workspace could not be identified. Please select a company and try again.",
+    );
   }
 
   const controller = new AbortController();
@@ -278,7 +282,8 @@ export async function apiRequest<T>(
       if (!response.ok) {
         throw new ApiError({
           status: response.status,
-          message: "The service returned an unexpected response. Please try again.",
+          message:
+            "The service returned an unexpected response. Please try again.",
           kind: "parse",
           requestId: response.headers.get("x-request-id") ?? undefined,
           isRetryable: response.status >= 500,
@@ -293,7 +298,8 @@ export async function apiRequest<T>(
     } catch {
       throw new ApiError({
         status: response.status,
-        message: "The service returned an unexpected response. Please try again.",
+        message:
+          "The service returned an unexpected response. Please try again.",
         kind: "parse",
         requestId: response.headers.get("x-request-id") ?? undefined,
       });
@@ -349,7 +355,8 @@ export async function apiRequest<T>(
       throw new ApiError({
         status: 0,
         kind: "network",
-        message: "We couldn't connect to the service. Check your connection and try again.",
+        message:
+          "We couldn't connect to the service. Check your connection and try again.",
       });
     }
 
@@ -471,7 +478,8 @@ export async function apiDownload(
       throw new ApiError({
         status: 0,
         kind: "network",
-        message: "We couldn't connect to the service. Check your connection and try again.",
+        message:
+          "We couldn't connect to the service. Check your connection and try again.",
       });
     }
     if (error instanceof ApiError) {

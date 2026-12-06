@@ -50,7 +50,10 @@ export function useDashboardSummary(
             return {
               key: requestKey,
               companyId,
-              error: getApiErrorMessage(error, "The dashboard summary could not be loaded."),
+              error: getApiErrorMessage(
+                error,
+                "The dashboard summary could not be loaded.",
+              ),
               lastGood: sameCompany
                 ? (previous.data ?? previous.lastGood)
                 : undefined,

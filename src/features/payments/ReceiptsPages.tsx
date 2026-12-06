@@ -2123,7 +2123,10 @@ export function ReceiptFormPage({
 
             <div className="rc-group">
               <p className="rc-group-title">Customer details</p>
-              <div className="receipt-field rc-party-field" id="receipt-party_id">
+              <div
+                className="receipt-field rc-party-field"
+                id="receipt-party_id"
+              >
                 <label htmlFor="receipt-party-search">Customer</label>
                 <div
                   className="receipt-customer-picker"
@@ -2734,7 +2737,10 @@ export function ReceiptFormPage({
                               Allocate to {invoice.number}
                             </label>
                             <span className="rc-affix">
-                              <span className="rc-affix-mark" aria-hidden="true">
+                              <span
+                                className="rc-affix-mark"
+                                aria-hidden="true"
+                              >
                                 ₹
                               </span>
                               <input
@@ -2876,7 +2882,9 @@ export function ReceiptFormPage({
             <dl className="rc-confirm-list">
               <div>
                 <dt>Received from</dt>
-                <dd>{party?.display_name ?? selectedParty?.display_name ?? "—"}</dd>
+                <dd>
+                  {party?.display_name ?? selectedParty?.display_name ?? "—"}
+                </dd>
               </div>
               <div>
                 <dt>Receipt date</dt>

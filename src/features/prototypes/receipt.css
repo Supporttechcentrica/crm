@@ -2015,7 +2015,8 @@
   border-color: var(--color-danger);
 }
 
-.receipt-page .receipt-customer-picker-control
+.receipt-page
+  .receipt-customer-picker-control
   input::-webkit-search-cancel-button {
   display: none;
 }

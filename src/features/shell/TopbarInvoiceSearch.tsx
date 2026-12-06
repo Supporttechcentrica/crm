@@ -5,9 +5,7 @@ import { ApiError, apiRequest } from "../../shared/api/httpClient";
 import { formatIndianRupees } from "../../shared/lib/money";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
 
-const moneyValueSchema = z
-  .union([z.string(), z.number()])
-  .transform(String);
+const moneyValueSchema = z.union([z.string(), z.number()]).transform(String);
 
 const partySchema = z
   .object({
@@ -132,7 +130,10 @@ function displayDate(value: string | null | undefined): string | undefined {
 }
 
 function errorMessage(error: unknown): string {
-  return getApiErrorMessage(error, "Invoices could not be searched. Please try again.");
+  return getApiErrorMessage(
+    error,
+    "Invoices could not be searched. Please try again.",
+  );
 }
 
 export function TopbarInvoiceSearch({
@@ -208,12 +209,7 @@ export function TopbarInvoiceSearch({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [
-    canSearchCustomers,
-    canSearchVendors,
-    companyId,
-    normalizedQuery,
-  ]);
+  }, [canSearchCustomers, canSearchVendors, companyId, normalizedQuery]);
 
   const currentState = state?.query === normalizedQuery ? state : null;
   const resultCount =

@@ -12,8 +12,7 @@ describe("topbar invoice search", () => {
 
   it("searches live sales and vendor invoices from the topbar", async () => {
     sessionStorage.setItem("finance-crm:token", "test-token");
-    const fetchMock = vi.fn<typeof fetch>(
-  async (input) => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = new URL(String(input), window.location.origin);
       if (url.pathname === "/api/v1/invoices") {
         return new Response(
@@ -50,8 +49,7 @@ describe("topbar invoice search", () => {
         );
       }
       throw new Error(`Unexpected request: ${url.pathname}`);
-      },
-    );
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     render(

@@ -29,7 +29,10 @@ export function useRecentActivity(companyId: string, enabled: boolean) {
         if (!controller.signal.aborted) {
           setResult({
             key: requestKey,
-            error: getApiErrorMessage(error, "Recent activity could not be loaded."),
+            error: getApiErrorMessage(
+              error,
+              "Recent activity could not be loaded.",
+            ),
           });
         }
       });

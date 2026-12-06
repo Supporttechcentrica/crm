@@ -10,8 +10,7 @@ import { useEffect, useRef } from "react";
  * Usage: const ref = useDashboardFx<HTMLElement>();  <section ref={ref} ...>
  */
 
-const CARD_SELECTOR =
-  ".dx-card, .dashboard-widget, .ov-invoices, .ov-revenue";
+const CARD_SELECTOR = ".dx-card, .dashboard-widget, .ov-invoices, .ov-revenue";
 
 const COUNT_SELECTOR = [
   ".ov-revenue-value",
@@ -53,8 +52,8 @@ function pointerFx(root: HTMLElement): () => void {
 
     if (card.matches(".dx-invoices")) return;
     const max = card.matches(".ov-revenue") ? 5 : 2;
-    card.style.setProperty("--rx", `${((x / rect.width) - 0.5) * max}deg`);
-    card.style.setProperty("--ry", `${-((y / rect.height) - 0.5) * max}deg`);
+    card.style.setProperty("--rx", `${(x / rect.width - 0.5) * max}deg`);
+    card.style.setProperty("--ry", `${-(y / rect.height - 0.5) * max}deg`);
   };
 
   const onMove = (event: PointerEvent) => {
@@ -101,7 +100,9 @@ function countUp(root: HTMLElement): () => void {
       const raw = match[0];
       const target = Number(raw.replace(/,/g, ""));
       if (!Number.isFinite(target) || target === 0) return;
-      const decimals = raw.includes(".") ? raw.length - raw.indexOf(".") - 1 : 0;
+      const decimals = raw.includes(".")
+        ? raw.length - raw.indexOf(".") - 1
+        : 0;
       const grouped = raw.includes(",");
       const before = text.slice(0, match.index);
       const after = text.slice((match.index ?? 0) + raw.length);
@@ -143,7 +144,9 @@ export function useDashboardFx<T extends HTMLElement>() {
     const root = ref.current;
     if (!root) return;
     if (typeof window.matchMedia !== "function") return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     const finePointer = window.matchMedia(
       "(hover: hover) and (pointer: fine)",
     ).matches;

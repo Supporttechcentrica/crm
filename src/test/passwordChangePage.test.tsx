@@ -103,7 +103,8 @@ describe("password change screen", () => {
         new ApiError({
           status: 0,
           kind: "network",
-          message: "We couldn't connect to the service. Check your connection and try again.",
+          message:
+            "We couldn't connect to the service. Check your connection and try again.",
         }),
       );
     render(

@@ -100,7 +100,8 @@
 
 .topbar-invoice-search-field:has(input:focus-visible) {
   border-color: var(--color-accent-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent-strong) 14%, transparent);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--color-accent-strong) 14%, transparent);
 }
 
 .topbar-invoice-search-field > svg {

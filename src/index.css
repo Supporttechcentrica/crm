@@ -1591,7 +1591,6 @@ button:disabled {
   .app-shell {
     --sidebar-width: 220px;
   }
-
 }
 
 @media (max-width: 760px) {

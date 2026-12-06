@@ -19,7 +19,9 @@ export function journalDocumentFileError(file: File): string | null {
   return null;
 }
 
-export function isGeneratedPdfDocument(title: string | null | undefined): boolean {
+export function isGeneratedPdfDocument(
+  title: string | null | undefined,
+): boolean {
   const normalizedTitle = title?.trim().toLowerCase() ?? "";
   return ["invoice pdf", "receipt pdf", "journal voucher pdf"].some((prefix) =>
     normalizedTitle.startsWith(prefix),

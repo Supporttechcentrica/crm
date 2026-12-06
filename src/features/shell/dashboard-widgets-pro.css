@@ -10,33 +10,64 @@
 }
 
 @keyframes pro-rise {
-  from { opacity: 0; transform: translateY(14px) scale(0.98); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @keyframes pro-ping {
-  0% { transform: scale(1); opacity: 0.6; }
-  80%, 100% { transform: scale(1.7); opacity: 0; }
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  80%,
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
 }
 
 @keyframes pro-wiggle {
-  0%, 100% { transform: rotate(0); }
-  25% { transform: rotate(-9deg) scale(1.08); }
-  75% { transform: rotate(7deg) scale(1.08); }
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(-9deg) scale(1.08);
+  }
+  75% {
+    transform: rotate(7deg) scale(1.08);
+  }
 }
 
 @keyframes pro-breathe {
-  0%, 100% { transform: scaleY(0.82); }
-  50% { transform: scaleY(1); }
+  0%,
+  100% {
+    transform: scaleY(0.82);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 
 @keyframes pro-sweep {
-  0% { transform: translateX(-120%); }
-  100% { transform: translateX(320%); }
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
 }
 
 @keyframes pro-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -186,7 +217,12 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 30%;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 28%), transparent);
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 28%),
+    transparent
+  );
   content: "";
   pointer-events: none;
   transform: translateX(-120%);
@@ -354,8 +390,16 @@
   border: 1px solid color-mix(in srgb, #38bdf8 25%, var(--color-border));
   border-radius: 18px;
   background:
-    radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, #8b5cf6 16%, transparent), transparent 70%),
-    radial-gradient(80% 60% at 0% 100%, color-mix(in srgb, #10b981 13%, transparent), transparent 70%),
+    radial-gradient(
+      90% 70% at 100% 0%,
+      color-mix(in srgb, #8b5cf6 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      80% 60% at 0% 100%,
+      color-mix(in srgb, #10b981 13%, transparent),
+      transparent 70%
+    ),
     var(--color-surface-muted);
 }
 
@@ -429,8 +473,12 @@
   background: linear-gradient(135deg, #a78bfa, #7c3aed);
 }
 
-:root[data-theme="dark"] .dashboard-body .cf-legend .is-in { color: #6ee7b7; }
-:root[data-theme="dark"] .dashboard-body .cf-legend .is-out { color: #c4b5fd; }
+:root[data-theme="dark"] .dashboard-body .cf-legend .is-in {
+  color: #6ee7b7;
+}
+:root[data-theme="dark"] .dashboard-body .cf-legend .is-out {
+  color: #c4b5fd;
+}
 
 .dashboard-body .cf-chart {
   position: relative;
@@ -452,7 +500,12 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 28%;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 35%), transparent);
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 35%),
+    transparent
+  );
   content: "";
   pointer-events: none;
   animation: pro-sweep 3.6s ease-in-out infinite;
@@ -557,10 +610,12 @@
 @keyframes pro-age-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--age-row, var(--age-0)) 12%, transparent);
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--age-row, var(--age-0)) 12%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--age-row, var(--age-0)) 4%, transparent);
+    box-shadow: 0 0 0 5px
+      color-mix(in srgb, var(--age-row, var(--age-0)) 4%, transparent);
   }
 }
 
@@ -593,7 +648,11 @@
   --age-4: #e83f77;
   --ageing-accent: var(--tone-receivables);
 
-  border-color: color-mix(in srgb, var(--ageing-accent) 22%, var(--color-border));
+  border-color: color-mix(
+    in srgb,
+    var(--ageing-accent) 22%,
+    var(--color-border)
+  );
   background:
     radial-gradient(
       70% 45% at 0% 0%,
@@ -646,7 +705,8 @@
 
 .dashboard-body .dashboard-ageing-widget .ageing-bar {
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--ageing-accent) 12%, var(--color-border)),
+    inset 0 0 0 1px
+      color-mix(in srgb, var(--ageing-accent) 12%, var(--color-border)),
     0 4px 16px -10px color-mix(in srgb, var(--ageing-accent) 55%, transparent);
 }
 
@@ -714,9 +774,7 @@
   animation: pro-age-pulse 3.2s ease-in-out infinite;
 }
 
-.dashboard-body
-  .dashboard-ageing-widget
-  .widget-empty-state.is-positive {
+.dashboard-body .dashboard-ageing-widget .widget-empty-state.is-positive {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -753,10 +811,7 @@
   animation: pro-age-empty-sweep 7s ease-in-out 800ms infinite;
 }
 
-.dashboard-body
-  .dashboard-ageing-widget
-  .widget-empty-state.is-positive
-  > * {
+.dashboard-body .dashboard-ageing-widget .widget-empty-state.is-positive > * {
   position: relative;
   z-index: 1;
 }

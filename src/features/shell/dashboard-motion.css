@@ -27,13 +27,27 @@
    -------------------------------------------------------------------------- */
 
 @keyframes dbx-enter {
-  from { opacity: 0; transform: translateY(22px) scale(0.97); filter: blur(2px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.97);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
 }
 
 @keyframes dbx-slide {
-  from { opacity: 0; transform: translateX(-16px); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .dashboard-body > *,
@@ -42,26 +56,58 @@
   animation: dbx-enter 650ms var(--ease) backwards;
 }
 
-.dashboard-body > :nth-child(2) { animation-delay: 80ms; }
-.dashboard-body > :nth-child(3) { animation-delay: 160ms; }
-.dashboard-body > :nth-child(4) { animation-delay: 240ms; }
-.dashboard-body > :nth-child(5) { animation-delay: 320ms; }
+.dashboard-body > :nth-child(2) {
+  animation-delay: 80ms;
+}
+.dashboard-body > :nth-child(3) {
+  animation-delay: 160ms;
+}
+.dashboard-body > :nth-child(4) {
+  animation-delay: 240ms;
+}
+.dashboard-body > :nth-child(5) {
+  animation-delay: 320ms;
+}
 .dashboard-body .dx-trio > :nth-child(1),
-.dashboard-body .dashboard-layout > :nth-child(1) { animation-delay: 260ms; }
+.dashboard-body .dashboard-layout > :nth-child(1) {
+  animation-delay: 260ms;
+}
 .dashboard-body .dx-trio > :nth-child(2),
-.dashboard-body .dashboard-layout > :nth-child(2) { animation-delay: 340ms; }
+.dashboard-body .dashboard-layout > :nth-child(2) {
+  animation-delay: 340ms;
+}
 .dashboard-body .dx-trio > :nth-child(3),
-.dashboard-body .dashboard-layout > :nth-child(3) { animation-delay: 420ms; }
-.dashboard-body .dashboard-layout > :nth-child(4) { animation-delay: 500ms; }
+.dashboard-body .dashboard-layout > :nth-child(3) {
+  animation-delay: 420ms;
+}
+.dashboard-body .dashboard-layout > :nth-child(4) {
+  animation-delay: 500ms;
+}
 
 :is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list) > * {
   animation: dbx-slide 550ms var(--ease) backwards;
   animation-delay: 450ms;
 }
-.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list) > :nth-child(2) { animation-delay: 520ms; }
-.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list) > :nth-child(3) { animation-delay: 590ms; }
-.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list) > :nth-child(4) { animation-delay: 660ms; }
-.dashboard-body :is(.dx-customers, .dx-activity, .dx-quick-list) > :nth-child(n + 5) { animation-delay: 730ms; }
+.dashboard-body
+  :is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list)
+  > :nth-child(2) {
+  animation-delay: 520ms;
+}
+.dashboard-body
+  :is(.dx-customers, .dx-activity, .dx-quick-list, .attention-list)
+  > :nth-child(3) {
+  animation-delay: 590ms;
+}
+.dashboard-body
+  :is(.dx-customers, .dx-activity, .dx-quick-list)
+  > :nth-child(4) {
+  animation-delay: 660ms;
+}
+.dashboard-body
+  :is(.dx-customers, .dx-activity, .dx-quick-list)
+  > :nth-child(n + 5) {
+  animation-delay: 730ms;
+}
 
 /* --------------------------------------------------------------------------
    2. Ambient background — static aurora that follows the cursor
@@ -72,8 +118,16 @@
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(520px circle at var(--gx, 50%) var(--gy, 12%), rgb(var(--glow) / 15%), transparent 65%),
-    radial-gradient(42% 26% at 10% 6%, rgb(var(--glow-2) / 14%), transparent 70%),
+    radial-gradient(
+      520px circle at var(--gx, 50%) var(--gy, 12%),
+      rgb(var(--glow) / 15%),
+      transparent 65%
+    ),
+    radial-gradient(
+      42% 26% at 10% 6%,
+      rgb(var(--glow-2) / 14%),
+      transparent 70%
+    ),
     radial-gradient(44% 30% at 94% 40%, rgb(var(--glow) / 13%), transparent 70%);
   content: "";
   pointer-events: none;
@@ -84,31 +138,54 @@
    -------------------------------------------------------------------------- */
 
 @keyframes dbx-drift {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
 }
 
 @keyframes dbx-sheen {
-  0% { transform: translateX(-120%) skewX(-18deg); }
-  55%, 100% { transform: translateX(260%) skewX(-18deg); }
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
 }
 
 @keyframes dbx-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-7px); }
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
 }
 
 @keyframes dbx-particles {
-  to { background-position: 0 -140px; }
+  to {
+    background-position: 0 -140px;
+  }
 }
 
 @keyframes dbx-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes dbx-text-sheen {
-  from { background-position: 200% 0; }
-  to { background-position: -100% 0; }
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
 
 .dashboard-body .dashboard-welcome {
@@ -125,7 +202,12 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 35%;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 20%), transparent);
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 20%),
+    transparent
+  );
   content: "";
   pointer-events: none;
   animation: dbx-sheen 7s ease-in-out 1.5s infinite;
@@ -136,7 +218,11 @@
   inset: 0;
   background-image:
     radial-gradient(2px 2px at 20px 30px, #fff, transparent),
-    radial-gradient(1.5px 1.5px at 90px 80px, rgb(255 255 255 / 80%), transparent),
+    radial-gradient(
+      1.5px 1.5px at 90px 80px,
+      rgb(255 255 255 / 80%),
+      transparent
+    ),
     radial-gradient(2px 2px at 160px 20px, rgb(255 255 255 / 70%), transparent),
     radial-gradient(1.5px 1.5px at 60px 110px, #fff, transparent);
   background-size: 200px 140px;
@@ -199,7 +285,13 @@
 }
 
 .dashboard-body .ov-revenue-value {
-  background: linear-gradient(100deg, #fff 30%, #ffd9ff 42%, #9ff3ff 50%, #fff 60%);
+  background: linear-gradient(
+    100deg,
+    #fff 30%,
+    #ffd9ff 42%,
+    #9ff3ff 50%,
+    #fff 60%
+  );
   background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -226,7 +318,12 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 40%;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 30%), transparent);
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 30%),
+    transparent
+  );
   content: "";
   transform: translateX(-130%) skewX(-18deg);
   transition: transform 700ms var(--ease);
@@ -237,7 +334,9 @@
 }
 
 .dashboard-body .ov-revenue-cta-arrow {
-  transition: transform 250ms var(--spring), background-color 160ms ease-out;
+  transition:
+    transform 250ms var(--spring),
+    background-color 160ms ease-out;
 }
 
 .dashboard-body .ov-revenue-cta:hover .ov-revenue-cta-arrow {
@@ -250,7 +349,9 @@
    -------------------------------------------------------------------------- */
 
 @keyframes dbx-border-spin {
-  to { --glow-angle: 360deg; }
+  to {
+    --glow-angle: 360deg;
+  }
 }
 
 .dashboard-body .dx-card,
@@ -300,9 +401,13 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 260ms ease-out;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
 }
 
 .dashboard-body .dx-card:hover::before,
@@ -326,8 +431,8 @@
   box-shadow:
     0 18px 42px -16px rgb(var(--glow) / 40%),
     0 0 0 1px rgb(var(--glow) / 12%);
-  transform: perspective(1100px) rotateX(var(--ry, 0deg)) rotateY(var(--rx, 0deg))
-    translateY(-5px);
+  transform: perspective(1100px) rotateX(var(--ry, 0deg))
+    rotateY(var(--rx, 0deg)) translateY(-5px);
   transition:
     transform 90ms linear,
     box-shadow 320ms ease-out,
@@ -343,8 +448,12 @@
 }
 
 .dashboard-body .dx-card-arrow {
-  transition: transform 250ms var(--spring), background-color 140ms ease-out,
-    border-color 140ms ease-out, color 140ms ease-out, box-shadow 200ms ease-out;
+  transition:
+    transform 250ms var(--spring),
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out,
+    box-shadow 200ms ease-out;
 }
 .dashboard-body .dx-card-arrow:hover {
   transform: rotate(-45deg) scale(1.1);
@@ -356,7 +465,9 @@
    -------------------------------------------------------------------------- */
 
 .dashboard-body .dx-customer {
-  transition: transform 260ms var(--spring), box-shadow 260ms ease-out;
+  transition:
+    transform 260ms var(--spring),
+    box-shadow 260ms ease-out;
 }
 .dashboard-body .dx-customer:hover {
   transform: translateX(6px);
@@ -382,24 +493,54 @@
   position: absolute;
   inset: -5px;
   border-radius: 50%;
-  background: conic-gradient(from var(--glow-angle), #ffd34d, transparent 40%, #ff9a3d 60%, transparent 85%, #ffd34d);
+  background: conic-gradient(
+    from var(--glow-angle),
+    #ffd34d,
+    transparent 40%,
+    #ff9a3d 60%,
+    transparent 85%,
+    #ffd34d
+  );
   content: "";
   pointer-events: none;
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 3px),
+    #000 calc(100% - 3px)
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 3px),
+    #000 calc(100% - 3px)
+  );
   animation: dbx-border-spin 3s linear infinite;
 }
 
 /* timeline connector: light flows down */
 @keyframes dbx-flow {
-  to { background-position: 0 40px, 0 0; }
+  to {
+    background-position:
+      0 40px,
+      0 0;
+  }
 }
 
 .dashboard-body .dx-activity-item:not(:last-child)::after {
   background:
-    repeating-linear-gradient(180deg, transparent 0 10px, rgb(255 255 255 / 50%) 18px, transparent 26px),
-    linear-gradient(180deg, color-mix(in srgb, var(--c) 28%, transparent), color-mix(in srgb, var(--c-next) 55%, transparent));
-  background-size: 100% 40px, 100% 100%;
+    repeating-linear-gradient(
+      180deg,
+      transparent 0 10px,
+      rgb(255 255 255 / 50%) 18px,
+      transparent 26px
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--c) 28%, transparent),
+      color-mix(in srgb, var(--c-next) 55%, transparent)
+    );
+  background-size:
+    100% 40px,
+    100% 100%;
   animation: dbx-flow 2s linear infinite;
 }
 
@@ -407,13 +548,21 @@
 .dashboard-body .dx-quick {
   position: relative;
   overflow: hidden;
-  transition: transform 260ms var(--spring), box-shadow 260ms ease-out, filter 140ms ease-out;
+  transition:
+    transform 260ms var(--spring),
+    box-shadow 260ms ease-out,
+    filter 140ms ease-out;
 }
 .dashboard-body .dx-quick::after {
   position: absolute;
   inset: 0 auto 0 0;
   width: 35%;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 34%), transparent);
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 34%),
+    transparent
+  );
   content: "";
   pointer-events: none;
   transform: translateX(-140%) skewX(-18deg);
@@ -421,7 +570,9 @@
 }
 .dashboard-body .dx-quick:hover {
   transform: translateY(-3px) scale(1.02);
-  box-shadow: 0 16px 30px -10px var(--q), 0 0 24px -2px color-mix(in srgb, var(--q) 65%, transparent);
+  box-shadow:
+    0 16px 30px -10px var(--q),
+    0 0 24px -2px color-mix(in srgb, var(--q) 65%, transparent);
 }
 .dashboard-body .dx-quick:hover::after {
   transform: translateX(420%) skewX(-18deg);
@@ -435,14 +586,18 @@
 
 /* table rows + attention rows + overview stats */
 .dashboard-body .dx-invoices-table tbody tr {
-  transition: background-color 160ms ease-out, box-shadow 200ms ease-out;
+  transition:
+    background-color 160ms ease-out,
+    box-shadow 200ms ease-out;
 }
 .dashboard-body .dx-invoices-table tbody tr:hover {
   box-shadow: inset 3px 0 0 rgb(var(--glow));
 }
 
 .dashboard-body .attention-row {
-  transition: transform 240ms var(--spring), border-color 160ms ease-out;
+  transition:
+    transform 240ms var(--spring),
+    border-color 160ms ease-out;
 }
 .dashboard-body .attention-row.is-clickable:hover {
   transform: translateX(5px);
@@ -456,7 +611,9 @@
 }
 
 .dashboard-body .ov-trend {
-  transition: box-shadow 260ms ease-out, transform 260ms var(--ease);
+  transition:
+    box-shadow 260ms ease-out,
+    transform 260ms var(--ease);
 }
 .dashboard-body .ov-trend:hover {
   box-shadow: 0 10px 30px -10px rgb(var(--glow) / 50%);
@@ -464,7 +621,10 @@
 }
 
 .dashboard-body .dx-invoices-all {
-  transition: transform 220ms var(--spring), box-shadow 220ms ease-out, filter 140ms ease-out;
+  transition:
+    transform 220ms var(--spring),
+    box-shadow 220ms ease-out,
+    filter 140ms ease-out;
 }
 .dashboard-body .dx-invoices-all:hover {
   transform: translateY(-2px);
@@ -473,8 +633,13 @@
 
 /* the only "alerting" pulses: overdue/unpaid badges and the overdue dot */
 @keyframes dbx-alert {
-  0%, 100% { box-shadow: 0 0 0 0 transparent; }
-  50% { box-shadow: 0 0 12px 1px rgb(224 36 36 / 80%); }
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 12px 1px rgb(224 36 36 / 80%);
+  }
 }
 
 .dashboard-body .dx-status.is-overdue,
@@ -483,8 +648,13 @@
 }
 
 @keyframes dbx-ping {
-  0% { box-shadow: 0 0 0 0 currentColor; }
-  80%, 100% { box-shadow: 0 0 0 8px transparent; }
+  0% {
+    box-shadow: 0 0 0 0 currentColor;
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
 }
 
 .dashboard-body .ov-dot.is-red {
@@ -497,28 +667,49 @@
    -------------------------------------------------------------------------- */
 
 @keyframes dbx-grow-y {
-  from { transform: scaleY(0); }
-  to { transform: scaleY(1); }
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
 }
 
 @keyframes dbx-grow-x {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 @keyframes dbx-reveal {
-  from { clip-path: inset(-10px 100% -10px -10px); }
-  to { clip-path: inset(-10px -10px -10px -10px); }
+  from {
+    clip-path: inset(-10px 100% -10px -10px);
+  }
+  to {
+    clip-path: inset(-10px -10px -10px -10px);
+  }
 }
 
 @keyframes dbx-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes dbx-bar-glow {
-  0%, 100% { box-shadow: 0 0 6px 0 rgb(var(--glow) / 35%); }
-  50% { box-shadow: 0 0 16px 3px rgb(var(--glow) / 70%); }
+  0%,
+  100% {
+    box-shadow: 0 0 6px 0 rgb(var(--glow) / 35%);
+  }
+  50% {
+    box-shadow: 0 0 16px 3px rgb(var(--glow) / 70%);
+  }
 }
 
 .dashboard-body .ov-bars span {
@@ -529,12 +720,24 @@
 .dashboard-body .ov-bars span:hover {
   filter: brightness(1.25);
 }
-.dashboard-body .ov-bars span:nth-child(2) { animation-delay: 760ms; }
-.dashboard-body .ov-bars span:nth-child(3) { animation-delay: 820ms; }
-.dashboard-body .ov-bars span:nth-child(4) { animation-delay: 880ms; }
-.dashboard-body .ov-bars span:nth-child(5) { animation-delay: 940ms; }
-.dashboard-body .ov-bars span:nth-child(6) { animation-delay: 1000ms; }
-.dashboard-body .ov-bars span:nth-child(n + 7) { animation-delay: 1060ms; }
+.dashboard-body .ov-bars span:nth-child(2) {
+  animation-delay: 760ms;
+}
+.dashboard-body .ov-bars span:nth-child(3) {
+  animation-delay: 820ms;
+}
+.dashboard-body .ov-bars span:nth-child(4) {
+  animation-delay: 880ms;
+}
+.dashboard-body .ov-bars span:nth-child(5) {
+  animation-delay: 940ms;
+}
+.dashboard-body .ov-bars span:nth-child(6) {
+  animation-delay: 1000ms;
+}
+.dashboard-body .ov-bars span:nth-child(n + 7) {
+  animation-delay: 1060ms;
+}
 
 .dashboard-body .ov-bars span.is-latest {
   animation:
@@ -581,7 +784,8 @@
 .dashboard-body a.stat-card:hover,
 .dashboard-body .metric-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 14px 32px -14px color-mix(in srgb, var(--tone, var(--tone-neutral)) 60%, transparent);
+  box-shadow: 0 14px 32px -14px
+    color-mix(in srgb, var(--tone, var(--tone-neutral)) 60%, transparent);
 }
 
 /* --------------------------------------------------------------------------
@@ -589,8 +793,14 @@
    -------------------------------------------------------------------------- */
 
 @keyframes dbx-scroll-in {
-  from { opacity: 0; transform: translateY(24px) scale(0.99); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @supports (animation-timeline: view()) {

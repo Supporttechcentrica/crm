@@ -102,7 +102,10 @@ export function useInvoiceStatusStats(
         if (!controller.signal.aborted) {
           setResult({
             key,
-            error: getApiErrorMessage(error, "Invoice status counts could not be loaded."),
+            error: getApiErrorMessage(
+              error,
+              "Invoice status counts could not be loaded.",
+            ),
           });
         }
       });
