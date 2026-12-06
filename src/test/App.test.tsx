@@ -244,6 +244,7 @@ describe("application flows", () => {
     expect(document.querySelector(".topbar-company-name")).toHaveTextContent(
       "Admin Company",
     );
+    await screen.findByRole("heading", { name: "Dashboard" });
 
     window.history.pushState({}, "", "/admin/roles");
     fireEvent(window, new PopStateEvent("popstate"));
