@@ -374,13 +374,14 @@ describe("application flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "Dashboard" });
     if (path === "/admin/team") {
-      switchCompany("Example Company Two");
-      await waitFor(() =>
-        expect(
-          document.querySelector(".topbar-company-name"),
-        ).toHaveTextContent("Example Company Two"),
-      );
-    }
+  switchCompany("Example Company Two");
+  await waitFor(() =>
+    expect(document.querySelector(".topbar-company-name")).toHaveTextContent(
+      "Example Company Two",
+    ),
+  );
+  (document.activeElement as HTMLElement | null)?.blur();
+}
 
     window.history.pushState({}, "", path);
     fireEvent(window, new PopStateEvent("popstate"));
