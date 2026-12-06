@@ -38,6 +38,15 @@ function statusFallback(status: number): string {
   }
 }
 
+export function serverMessageOf(error: ApiError): string | null {
+  const message = error.message.trim();
+  return message &&
+    !API_ERROR_PLACEHOLDERS.has(message.toLowerCase()) &&
+    !isTechnicalMessage(message)
+    ? message
+    : null;
+}
+
 export function getApiErrorMessage(
   error: unknown,
   fallback = "We couldn't complete the request. Please try again.",
@@ -62,14 +71,8 @@ export function getApiErrorMessage(
       return "The service is temporarily unavailable. Please try again shortly.";
     }
     if ([400, 403, 404, 409, 422, 429].includes(error.status)) {
-      const message = error.message.trim();
-      if (
-        message &&
-        !API_ERROR_PLACEHOLDERS.has(message.toLowerCase()) &&
-        !isTechnicalMessage(message)
-      ) {
-        return message;
-      }
+      const message = serverMessageOf(error);
+      if (message) return message;
       return statusFallback(error.status);
     }
     return error.message;

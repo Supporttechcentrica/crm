@@ -929,15 +929,6 @@ const quickActions: QuickAction[] = [
     tone: "teal",
   },
   {
-    // TODO: point this at your real "new item" route + permission.
-    label: "Add Product",
-    description: "Add to Catalog",
-    to: "/masters/items/new",
-    permission: "sales.manage",
-    icon: "box",
-    tone: "green",
-  },
-  {
     label: "Create Proforma Invoice",
     description: "Add Proforma Invoice",
     to: "/invoices/new?type=sales_proforma",
@@ -3037,7 +3028,10 @@ export function DashboardSummaryView({
         if (!controller.signal.aborted) {
           setFinancialYearsResult({
             companyId,
-            error: getApiErrorMessage(error, "The financial years could not be loaded."),
+            error: getApiErrorMessage(
+              error,
+              "The financial years could not be loaded.",
+            ),
           });
         }
       });

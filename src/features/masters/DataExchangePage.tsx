@@ -8,7 +8,10 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { MockModeBanner } from "./MockModeBanner";
-import { getApiErrorMessage } from "../../shared/lib/userMessages";
+import {
+  getApiErrorMessage,
+  serverMessageOf,
+} from "../../shared/lib/userMessages";
 import { getDataExchangeDataSource } from "./dataExchangeDataSource";
 import type {
   DataExchangeDataSource,
@@ -42,7 +45,9 @@ type Props = {
 function messageForError(error: unknown, operation: "export" | "import") {
   if (error instanceof ApiError) {
     if (error.status === 403) {
-      return `You do not have permission to ${operation}.`;
+      return (
+        serverMessageOf(error) ?? `You do not have permission to ${operation}.`
+      );
     }
     if (error.status === 413) {
       return "The server rejected the selected file because it is too large (413).";
@@ -663,7 +668,9 @@ export default function DataExchangePage({
             {canExport ? (
               <ExportControls
                 companyName={companyName}
-                disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
+                disabled={
+                  exchange.sourceLoading || Boolean(exchange.sourceError)
+                }
                 exportFile={exchange.exportFile}
               />
             ) : (
@@ -673,7 +680,9 @@ export default function DataExchangePage({
             )}
             {canImport ? (
               <ImportControls
-                disabled={exchange.sourceLoading || Boolean(exchange.sourceError)}
+                disabled={
+                  exchange.sourceLoading || Boolean(exchange.sourceError)
+                }
                 importFile={exchange.importFile}
               />
             ) : (

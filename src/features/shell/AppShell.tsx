@@ -266,7 +266,12 @@ function NavIcon({ name }: { name: string }) {
 
 const pageDetails: Record<
   string,
-  { title: string; description: string; group: string }
+  {
+    title: string;
+    description: string;
+    group: string;
+    showShellHeading?: boolean;
+  }
 > = {
   "/dashboard": {
     title: "Dashboard",
@@ -329,16 +334,19 @@ const pageDetails: Record<
     title: "Team",
     description: "Manage team access, roles and responsibilities.",
     group: "Admin",
+    showShellHeading: false,
   },
   "/admin/financial-years": {
     title: "Financial years",
     description: "Create and review the company's financial years.",
     group: "Admin",
+    showShellHeading: false,
   },
   "/admin/company-settings": {
     title: "Company settings",
     description: "Review and update company business details and logo.",
     group: "Admin",
+    showShellHeading: false,
   },
   "/money/receipts": {
     title: "Record Payment",
@@ -774,7 +782,7 @@ export function AppShell({
           </div>
         ) : null}
 
-        {!invoiceBuilderPage ? (
+        {!invoiceBuilderPage && page.showShellHeading !== false ? (
           <header className={pageHeaderClassName}>
             <div>
               <h1 tabIndex={-1}>{page.title}</h1>
