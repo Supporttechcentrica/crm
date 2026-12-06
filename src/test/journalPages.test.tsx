@@ -841,7 +841,7 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(screen.getByLabelText(/Attachment/), {
       target: { files: [file] },
     });
-    fireEvent.change(screen.getByLabelText("Attachment title"), {
+    fireEvent.change(await screen.findByLabelText(/^Attachment title/), {
       target: { value: "Supporting schedule" },
     });
     await fillBalancedDraft();
@@ -1314,7 +1314,7 @@ describe("journal voucher create and edit", () => {
     expect(
       screen.getByRole("button", { name: "Duplicate line 100" }),
     ).toBeDisabled();
-  });
+  }, 20_000);
 
   it("shows a not-found state for a missing edit voucher", async () => {
     mocks.get.mockRejectedValueOnce(

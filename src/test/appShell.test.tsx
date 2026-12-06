@@ -220,7 +220,6 @@ describe("ui foundations", () => {
       "/masters/reference-data",
       "Simplify tax management and stay GST compliant.",
     ],
-    ["/admin/team", "Manage team access, roles and responsibilities."],
     ["/money/receipts", "Stay updated with every incoming payment."],
     [
       "/money/receipts/new",

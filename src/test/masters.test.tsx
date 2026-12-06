@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -159,12 +159,17 @@ describe("Party masters", () => {
     await user.type(screen.getByLabelText("Email"), "zz-test@example.test");
     await user.type(screen.getByLabelText("Phone"), "9876500001");
     await user.type(screen.getByLabelText("GSTIN"), "27");
+    const billingAddress = within(
+      screen
+        .getByRole("heading", { name: "Billing address" })
+        .closest(".party-address-block")!,
+    );
     await user.type(
-      screen.getByLabelText("Billing address line 1"),
+      billingAddress.getByLabelText("Address line 1"),
       "1 ZZ-TEST Road",
     );
-    await user.type(screen.getByLabelText("Billing city"), "Test City");
-    await user.type(screen.getByLabelText("Billing postal code"), "400001");
+    await user.type(billingAddress.getByLabelText("City"), "Test City");
+    await user.type(billingAddress.getByLabelText("Postal code"), "400001");
     await user.click(screen.getByLabelText("Same as billing"));
     await user.click(screen.getByRole("button", { name: "Save party" }));
   });

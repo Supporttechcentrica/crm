@@ -495,7 +495,7 @@ describe("team screen", () => {
 
     const view = renderTeam();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The server returned malformed team data.",
+      "We couldn't process the response from the service. Please try again.",
     );
 
     view.rerender(
@@ -518,7 +518,9 @@ describe("team screen", () => {
     );
     expect(await screen.findByText("Signed In User")).toBeVisible();
     expect(
-      screen.queryByText("The server returned malformed team data."),
+      screen.queryByText(
+        "We couldn't process the response from the service. Please try again.",
+      ),
     ).not.toBeInTheDocument();
   });
 

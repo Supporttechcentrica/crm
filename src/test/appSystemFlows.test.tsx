@@ -158,7 +158,7 @@ describe("application system flows", () => {
     [
       "server failure",
       new ApiError({ status: 503, kind: "http" }),
-      "Account details unavailable",
+      "Sign-in is temporarily unavailable. Please try again shortly.",
     ],
   ])(
     "presents a recoverable login message when the service is %s",
@@ -194,7 +194,7 @@ describe("application system flows", () => {
         message: "Invalid credentials",
         requestId: "req-login-1",
       }),
-      "Invalid credentials Request ID: req-login-1",
+      "Email or password is incorrect. Request ID: req-login-1",
     ],
     [
       "shows a client error without a request ID",

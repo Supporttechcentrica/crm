@@ -1957,7 +1957,7 @@ describe("sales screens", () => {
     );
     expect(screen.getByText("25.00")).toBeVisible();
     expect(screen.getByText("₹ 12.30")).toBeVisible();
-    expect(screen.getByText("tax total").parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Tax amount").parentElement).toHaveTextContent("1");
     expect(screen.queryByText("Reference:")).not.toBeInTheDocument();
     expect(screen.queryByText("Notes:")).not.toBeInTheDocument();
   });
@@ -3881,6 +3881,10 @@ it("aborts pending share polling and clears share state on company switch", asyn
   mocks.get.mockResolvedValue({
     ...issuedDocument,
     document_type: "sales_quote",
+    party: {
+      ...issuedDocument.party,
+      email: "owner@example.com",
+    },
   });
   mocks.email.mockResolvedValue({
     id: "share-queued",
@@ -3903,7 +3907,10 @@ it("aborts pending share polling and clears share state on company switch", asyn
   fireEvent.click(screen.getByRole("button", { name: "Send email" }));
   await act(async () => {
     await Promise.resolve();
+    await Promise.resolve();
   });
+  expect(mocks.email).toHaveBeenCalledOnce();
+  expect(screen.getByText("Email queued.")).toBeVisible();
   act(() => vi.advanceTimersByTime(10000));
   await act(async () => {
     await Promise.resolve();

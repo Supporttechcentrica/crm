@@ -133,7 +133,7 @@ describe("dashboard page", () => {
       screen.queryByRole("heading", { name: "Cash flow" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Recent activity" }),
+      screen.getByRole("heading", { name: "Recent Activity" }),
     ).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "Recent Invoices" }),
@@ -149,9 +149,11 @@ describe("dashboard page", () => {
     ).toBeVisible();
     const topCustomers = screen.getByRole("region", { name: "Top Customers" });
     expect(within(topCustomers).getByText("Acme Retail")).toBeVisible();
-    expect(within(topCustomers).getByText("₹ 600.00")).toBeVisible();
     expect(
-      screen.queryByRole("link", { name: "View all customers" }),
+      within(topCustomers).getByTitle("Exact value: ₹ 600.00"),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Open Top Customers" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "Financial Flow" }),
@@ -169,10 +171,9 @@ describe("dashboard page", () => {
     expect(
       screen.getByRole("heading", { name: "Invoice Overview" }),
     ).toBeVisible();
-    expect(screen.getByRole("link", { name: "View invoices" })).toHaveAttribute(
-      "href",
-      "/invoices",
-    );
+    expect(
+      screen.getByRole("link", { name: "View all Invoices" }),
+    ).toHaveAttribute("href", "/invoices");
     expect(screen.queryByText(/Revenue Target/i)).not.toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "Financial Flow" }),
@@ -505,7 +506,7 @@ describe("dashboard page", () => {
       await screen.findByRole("heading", { name: "Dashboard unavailable" }),
     ).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /Dashboard service failed/,
+      "The service is temporarily unavailable. Please try again shortly.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -574,7 +575,7 @@ describe("dashboard page", () => {
     );
 
     expect(
-      await screen.findByRole("link", { name: "View all customers" }),
+      await screen.findByRole("link", { name: "Open Top Customers" }),
     ).toHaveAttribute("href", "/masters/customers");
     expect(
       screen.getByRole("link", { name: /Acme Retail.*Outstanding: ₹ 600\.00/ }),

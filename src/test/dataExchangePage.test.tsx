@@ -853,7 +853,7 @@ describe("Data Exchange page", () => {
         kind: "network",
         message: "Network unavailable",
       }),
-      "Network unavailable",
+      "We couldn't connect to the service. Check your connection and try again.",
     ],
   ])(
     "shows an explicit %s export failure",

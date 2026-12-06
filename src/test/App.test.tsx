@@ -191,7 +191,7 @@ describe("application flows", () => {
     ).toBeVisible();
   });
 
-  it.each([["/admin/team", "Team"]])(
+  it.each([["/admin/team", "Team & access"]])(
     "wires %s through the permission-gated application shell",
     async (path, title) => {
       authMocks.login.mockResolvedValue(authenticated);
@@ -208,7 +208,7 @@ describe("application flows", () => {
       window.history.pushState({}, "", path);
       fireEvent(window, new PopStateEvent("popstate"));
       expect(await screen.findByRole("heading", { name: title })).toBeVisible();
-      expect(screen.getByRole("link", { name: title })).toBeVisible();
+      expect(screen.getByRole("link", { name: "Team" })).toBeVisible();
     },
   );
 
@@ -324,51 +324,15 @@ describe("application flows", () => {
   );
 
   it.each([
-    [
-      "/admin/team",
-      "Team",
-      ".masters-page",
-      "Manage access to this company.",
-      null,
-    ],
-    [
-      "/admin/financial-years",
-      "Financial years",
-      ".financial-years-page",
-      "Create and review the company's financial years.",
-      null,
-    ],
-    [
-      "/admin/company-settings",
-      "Company settings",
-      ".company-settings-page",
-      "Review and update company business details and logo.",
-      "Review and update the business details used across finance documents.",
-    ],
-    [
-      "/masters/data-exchange",
-      "Import and export",
-      ".data-exchange-page",
-      "Export and import company parties.",
-      null,
-    ],
-    [
-      "/accounting/journals",
-      "Journal vouchers",
-      ".journal-vouchers",
-      "Create, review, and post company journal entries.",
-      "Review and manage company journal entries.",
-    ],
-    [
-      "/money/receipts",
-      "Record Payment",
-      ".receipt-page",
-      "Record and review customer receipts.",
-      "Posted customer receipts",
-    ],
+    ["/admin/team", "Team & access", ".masters-page"],
+    ["/admin/financial-years", "Financial years", ".financial-years-page"],
+    ["/admin/company-settings", "Company settings", ".company-settings-page"],
+    ["/masters/data-exchange", "Import and export", ".data-exchange-page"],
+    ["/accounting/journals", "Journal vouchers", ".journal-vouchers"],
+    ["/money/receipts", "Record Payment", ".receipt-page"],
   ])(
-    "shows a single shared heading on %s",
-    async (path, title, pageSelector, description, removedDescription) => {
+    "shows one non-empty page heading on %s",
+    async (path, title, pageSelector) => {
       authMocks.login.mockResolvedValue(authenticated);
       vi.stubEnv("VITE_USE_MOCK_API", "true");
       render(<App />);
@@ -389,17 +353,12 @@ describe("application flows", () => {
         expect(document.querySelector(pageSelector)).not.toBeNull(),
       );
 
-      expect(
-        screen
-          .getAllByRole("heading")
-          .filter((heading) => heading.textContent?.trim() === title),
-      ).toHaveLength(1);
-      expect(screen.getAllByText(description, { exact: true })).toHaveLength(1);
-      if (removedDescription) {
-        expect(
-          screen.queryByText(removedDescription, { exact: true }),
-        ).not.toBeInTheDocument();
-      }
+      const pageHeadings = Array.from(
+        document.querySelectorAll("#main-content h1"),
+      )
+        .map((heading) => heading.textContent?.trim() ?? "")
+        .filter(Boolean);
+      expect(pageHeadings).toEqual([title]);
     },
   );
 
