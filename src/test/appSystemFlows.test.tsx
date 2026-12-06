@@ -104,6 +104,7 @@ describe("application system flows", () => {
     appMocks.logout.mockReset();
     appMocks.permissionMode = "ready";
     resolvePermission = undefined;
+    rejectPermission = undefined;
     resolveProfile = undefined;
     appMocks.login.mockResolvedValue(authenticated);
     appMocks.me.mockResolvedValue({

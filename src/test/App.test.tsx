@@ -362,6 +362,34 @@ describe("application flows", () => {
     },
   );
 
+  it.each([
+    ["/admin/team", "Team & access"],
+    ["/admin/financial-years", "Financial years"],
+    ["/admin/company-settings", "Company settings"],
+  ])("focuses the %s page heading after navigation", async (path, title) => {
+    authMocks.login.mockResolvedValue(authenticated);
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Dashboard" });
+    if (path === "/admin/team") {
+      switchCompany("Example Company Two");
+      await waitFor(() =>
+        expect(
+          document.querySelector(".topbar-company-name"),
+        ).toHaveTextContent("Example Company Two"),
+      );
+    }
+
+    window.history.pushState({}, "", path);
+    fireEvent(window, new PopStateEvent("popstate"));
+    const heading = await screen.findByRole("heading", {
+      name: title,
+      level: 1,
+    });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
   it("shows last_login_at returned by the profile endpoint", async () => {
     const lastLoginAt = "2026-11-17T10:00:00Z";
     const expiresAt = "2099-11-18T10:00:00Z";

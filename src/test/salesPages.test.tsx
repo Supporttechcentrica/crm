@@ -1029,7 +1029,7 @@ describe("sales screens", () => {
   });
 
   it("renders list totals, filters, and cursor navigation", async () => {
-    renderBuilder("/invoices");
+    renderBuilder("/invoices?status=issued");
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
     expect(await screen.findByLabelText("Document type")).toHaveValue(
       "sales_invoice",
@@ -1048,18 +1048,11 @@ describe("sales screens", () => {
     expect(await screen.findByText("SI-2026-27-000001")).toBeVisible();
     expect(screen.getAllByText("₹ 1,180.00").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Issued").length).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("button", { name: "All, 1 on this page" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Draft, 0 on this page" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Issued, 1 on this page" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Cancelled, 0 on this page" }),
-    ).toBeVisible();
+    expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("1 invoices on this page")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Previous page" }),
     ).toBeDisabled();
@@ -1082,7 +1075,6 @@ describe("sales screens", () => {
     fireEvent.change(screen.getByLabelText("Document type"), {
       target: { value: "sales_invoice" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^Issued,/ }));
     fireEvent.change(screen.getByLabelText("Filter by customer"), {
       target: { value: "party-1" },
     });
@@ -1942,7 +1934,7 @@ describe("sales screens", () => {
           unit: "each",
         },
       ],
-      totals: { subtotal: "12.30", tax_total: 1, missing: undefined },
+      totals: { subtotal: "12.30", tax_total: "1.00", missing: undefined },
     });
     renderBuilder("/invoices/doc-1");
     expect(await screen.findByRole("heading", { name: "Draft" })).toBeVisible();
@@ -1957,7 +1949,9 @@ describe("sales screens", () => {
     );
     expect(screen.getByText("25.00")).toBeVisible();
     expect(screen.getByText("₹ 12.30")).toBeVisible();
-    expect(screen.getByText("Tax amount").parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Tax amount").parentElement).toHaveTextContent(
+      "₹ 1.00",
+    );
     expect(screen.queryByText("Reference:")).not.toBeInTheDocument();
     expect(screen.queryByText("Notes:")).not.toBeInTheDocument();
   });
@@ -3246,46 +3240,49 @@ it("shows email 409 and 429 paths without auto replay", async () => {
 
 it("polls shares every 10 seconds and stops on sent", async () => {
   vi.useFakeTimers();
-  mocks.get.mockResolvedValue({
-    ...issuedDocument,
-    document_type: "sales_quote",
-    party: {
-      id: "party-1",
-      display_name: "Customer",
-      email: "owner@example.com",
-    },
-  });
-  mocks.email.mockResolvedValue({
-    id: "share-1",
-    channel: "email",
-    status: "queued",
-  });
-  mocks.shares.mockResolvedValue({
-    data: [{ id: "share-1", channel: "email", status: "sent" }],
-    next_cursor: null,
-    prev_cursor: null,
-  });
-  renderDetail(["output.manage"]);
-  await act(async () => {
-    await Promise.resolve();
-  });
-  mocks.shares.mockClear();
-  fireEvent.click(screen.getByText("Share"));
-  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
-  fireEvent.click(screen.getByRole("button", { name: "Send email" }));
-  await act(async () => {
-    await Promise.resolve();
-  });
-  act(() => vi.advanceTimersByTime(9999));
-  expect(mocks.shares).not.toHaveBeenCalled();
-  act(() => vi.advanceTimersByTime(1));
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(mocks.shares).toHaveBeenCalled();
-  act(() => vi.advanceTimersByTime(30000));
-  expect(mocks.shares).toHaveBeenCalledTimes(1);
-  vi.useRealTimers();
+  try {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      document_type: "sales_quote",
+      party: {
+        id: "party-1",
+        display_name: "Customer",
+        email: "owner@example.com",
+      },
+    });
+    mocks.email.mockResolvedValue({
+      id: "share-1",
+      channel: "email",
+      status: "queued",
+    });
+    mocks.shares.mockResolvedValue({
+      data: [{ id: "share-1", channel: "email", status: "sent" }],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    renderDetail(["output.manage"]);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    mocks.shares.mockClear();
+    fireEvent.click(screen.getByText("Share"));
+    fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send email" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => vi.advanceTimersByTime(9999));
+    expect(mocks.shares).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mocks.shares).toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(30000));
+    expect(mocks.shares).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("validates WhatsApp links before opening", async () => {
@@ -3878,48 +3875,51 @@ it("clears unsaved sales builder fields when the company changes", async () => {
 
 it("aborts pending share polling and clears share state on company switch", async () => {
   vi.useFakeTimers();
-  mocks.get.mockResolvedValue({
-    ...issuedDocument,
-    document_type: "sales_quote",
-    party: {
-      ...issuedDocument.party,
-      email: "owner@example.com",
-    },
-  });
-  mocks.email.mockResolvedValue({
-    id: "share-queued",
-    channel: "email",
-    status: "queued",
-  });
-  let pollSignal: AbortSignal | undefined;
-  mocks.shares.mockImplementation(
-    (_company: string, _id: string, _cursor: string, signal: AbortSignal) => {
-      pollSignal = signal;
-      return new Promise(() => undefined);
-    },
-  );
-  const { rerender } = render(detailTree(["output.manage"], "C-1"));
-  await act(async () => {
-    await Promise.resolve();
-  });
-  fireEvent.click(screen.getByText("Share"));
-  fireEvent.click(screen.getByRole("button", { name: "Email document" }));
-  fireEvent.click(screen.getByRole("button", { name: "Send email" }));
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  expect(mocks.email).toHaveBeenCalledOnce();
-  expect(screen.getByText("Email queued.")).toBeVisible();
-  act(() => vi.advanceTimersByTime(10000));
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(pollSignal).toBeDefined();
-  expect(pollSignal?.aborted).toBe(false);
-  rerender(detailTree(["output.manage"], "C-2"));
-  expect(pollSignal?.aborted).toBe(true);
-  act(() => vi.advanceTimersByTime(30000));
-  expect(mocks.shares).toHaveBeenCalledTimes(1);
-  vi.useRealTimers();
+  try {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      document_type: "sales_quote",
+      party: {
+        ...issuedDocument.party,
+        email: "owner@example.com",
+      },
+    });
+    mocks.email.mockResolvedValue({
+      id: "share-queued",
+      channel: "email",
+      status: "queued",
+    });
+    let pollSignal: AbortSignal | undefined;
+    mocks.shares.mockImplementation(
+      (_company: string, _id: string, _cursor: string, signal: AbortSignal) => {
+        pollSignal = signal;
+        return new Promise(() => undefined);
+      },
+    );
+    const { rerender } = render(detailTree(["output.manage"], "C-1"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByText("Share"));
+    fireEvent.click(screen.getByRole("button", { name: "Email document" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send email" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.email).toHaveBeenCalledOnce();
+    expect(screen.getByText("Email queued.")).toBeVisible();
+    act(() => vi.advanceTimersByTime(10000));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(pollSignal).toBeDefined();
+    expect(pollSignal?.aborted).toBe(false);
+    rerender(detailTree(["output.manage"], "C-2"));
+    expect(pollSignal?.aborted).toBe(true);
+    act(() => vi.advanceTimersByTime(30000));
+    expect(mocks.shares).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
