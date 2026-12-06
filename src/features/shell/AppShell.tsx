@@ -523,7 +523,36 @@ export function AppShell({
   useEffect(() => {
     document.title = `${page.title} | Centrica One`;
     const heading = document.querySelector<HTMLElement>("#main-content h1");
-    heading?.focus({ preventScroll: true });
+    if (heading) {
+      heading.focus({ preventScroll: true });
+      return;
+    }
+
+    const mainContent = document.querySelector<HTMLElement>("#main-content");
+    if (!mainContent) return;
+
+    const observer = new MutationObserver(() => {
+      const loadedHeading = mainContent.querySelector<HTMLElement>("h1");
+      if (!loadedHeading) return;
+
+      const activeElement = document.activeElement;
+      if (activeElement && mainContent.contains(activeElement)) {
+        observer.disconnect();
+        window.clearTimeout(timeout);
+        return;
+      }
+
+      loadedHeading.focus({ preventScroll: true });
+      observer.disconnect();
+      window.clearTimeout(timeout);
+    });
+    observer.observe(mainContent, { childList: true, subtree: true });
+    const timeout = window.setTimeout(() => observer.disconnect(), 3000);
+
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timeout);
+    };
   }, [location.pathname, page.title]);
 
   useEffect(() => {
