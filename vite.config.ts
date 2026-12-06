@@ -27,8 +27,8 @@ export default defineConfig(({ mode }) => {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
       testTimeout: 15000,
-  hookTimeout: 15000,
-  pool: "vmThreads",
+      hookTimeout: 15000,
+      pool: "vmThreads",
       coverage: {
         provider: "v8",
         reporter: ["text", "html", "lcov"],
