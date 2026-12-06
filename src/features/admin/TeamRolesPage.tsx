@@ -266,7 +266,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
       <div className="team-page-header">
         <div className="team-page-intro">
           <span className="team-page-eyebrow">Company access</span>
-          <h1>Team &amp; access</h1>
+          <h1 tabIndex={-1}>Team &amp; access</h1>
           <p>Manage the people and roles that can access your workspace.</p>
         </div>
         <div className="team-page-header-actions">

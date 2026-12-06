@@ -602,7 +602,7 @@ export function CompanySettingsPage({
           <span className="company-settings-hero-kicker">
             Workspace control room
           </span>
-          <h1>Company settings</h1>
+          <h1 tabIndex={-1}>Company settings</h1>
           <p>
             Shape your business identity, payment details, and customer-facing
             invoices.

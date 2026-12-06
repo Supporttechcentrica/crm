@@ -133,7 +133,7 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
       <div className="financial-years-header">
         <div className="financial-years-intro">
           <span className="financial-years-eyebrow">Accounting period</span>
-          <h1>Financial years</h1>
+          <h1 tabIndex={-1}>Financial years</h1>
           <p>Set up reporting periods and keep your books aligned.</p>
         </div>
         <div className="financial-years-count" aria-live="polite">
