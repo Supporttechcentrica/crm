@@ -134,20 +134,32 @@ describe("Party page edge states", () => {
       expect(view.container.querySelector(".party-form-page")).toHaveClass(
         "is-create-form",
       );
+      const form = within(view.container);
       expect(
-        await screen.findByRole("heading", {
+        await form.findByRole("heading", {
           name:
             partyType === "customer"
               ? "Customer information"
               : "Vendor information",
         }),
       ).toBeVisible();
-      expect(screen.getByRole("heading", { name: "Identity" })).toBeVisible();
-      expect(screen.getByRole("heading", { name: "Contact" })).toBeVisible();
       expect(
-        screen.getByRole("heading", { name: "Tax registration" }),
+        form.getByRole("heading", { name: "Basic details" }),
       ).toBeVisible();
-      expect(screen.getByRole("heading", { name: "Addresses" })).toBeVisible();
+      expect(
+        within(
+          form.getByRole("region", { name: "Basic details" }),
+        ).getByLabelText("Email"),
+      ).toBeVisible();
+      expect(
+        within(
+          form.getByRole("region", { name: "Basic details" }),
+        ).getByLabelText("Phone"),
+      ).toBeVisible();
+      expect(
+        form.getByRole("heading", { name: "Tax registration" }),
+      ).toBeVisible();
+      expect(form.getByRole("heading", { name: "Addresses" })).toBeVisible();
       view.unmount();
     }
   });
@@ -368,8 +380,14 @@ describe("Party page edge states", () => {
       </MemoryRouter>,
     );
 
-    await user.clear(await screen.findByLabelText("Billing city"));
-    await user.type(screen.getByLabelText("Billing city"), "Navi Mumbai");
+    const billingHeading = await screen.findByRole("heading", {
+      name: "Billing address",
+    });
+    const billingAddress = within(
+      billingHeading.closest(".party-address-block")!,
+    );
+    await user.clear(await billingAddress.findByLabelText("City"));
+    await user.type(billingAddress.getByLabelText("City"), "Navi Mumbai");
     await user.click(screen.getByRole("button", { name: "Save customer" }));
 
     expect(sourceMocks.update).toHaveBeenCalledWith(
@@ -701,6 +719,11 @@ describe("Party page edge states", () => {
         </Routes>
       </MemoryRouter>,
     );
+    const billingAddress = within(
+      screen
+        .getByRole("heading", { name: "Billing address" })
+        .closest(".party-address-block")!,
+    );
 
     await user.selectOptions(screen.getByLabelText("Type"), "vendor");
     await user.type(screen.getByLabelText("Legal name"), "Entered Legal Name");
@@ -721,11 +744,11 @@ describe("Party page edge states", () => {
     );
     expect(screen.getByLabelText(/Display name/)).toHaveValue("Example Retail");
     expect(screen.getByLabelText("State")).toHaveValue("27");
-    expect(screen.getByLabelText("Billing address line 1")).toHaveValue(
+    expect(billingAddress.getByLabelText("Address line 1")).toHaveValue(
       "10 Market Road",
     );
-    expect(screen.getByLabelText("Billing city")).toHaveValue("Mumbai");
-    expect(screen.getByLabelText("Billing postal code")).toHaveValue("400001");
+    expect(billingAddress.getByLabelText("City")).toHaveValue("Mumbai");
+    expect(billingAddress.getByLabelText("Postal code")).toHaveValue("400001");
   });
 
   it("replaces previous GST autofill values when the GSTIN changes", async () => {
@@ -752,6 +775,11 @@ describe("Party page edge states", () => {
         </Routes>
       </MemoryRouter>,
     );
+    const billingAddress = within(
+      screen
+        .getByRole("heading", { name: "Billing address" })
+        .closest(".party-address-block")!,
+    );
 
     const gstinInput = screen.getByLabelText("GSTIN");
     await user.type(gstinInput, "00AAAAA0000A1ZT");
@@ -762,7 +790,7 @@ describe("Party page edge states", () => {
     expect(screen.getByLabelText("Legal name")).toHaveValue(
       "Provider Test Legal",
     );
-    expect(screen.getByLabelText("Billing address line 1")).toHaveValue(
+    expect(billingAddress.getByLabelText("Address line 1")).toHaveValue(
       "Test Road",
     );
 
@@ -774,11 +802,11 @@ describe("Party page edge states", () => {
     expect(screen.getByLabelText("Legal name")).toHaveValue(
       "Example Legal Limited",
     );
-    expect(screen.getByLabelText("Billing address line 1")).toHaveValue(
+    expect(billingAddress.getByLabelText("Address line 1")).toHaveValue(
       "10 Market Road",
     );
-    expect(screen.getByLabelText("Billing city")).toHaveValue("Mumbai");
-    expect(screen.getByLabelText("Billing postal code")).toHaveValue("400001");
+    expect(billingAddress.getByLabelText("City")).toHaveValue("Mumbai");
+    expect(billingAddress.getByLabelText("Postal code")).toHaveValue("400001");
     expect(screen.getByLabelText("State")).toHaveValue("27");
     expect(sourceMocks.getGstDetails).toHaveBeenCalledTimes(2);
   });
@@ -815,7 +843,9 @@ describe("Party page edge states", () => {
     await user.type(screen.getByLabelText("GSTIN"), "27AAAAA0000A1Z5");
     await user.tab();
     expect(
-      await screen.findByText("The GST provider is not configured."),
+      await within(await screen.findByRole("alert")).findByText(
+        "The service is temporarily unavailable. Please try again shortly.",
+      ),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Retry GST lookup" }));
     expect(
@@ -1250,7 +1280,14 @@ describe("Party page edge states", () => {
     );
     await user.clear(await screen.findByLabelText(/Display name/));
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST Updated");
-    await user.type(screen.getByLabelText("Shipping address line 1"), "2 Ship");
+    await user.type(
+      within(
+        screen
+          .getByRole("heading", { name: "Shipping address" })
+          .closest(".party-address-block")!,
+      ).getByLabelText("Address line 1"),
+      "2 Ship",
+    );
     await user.click(screen.getByRole("button", { name: "Save customer" }));
     expect(sourceMocks.update).toHaveBeenCalled();
   });
@@ -1432,8 +1469,22 @@ describe("Party page edge states", () => {
       </MemoryRouter>,
     );
     await user.type(screen.getByLabelText(/Display name/), "ZZ");
-    await user.type(screen.getByLabelText("Billing address line 1"), "1 Road");
-    await user.type(screen.getByLabelText("Shipping address line 1"), "2 Road");
+    await user.type(
+      within(
+        screen
+          .getByRole("heading", { name: "Billing address" })
+          .closest(".party-address-block")!,
+      ).getByLabelText("Address line 1"),
+      "1 Road",
+    );
+    await user.type(
+      within(
+        screen
+          .getByRole("heading", { name: "Shipping address" })
+          .closest(".party-address-block")!,
+      ).getByLabelText("Address line 1"),
+      "2 Road",
+    );
     await user.click(screen.getByRole("button", { name: "Save party" }));
     expect(sourceMocks.create).toHaveBeenCalled();
   });

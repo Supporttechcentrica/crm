@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
@@ -661,8 +667,11 @@ describe("journal voucher list and permissions", () => {
       new ApiError({ status: 503, message: "Financial years unavailable." }),
     );
     renderAt("/accounting/journals");
+    const alert = await screen.findByRole("alert");
     expect(
-      await screen.findByText("Financial years unavailable."),
+      within(alert).getByText(
+        "The service is temporarily unavailable. Please try again shortly.",
+      ),
     ).toBeVisible();
     expect(await screen.findByText("Opening journal")).toBeVisible();
   });
@@ -925,12 +934,19 @@ describe("journal voucher create and edit", () => {
       new ApiError({ status: 503, message: "Account data is unavailable." }),
     );
     renderAt("/accounting/journals/new");
+    const retryButton = await screen.findByRole("button", {
+      name: "Reload account and year data",
+    });
+    const accountAlert = retryButton.closest<HTMLElement>('[role="alert"]');
+    if (!accountAlert) {
+      throw new Error("The account reload control must be inside its alert.");
+    }
     expect(
-      await screen.findByText("Account data is unavailable."),
+      within(accountAlert).getByText(
+        "The service is temporarily unavailable. Please try again shortly.",
+      ),
     ).toBeVisible();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload account and year data" }),
-    );
+    fireEvent.click(retryButton);
     await screen.findByLabelText(/^Narration/);
     expect(mocks.listAccounts).toHaveBeenCalledTimes(2);
   });
@@ -1508,8 +1524,11 @@ describe("journal voucher details", () => {
   it("returns from an individual voucher to the journal list", async () => {
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
 
+    const breadcrumb = await screen.findByRole("navigation", {
+      name: "Breadcrumb",
+    });
     fireEvent.click(
-      await screen.findByRole("link", { name: "Back to vouchers" }),
+      within(breadcrumb).getByRole("link", { name: "Journal vouchers" }),
     );
 
     expect(screen.getByLabelText("Current route")).toHaveTextContent(
@@ -1770,9 +1789,14 @@ describe("journal voucher details", () => {
       new ApiError({ status: 500, message: "Journal service failed." }),
     );
     renderAt("/accounting/journals/journal-1");
-    expect(await screen.findByText("Journal service failed.")).toBeVisible();
+    const alert = await screen.findByRole("alert");
     expect(
-      screen.queryByRole("link", { name: "Back to vouchers" }),
+      within(alert).getByText(
+        "The service is temporarily unavailable. Please try again shortly.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(alert).queryByRole("link", { name: "Back to vouchers" }),
     ).not.toBeInTheDocument();
   });
 });

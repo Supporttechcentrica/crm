@@ -1009,12 +1009,11 @@ describe("sales screens", () => {
     });
     renderBuilder("/invoices");
 
-    const overview = await screen.findByRole("region", {
-      name: "Invoice overview",
+    const invoices = within(screen.getByRole("region", { name: "Invoices" }));
+    expect(await invoices.findByText("3 invoices on this page")).toBeVisible();
+    const overview = await invoices.findByRole("region", {
+      name: "Invoice summary",
     });
-    expect(
-      within(overview).getByText("3 issued invoices on this page"),
-    ).toBeVisible();
     expect(
       within(overview).getByText(formatIndianRupees("3540.00")),
     ).toBeVisible();
@@ -1238,8 +1237,14 @@ describe("sales screens", () => {
     });
 
     renderBuilder("/invoices?document_type=delivery_challan");
+    const challanLink = await screen.findByRole("link", {
+      name: "Open DC/26-27/000001 details",
+    });
+    const invoices = within(screen.getByRole("region", { name: "Invoices" }));
+    fireEvent.click(invoices.getByRole("button", { name: "Filter1" }));
+    const filters = within(invoices.getByLabelText("Invoice filters"));
 
-    const typeSelect = await screen.findByLabelText("Document type");
+    const typeSelect = await filters.findByLabelText("Document type");
     expect(typeSelect).toHaveValue("all");
     expect(
       within(typeSelect)
@@ -1255,9 +1260,7 @@ describe("sales screens", () => {
       "sales_credit_note",
     ]);
     expect(await screen.findByText("Sales order")).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: "Open DC/26-27/000001 details" }),
-    ).toBeVisible();
+    expect(challanLink).toBeVisible();
     expect(screen.getByText("Sales return")).toBeVisible();
     expect(screen.getByText("Sales credit note")).toBeVisible();
     expect(mocks.list).toHaveBeenCalledWith(
@@ -2863,21 +2866,30 @@ it("uses list response fallbacks, removes cleared filters, and defaults new docu
   renderBuilder(
     "/invoices?document_type=sales_order&status=issued&party_id=party-1&from_date=2026-01-01&to_date=2026-12-31",
   );
-  expect(await screen.findByText("Draft")).toBeVisible();
+  const invoiceTable = await screen.findByRole("table");
+  expect(within(invoiceTable).getByText("Draft")).toBeVisible();
+  const invoices = within(screen.getByRole("region", { name: "Invoices" }));
+  fireEvent.click(invoices.getByRole("button", { name: "Filter4" }));
+  const filters = within(invoices.getByLabelText("Invoice filters"));
   expect(screen.getByText("Customer party-1")).toBeVisible();
   expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   expect(screen.getAllByText("₹ 0.00").length).toBeGreaterThan(0);
-  fireEvent.change(screen.getByLabelText("Document type"), {
+  fireEvent.change(filters.getByLabelText("Document type"), {
     target: { value: "all" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /^All,/ }));
-  fireEvent.change(screen.getByLabelText("Filter by customer"), {
+  fireEvent.click(
+    within(invoices.getByRole("tablist", { name: "Invoice views" })).getByRole(
+      "tab",
+      { name: "All" },
+    ),
+  );
+  fireEvent.change(filters.getByLabelText("Filter by customer"), {
     target: { value: "" },
   });
-  fireEvent.change(screen.getByLabelText("From date"), {
+  fireEvent.change(filters.getByLabelText("From date"), {
     target: { value: "" },
   });
-  fireEvent.change(screen.getByLabelText("To date"), {
+  fireEvent.change(filters.getByLabelText("To date"), {
     target: { value: "" },
   });
   await waitFor(() =>
@@ -2885,6 +2897,31 @@ it("uses list response fallbacks, removes cleared filters, and defaults new docu
       "C-1",
       expect.objectContaining({
         document_type: "all",
+        status: "issued",
+        party_id: undefined,
+        from_date: undefined,
+        to_date: undefined,
+      }),
+      expect.any(AbortSignal),
+    ),
+  );
+  expect(filters.getByLabelText("Document type")).toHaveValue("all");
+  expect(
+    filters.queryByRole("button", {
+      name: "Clear filters",
+    }),
+  ).not.toBeInTheDocument();
+  expect(invoices.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  const clearFiltersButton = invoices.getByRole("button", {
+    name: "Clear filters",
+  });
+  expect(clearFiltersButton).toHaveClass("invoice-clear-filters");
+  fireEvent.click(clearFiltersButton);
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenLastCalledWith(
+      "C-1",
+      expect.objectContaining({
+        document_type: "sales_invoice",
         status: "all",
         party_id: undefined,
         from_date: undefined,
@@ -2893,22 +2930,8 @@ it("uses list response fallbacks, removes cleared filters, and defaults new docu
       expect.any(AbortSignal),
     ),
   );
-  expect(screen.getByLabelText("Document type")).toHaveValue("all");
-  expect(
-    within(screen.getByLabelText("Invoice filters")).queryByRole("button", {
-      name: "Clear filters",
-    }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Clear filters" }),
-  ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /^Issued,/ }));
-  const clearFiltersButton = await screen.findByRole("button", {
-    name: "Clear filters",
-  });
-  expect(clearFiltersButton).toHaveClass("invoice-clear-filters");
-  fireEvent.click(clearFiltersButton);
   expect(screen.getByLabelText("Current route")).toHaveTextContent("/invoices");
+  expect(filters.getByLabelText("Document type")).toHaveValue("sales_invoice");
 });
 
 it("renders an empty list and retries a failed list request", async () => {
