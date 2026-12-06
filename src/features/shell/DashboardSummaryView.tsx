@@ -937,6 +937,14 @@ const quickActions: QuickAction[] = [
     tone: "orange",
   },
   {
+    label: "Journal Vouchers",
+    description: "Create an accounting entry",
+    to: "/accounting/journals/new",
+    permission: "accounting.manage",
+    icon: "journal",
+    tone: "blue",
+  },
+  {
     label: "Export Data",
     description: "Download Reports",
     to: "/masters/data-exchange",
