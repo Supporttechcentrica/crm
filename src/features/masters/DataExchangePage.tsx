@@ -333,7 +333,14 @@ function ImportControls({
     } catch (caught) {
       if (sequence !== validationSequence.current) return;
       setInputError(
-        getApiErrorMessage(caught, "The selected file could not be read."),
+        caught instanceof ApiError
+          ? getApiErrorMessage(caught, "The selected file could not be read.")
+          : caught instanceof DOMException
+            ? "The selected file could not be read."
+            : getApiErrorMessage(
+                caught,
+                "The selected file could not be read.",
+              ),
       );
     }
   };
