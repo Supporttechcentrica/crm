@@ -1736,9 +1736,7 @@ describe("sales screens", () => {
         "Could not load outstanding balances: Balance service unavailable",
       ),
     ).toBeVisible();
-    expect(
-      screen.queryByText(formatIndianRupees("0.00")),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("Unavailable")).toBeVisible();
   });
 
   it("does not request warehouses while creating an invoice", async () => {
@@ -2643,7 +2641,11 @@ describe("sales screens", () => {
       target: { value: "party-1" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    expect(await screen.findByText("offline")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "We couldn't connect to the service. Check your connection and try again.",
+      ),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
     expect(mocks.create.mock.calls[0][2]).toBe(mocks.create.mock.calls[1][2]);
@@ -3485,9 +3487,17 @@ it("reuses conversion keys only for identical network retries and opens the new 
     screen.getByRole("button", { name: "Convert to sales order" }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
-  expect(await screen.findByText("offline")).toBeVisible();
+  expect(
+    await screen.findByText(
+      "We couldn't connect to the service. Check your connection and try again.",
+    ),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
-  expect(await screen.findByText("timed out")).toBeVisible();
+  expect(
+    await screen.findByText(
+      "The request took too long to complete. Please try again.",
+    ),
+  ).toBeVisible();
   expect(mocks.convert.mock.calls[0][3]).toBe(mocks.convert.mock.calls[1][3]);
   fireEvent.change(screen.getByLabelText("Reference"), {
     target: { value: "Changed payload" },

@@ -665,7 +665,14 @@ describe("Party page edge states", () => {
     );
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST");
     await user.type(screen.getByLabelText("GSTIN"), "27BAD");
-    await user.type(screen.getByLabelText("Billing address line 1"), "1 Road");
+    await user.type(
+      within(
+        screen
+          .getByRole("heading", { name: "Billing address" })
+          .closest(".party-address-block")!,
+      ).getByLabelText("Address line 1"),
+      "1 Road",
+    );
     await user.click(screen.getByRole("button", { name: "Save party" }));
     expect(
       await screen.findByText(/gstin: The GSTIN is invalid/),
@@ -893,7 +900,9 @@ describe("Party page edge states", () => {
 
     expect(
       await within(screen.getByRole("dialog")).findByRole("alert"),
-    ).toHaveTextContent("Archive is temporarily unavailable.");
+    ).toHaveTextContent(
+      "The service is temporarily unavailable. Please try again shortly.",
+    );
     expect(
       screen.getByRole("heading", { name: "ZZ-TEST Party" }),
     ).toBeVisible();

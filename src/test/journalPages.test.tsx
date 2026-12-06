@@ -1230,7 +1230,7 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Unsaved change" },
     });
-    fireEvent.click(screen.getByRole("link", { name: "All vouchers" }));
+    fireEvent.click(screen.getByRole("link", { name: "Journal vouchers" }));
     expect(window.confirm).toHaveBeenCalledWith(
       "You have unsaved changes. Leave this page?",
     );

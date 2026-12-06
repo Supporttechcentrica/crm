@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
@@ -158,7 +164,11 @@ describe("application flows", () => {
     fireEvent.click(
       screen.getByText("Example User", { selector: ".topbar-user-name" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(
+      within(screen.getByRole("menu")).getByRole("button", {
+        name: "Sign out",
+      }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
     ).toBeVisible();
@@ -501,7 +511,11 @@ describe("application flows", () => {
     fireEvent.click(
       screen.getByText("Example User", { selector: ".topbar-user-name" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(
+      within(screen.getByRole("menu")).getByRole("button", {
+        name: "Sign out",
+      }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
     ).toBeVisible();
@@ -733,7 +747,11 @@ describe("application flows", () => {
     fireEvent.click(
       screen.getByText("Example User", { selector: ".topbar-user-name" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(
+      within(screen.getByRole("menu")).getByRole("button", {
+        name: "Sign out",
+      }),
+    );
     await screen.findByRole("heading", { name: "Sign in" });
     dateNow.mockReturnValue(now + 10 * 60 * 1000);
     fireEvent(window, new Event("pointerdown"));
