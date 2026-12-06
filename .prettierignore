@@ -5,3 +5,4 @@ test-results
 playwright-report
 WEEK1_DESIGN_POLISH_PROMPT.md
 FRONTEND_API_GUIDE.md
+.github/copilot-instructions.md

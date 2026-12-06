@@ -13,13 +13,15 @@ type Props = {
 };
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError && error.status === 422) {
-    return "Please review the password requirements and try again.";
-  }
-  return getApiErrorMessage(
+  const message = getApiErrorMessage(
     error,
     "The invitation could not be accepted. Please try again.",
   );
+  return error instanceof ApiError &&
+    error.requestId &&
+    !message.includes(`Request ID: ${error.requestId}`)
+    ? `${message} Request ID: ${error.requestId}`
+    : message;
 }
 
 export function InvitationAcceptancePage({ onAccept }: Props) {

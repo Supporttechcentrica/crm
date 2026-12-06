@@ -221,7 +221,15 @@ export function PartyCreateDrawer({
 }
 
 function partyError(error: unknown) {
-  return getApiErrorMessage(error, "The request could not be completed.");
+  const message = getApiErrorMessage(
+    error,
+    "The request could not be completed.",
+  );
+  return error instanceof ApiError &&
+    error.requestId &&
+    !message.includes(`Request ID: ${error.requestId}`)
+    ? `${message} Request ID: ${error.requestId}`
+    : message;
 }
 
 type CursorPage<T> = {

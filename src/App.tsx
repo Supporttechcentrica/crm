@@ -268,7 +268,13 @@ function LoginScreen({
           setError("Request limit reached");
           setRetrySeconds(caught.retryAfterSeconds ?? 60);
         } else if (caught.status === 401) {
-          setError("Email or password is incorrect.");
+          const message = "Email or password is incorrect.";
+          setError(
+            caught.requestId &&
+              !message.includes(`Request ID: ${caught.requestId}`)
+              ? `${message} Request ID: ${caught.requestId}`
+              : message,
+          );
         } else if (caught.kind === "timeout" || caught.status === 0) {
           setError(
             caught.kind === "timeout"
@@ -276,9 +282,17 @@ function LoginScreen({
               : "We couldn't connect to the service. Check your connection and try again.",
           );
         } else if (caught.status >= 500) {
-          setError("Sign-in is temporarily unavailable. Please try again shortly.");
+          setError(
+            "Sign-in is temporarily unavailable. Please try again shortly.",
+          );
         } else {
-          setError(getApiErrorMessage(caught));
+          const message = getApiErrorMessage(caught);
+          setError(
+            caught.requestId &&
+              !message.includes(`Request ID: ${caught.requestId}`)
+              ? `${message} Request ID: ${caught.requestId}`
+              : message,
+          );
         }
         setApiError(
           caught.kind === "network" || caught.kind === "timeout"

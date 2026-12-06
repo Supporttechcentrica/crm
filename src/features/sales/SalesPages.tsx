@@ -510,7 +510,15 @@ const typeTabs: Array<{ value: string; label: string }> = [
 const historyOnlyDocumentTypes = ["delivery_challan"];
 
 function errorText(error: unknown): string {
-  return getApiErrorMessage(error, "The request could not be completed.");
+  const message = getApiErrorMessage(
+    error,
+    "The request could not be completed.",
+  );
+  return error instanceof ApiError &&
+    error.requestId &&
+    !message.includes(`Request ID: ${error.requestId}`)
+    ? `${message} Request ID: ${error.requestId}`
+    : message;
 }
 
 type CancellationAttempt =
@@ -2572,7 +2580,11 @@ function SharesList({
       ) : null}
       {error ? (
         <div role="alert" className="sx-alert is-danger">
-          <p>{getApiErrorMessage(error)}</p>
+          <p>{error.message}</p>
+          {error.requestId &&
+          !error.message.includes(`Request ID: ${error.requestId}`) ? (
+            <p className="sx-alert-meta">Request ID: {error.requestId}</p>
+          ) : null}
           <button
             type="button"
             className="sx-btn sx-btn-secondary sx-btn-sm"
