@@ -2826,6 +2826,9 @@ describe("sales screens", () => {
         <SalesBuilderPage permissions={["sales.view"]} companyId="C-1" />
       </MemoryRouter>,
     );
+    expect(
+      screen.getByRole("heading", { name: "Create invoice" }),
+    ).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "You do not have access",
     );

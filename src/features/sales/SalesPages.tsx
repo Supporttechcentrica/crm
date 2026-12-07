@@ -4806,6 +4806,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   if (!can("sales.manage", permissions))
     return (
       <section className="sales-page sx">
+        <h1>{id ? "Edit invoice" : "Create invoice"}</h1>
         <div className="sx-alert is-warning" role="alert">
           You do not have access to create or edit sales documents.
         </div>
@@ -5196,6 +5197,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           <span className="sx-empty-icon">
             <Icon name="info" />
           </span>
+          <h1>Edit invoice</h1>
           <div className="sx-alert is-info" role="status">
             {savedDocument?.document_type === "delivery_challan"
               ? "This historical delivery challan is read-only."
