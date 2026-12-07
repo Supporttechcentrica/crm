@@ -21,6 +21,11 @@ const activityMocks = vi.hoisted(() => ({
   outstanding: vi.fn(),
 }));
 
+const documentMocks = vi.hoisted(() => ({
+  summary: vi.fn(),
+  list: vi.fn(),
+}));
+
 vi.mock("../features/masters/partyDataSource", async () => ({
   getGstDetails: sourceMocks.getGstDetails,
   getPartyDataSource: vi.fn(async () => ({
@@ -47,6 +52,13 @@ vi.mock("../features/payments/paymentDataSource", () => ({
   getPaymentDataSource: vi.fn(async () => ({
     list: activityMocks.paymentList,
     outstanding: activityMocks.outstanding,
+  })),
+}));
+
+vi.mock("../features/masters/partyDocumentsDataSource", () => ({
+  getPartyDocumentsDataSource: vi.fn(() => ({
+    summary: documentMocks.summary,
+    list: documentMocks.list,
   })),
 }));
 
@@ -111,6 +123,28 @@ beforeEach(() => {
   activityMocks.outstanding.mockReset().mockResolvedValue({
     data: [],
     next_cursor: null,
+  });
+  documentMocks.summary.mockReset().mockResolvedValue({
+    party_type: "customer",
+    financial_overview: {
+      issued_purchases: "0.00",
+      payments_made: "0.00",
+      outstanding_payable: "0.00",
+      overdue_payable: "0.00",
+      advances: "0.00",
+    },
+    official_outstanding: "0.00",
+    overdue: { amount: "0.00", count: 0 },
+    due_in_7_days: { amount: "0.00", count: 0 },
+    awaiting_entry: { count: 0, total: "0.00", oldest_days: null },
+    agreements_expiring_soon: [],
+  });
+  documentMocks.list.mockReset().mockResolvedValue({
+    data: [],
+    current_page: 1,
+    last_page: 1,
+    per_page: 10,
+    total: 0,
   });
 });
 
@@ -1183,30 +1217,20 @@ describe("Party page edge states", () => {
 
   it("shows supplier payments and payable balances for vendors", async () => {
     sourceMocks.get.mockResolvedValueOnce({ ...party, type: "vendor" });
-    activityMocks.paymentList.mockResolvedValueOnce({
-      data: [
-        {
-          id: "supplier-payment-1",
-          direction: "payment",
-          status: "posted",
-          party_id: "party-1",
-          amount: "800.00",
-          allocated_amount: "700.00",
-          unallocated_amount: "100.00",
-        },
-      ],
-      next_cursor: null,
-    });
-    activityMocks.outstanding.mockResolvedValueOnce({
-      data: [
-        {
-          id: "payable-1",
-          party_id: "party-1",
-          balance: "300.00",
-          days_overdue: 3,
-        },
-      ],
-      next_cursor: null,
+    documentMocks.summary.mockResolvedValueOnce({
+      party_type: "vendor",
+      financial_overview: {
+        issued_purchases: "900.00",
+        payments_made: "800.00",
+        outstanding_payable: "300.00",
+        overdue_payable: "250.00",
+        advances: "100.00",
+      },
+      official_outstanding: "300.00",
+      overdue: { amount: "250.00", count: 1 },
+      due_in_7_days: { amount: "0.00", count: 0 },
+      awaiting_entry: { count: 0, total: "0.00", oldest_days: null },
+      agreements_expiring_soon: [],
     });
     render(
       <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
@@ -1234,24 +1258,19 @@ describe("Party page edge states", () => {
     ).toBeVisible();
     expect(within(overview).getByText("₹ 100.00")).toBeVisible();
     expect(within(overview).getByText("Outstanding payable")).toBeVisible();
-    expect(within(overview).getAllByText("₹ 300.00")).toHaveLength(2);
+    expect(within(overview).getByText("₹ 300.00")).toBeVisible();
     expect(within(overview).getByText("Overdue payable")).toBeVisible();
+    expect(within(overview).getByText("₹ 250.00")).toBeVisible();
+    expect(within(overview).getByText("1 overdue document")).toBeVisible();
+    expect(screen.getAllByText("₹ 300.00")).toHaveLength(2);
+    expect(within(overview).queryByText(/posted payment/)).toBeNull();
+    expect(within(overview).queryByText(/outstanding bill/)).toBeNull();
     expect(activityMocks.salesList).not.toHaveBeenCalled();
-    expect(activityMocks.paymentList).toHaveBeenCalledWith(
-      "C-101",
-      expect.objectContaining({
-        direction: "payment",
-        party_id: "party-1",
-        status: "posted",
-      }),
-      expect.any(AbortSignal),
-    );
-    expect(activityMocks.outstanding).toHaveBeenCalledWith(
-      "C-101",
-      expect.objectContaining({
-        direction: "payable",
-        party_id: "party-1",
-      }),
+    expect(activityMocks.paymentList).not.toHaveBeenCalled();
+    expect(activityMocks.outstanding).not.toHaveBeenCalled();
+    expect(documentMocks.summary).toHaveBeenCalledTimes(1);
+    expect(documentMocks.summary).toHaveBeenCalledWith(
+      "party-1",
       expect.any(AbortSignal),
     );
   });

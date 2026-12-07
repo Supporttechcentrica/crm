@@ -30,6 +30,12 @@ type Props = {
   companyId: string;
   permissions: Permission[];
   onAccountingChange?: () => Promise<void> | void;
+  pendingSummaryState?: {
+    value: PendingSummary | null;
+    loading: boolean;
+    error: string;
+    retry: () => Promise<void> | void;
+  };
 };
 type Panel =
   | { kind: "upload" }
@@ -220,8 +226,9 @@ export function PartyDocumentsSection({
   companyId,
   permissions,
   onAccountingChange,
+  pendingSummaryState,
 }: Props) {
-  const [summary, setSummary] = useState<PendingSummary | null>(null);
+  const [localSummary, setLocalSummary] = useState<PendingSummary | null>(null);
   const [documents, setDocuments] = useState<PartyDocument[]>([]);
   const [logs, setLogs] = useState<DocumentLog[]>([]);
   const [total, setTotal] = useState(0);
@@ -250,6 +257,14 @@ export function PartyDocumentsSection({
     () => getPartyDocumentsDataSource(companyId),
     [companyId],
   );
+  const summary = pendingSummaryState
+    ? pendingSummaryState.value
+    : localSummary;
+  const summaryLoading = pendingSummaryState
+    ? pendingSummaryState.loading
+    : loading;
+  const summaryError = pendingSummaryState?.error ?? "";
+  const hasControlledSummary = pendingSummaryState !== undefined;
   const canUpload = can("party.manage", permissions);
   const canEdit = can("party.manage", permissions);
   const canViewSales = can("sales.view", permissions);
@@ -273,22 +288,34 @@ export function PartyDocumentsSection({
       setLoading(true);
       setLoadError("");
       try {
-        const [nextSummary, result] = await Promise.all([
-          api.summary(party.id, signal),
-          api.list(party.id, { ...filters, page, per_page: 10 }, signal),
-        ]);
-        if (signal.aborted) return;
-        setSummary(nextSummary);
-        setDocuments(result.data);
-        setTotal(result.total);
-        setLastPage(result.last_page);
+        if (hasControlledSummary) {
+          const result = await api.list(
+            party.id,
+            { ...filters, page, per_page: 10 },
+            signal,
+          );
+          if (signal.aborted) return;
+          setDocuments(result.data);
+          setTotal(result.total);
+          setLastPage(result.last_page);
+        } else {
+          const [nextSummary, result] = await Promise.all([
+            api.summary(party.id, signal),
+            api.list(party.id, { ...filters, page, per_page: 10 }, signal),
+          ]);
+          if (signal.aborted) return;
+          setLocalSummary(nextSummary);
+          setDocuments(result.data);
+          setTotal(result.total);
+          setLastPage(result.last_page);
+        }
       } catch (caught) {
         if (!signal.aborted) setLoadError(errorText(caught));
       } finally {
         if (!signal.aborted) setLoading(false);
       }
     },
-    [api, filters, page, party.id],
+    [api, filters, hasControlledSummary, page, party.id],
   );
 
   useEffect(() => {
@@ -298,6 +325,10 @@ export function PartyDocumentsSection({
   }, [load, reload]);
 
   const refresh = () => setReload((value) => value + 1);
+  const retryLoad = () => {
+    refresh();
+    void pendingSummaryState?.retry();
+  };
   const openPanel = (next: Exclude<Panel, null>) => {
     focusReturn.current =
       document.activeElement instanceof HTMLElement
@@ -444,7 +475,7 @@ export function PartyDocumentsSection({
         </p>
       ) : null}
 
-      {loading && !summary ? (
+      {summaryLoading && !summary ? (
         <div
           className="party-documents-summary-skeleton"
           aria-label="Loading pending summary"
@@ -505,12 +536,17 @@ export function PartyDocumentsSection({
         </>
       ) : null}
 
-      {loadError ? (
+      {loadError || summaryError ? (
         <div className="party-documents-load-error" role="alert">
           <span>
-            Documents and pending payments could not be loaded: {loadError}
+            Documents and pending payments could not be loaded:{" "}
+            {loadError || summaryError}
           </span>
-          <button type="button" className="secondary-button" onClick={refresh}>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={retryLoad}
+          >
             Retry
           </button>
         </div>

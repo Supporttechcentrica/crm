@@ -24,6 +24,10 @@ import {
   type PartySort,
   type StateOption,
 } from "./partyDataSource";
+import {
+  getPartyDocumentsDataSource,
+  type PendingSummary,
+} from "./partyDocumentsDataSource";
 import { MockModeBanner } from "./MockModeBanner";
 import {
   getSalesDataSource,
@@ -587,7 +591,7 @@ function PartyMetric({
 }: {
   label: string;
   amount: string | null;
-  detail: string;
+  detail?: string;
 }) {
   return (
     <article
@@ -595,8 +599,75 @@ function PartyMetric({
     >
       <h3>{label}</h3>
       <strong>{amount === null ? "—" : formatIndianRupees(amount)}</strong>
-      <p>{detail}</p>
+      {detail ? <p>{detail}</p> : null}
     </article>
+  );
+}
+
+function summaryAmount(value: string | number | null | undefined) {
+  return value === null || value === undefined ? null : String(value);
+}
+
+function VendorFinancialOverview({
+  summary,
+  permissions,
+}: {
+  summary: PendingSummary;
+  permissions: Permission[];
+}) {
+  const canViewPurchases = can("purchase.view", permissions);
+  const canViewPayments = can("payment.view", permissions);
+  const hasActivity = canViewPayments;
+  const restricted = !canViewPurchases || !canViewPayments;
+  const paymentTotal = summaryAmount(summary.financial_overview?.payments_made);
+  const advanceTotal = summaryAmount(summary.financial_overview?.advances);
+
+  return (
+    <>
+      <div className="party-metric-grid">
+        {canViewPayments ? (
+          <PartyMetric label="Supplier payments" amount={paymentTotal} />
+        ) : null}
+        {canViewPurchases && canViewPayments ? (
+          <>
+            <PartyMetric
+              label="Outstanding payable"
+              amount={summaryAmount(summary.official_outstanding)}
+            />
+            <PartyMetric
+              label="Overdue payable"
+              amount={summaryAmount(summary.overdue.amount)}
+              detail={`${summary.overdue.count} overdue ${summary.overdue.count === 1 ? "document" : "documents"}`}
+            />
+          </>
+        ) : null}
+      </div>
+      {canViewPayments ? (
+        <section
+          className="party-advance-section"
+          aria-labelledby="party-advances-title"
+        >
+          <h3 id="party-advances-title">Advances</h3>
+          <div className="party-metric-grid">
+            <PartyMetric
+              label="Supplier advances available"
+              amount={advanceTotal}
+            />
+          </div>
+        </section>
+      ) : null}
+      {restricted && hasActivity ? (
+        <p className="party-detail-note" role="note">
+          Some financial statistics are hidden because your role lacks access to
+          the related modules.
+        </p>
+      ) : null}
+      {!hasActivity ? (
+        <p className="party-detail-note" role="note">
+          Financial statistics are unavailable for your permissions.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -1981,6 +2052,12 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState("");
   const activityRefreshController = useRef<AbortController | null>(null);
+  const pendingSummaryRefreshController = useRef<AbortController | null>(null);
+  const [pendingSummary, setPendingSummary] = useState<PendingSummary | null>(
+    null,
+  );
+  const [pendingSummaryLoading, setPendingSummaryLoading] = useState(true);
+  const [pendingSummaryError, setPendingSummaryError] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -2023,6 +2100,32 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
       if (!controller.signal.aborted) setActivityLoading(false);
     }
   }, [companyId, party, permissions]);
+  const refreshPendingSummary = useCallback(async () => {
+    if (!party) return;
+    pendingSummaryRefreshController.current?.abort();
+    const controller = new AbortController();
+    pendingSummaryRefreshController.current = controller;
+    setPendingSummaryLoading(true);
+    setPendingSummaryError("");
+    try {
+      const source = getPartyDocumentsDataSource(companyId);
+      const result = await source.summary(party.id, controller.signal);
+      if (!controller.signal.aborted) setPendingSummary(result);
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        setPendingSummaryError(partyError(caught));
+      }
+    } finally {
+      if (!controller.signal.aborted) setPendingSummaryLoading(false);
+    }
+  }, [companyId, party]);
+  const refreshPartyAccounting = useCallback(async () => {
+    if (party?.type === "vendor") {
+      await refreshPendingSummary();
+      return;
+    }
+    await Promise.all([refreshPendingSummary(), refreshPartyActivity()]);
+  }, [party, refreshPartyActivity, refreshPendingSummary]);
 
   useEffect(() => {
     let active = true;
@@ -2059,18 +2162,48 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         setParty(value);
         setError("");
         setActivity(null);
-        setActivityLoading(true);
+        setActivityLoading(value.type !== "vendor");
         setActivityError("");
+        setPendingSummary(null);
+        setPendingSummaryLoading(true);
+        setPendingSummaryError("");
         setLoadedKey(requestKey);
-        void loadPartyActivity(companyId, value, permissions, controller.signal)
+        if (value.type !== "vendor") {
+          void loadPartyActivity(
+            companyId,
+            value,
+            permissions,
+            controller.signal,
+          )
+            .then((result) => {
+              if (active) setActivity(result);
+            })
+            .catch((caught) => {
+              if (active) setActivityError(partyError(caught));
+            })
+            .finally(() => {
+              if (active) setActivityLoading(false);
+            });
+        }
+        pendingSummaryRefreshController.current?.abort();
+        const summaryController = new AbortController();
+        pendingSummaryRefreshController.current = summaryController;
+        void getPartyDocumentsDataSource(companyId)
+          .summary(value.id, summaryController.signal)
           .then((result) => {
-            if (active) setActivity(result);
+            if (active && !summaryController.signal.aborted) {
+              setPendingSummary(result);
+            }
           })
           .catch((caught) => {
-            if (active) setActivityError(partyError(caught));
+            if (active && !summaryController.signal.aborted) {
+              setPendingSummaryError(partyError(caught));
+            }
           })
           .finally(() => {
-            if (active) setActivityLoading(false);
+            if (active && !summaryController.signal.aborted) {
+              setPendingSummaryLoading(false);
+            }
           });
       })
       .catch((caught) => {
@@ -2088,12 +2221,16 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         setActivityError("");
         setLoadedKey(requestKey);
         setActivityLoading(false);
+        setPendingSummary(null);
+        setPendingSummaryLoading(false);
+        setPendingSummaryError("");
       });
 
     return () => {
       active = false;
       controller.abort();
       activityRefreshController.current?.abort();
+      pendingSummaryRefreshController.current?.abort();
     };
   }, [companyId, id, permissions, requestKey]);
 
@@ -2356,7 +2493,22 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             <p>Current totals for this party, based on available records.</p>
           </div>
         </div>
-        {activityLoading ? (
+        {party.type === "vendor" ? (
+          pendingSummaryLoading ? (
+            <p className="party-detail-note" role="status">
+              Loading financial activity…
+            </p>
+          ) : pendingSummaryError ? (
+            <p className="party-detail-note is-error" role="alert">
+              Could not load financial activity: {pendingSummaryError}
+            </p>
+          ) : pendingSummary ? (
+            <VendorFinancialOverview
+              summary={pendingSummary}
+              permissions={permissions}
+            />
+          ) : null
+        ) : activityLoading ? (
           <p className="party-detail-note" role="status">
             Loading financial activity…
           </p>
@@ -2467,7 +2619,13 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         party={party}
         companyId={companyId}
         permissions={permissions}
-        onAccountingChange={refreshPartyActivity}
+        pendingSummaryState={{
+          value: pendingSummary,
+          loading: pendingSummaryLoading,
+          error: pendingSummaryError,
+          retry: refreshPendingSummary,
+        }}
+        onAccountingChange={refreshPartyAccounting}
       />
       {confirm ? (
         <div className="system-dialog-backdrop" role="presentation">

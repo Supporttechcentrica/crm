@@ -71,9 +71,8 @@
 }
 
 .app-shell.shell-v2 > .main-content {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
+  grid-area: 1 / 2;
+  min-width: 100%;
   margin-left: 0;
 }
 
