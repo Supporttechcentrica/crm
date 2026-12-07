@@ -11,10 +11,12 @@ npm install
 npm run dev
 ```
 
-By default, the app calls the current development API at
-`https://recreate-veal-bullish.ngrok-free.dev/api/v1`. Override
-`VITE_API_BASE_URL` in `.env.local` when using a different backend. The API
-must allow browser requests from the frontend origin.
+Copy `.env.example` to `.env.local` and replace its placeholder values before
+connecting to a backend. `.env.local` and other environment-specific files are
+ignored by Git. In development and test, provide `VITE_API_BASE_URL` or
+explicitly set `VITE_USE_MOCK_API=true`; when mock mode is enabled without an
+API URL, the app uses the same-origin `/api/v1` path. Production builds require
+an explicit `VITE_API_BASE_URL`.
 
 The recommended production topology is same-origin: serve the frontend and
 proxy `/api/v1/` to the backend. Production builds also accept an absolute
