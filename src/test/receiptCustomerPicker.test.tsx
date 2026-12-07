@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Party } from "../features/masters/types";
@@ -170,6 +176,60 @@ describe("receipt customer picker", () => {
     fireEvent.keyDown(picker, { key: "ArrowDown" });
     fireEvent.keyDown(picker, { key: "Enter" });
     await waitFor(() => expect(picker).toHaveValue("Acme Retail"));
+  });
+
+  it("allocates oldest invoices and blocks a receipt below the allocated total", async () => {
+    mocks.listParties.mockResolvedValue(listResult([customers], 1, 1));
+    mocks.outstanding.mockResolvedValue({
+      data: [
+        {
+          document_id: "invoice-1",
+          document_number: "SI-2026-27-000001",
+          party_id: customers.id,
+          document_date: "2026-11-23",
+          due_date: "2026-12-23",
+          total: "103599.99",
+          balance: "103599.99",
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    renderReceiptForm();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show customer options" }),
+    );
+    await screen.findByRole("option", { name: "Acme Retail" });
+    const customer = screen.getByRole("combobox", { name: "Customer" });
+    fireEvent.keyDown(customer, { key: "ArrowDown" });
+    fireEvent.keyDown(customer, { key: "Enter" });
+    await waitFor(() => expect(customer).toHaveValue("Acme Retail"));
+
+    await screen.findByText("SI-2026-27-000001");
+    fireEvent.change(screen.getByLabelText("Amount (Rs)"), {
+      target: { value: "150000.00" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Allocate oldest first" }),
+    );
+
+    expect(screen.getByLabelText("Allocate to SI-2026-27-000001")).toHaveValue(
+      "103599.99",
+    );
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Receipt summary" }),
+      ).getByText("₹ 46,400.01", { exact: true }),
+    ).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Amount (Rs)"), {
+      target: { value: "100000.00" },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Allocated amount exceeds the receipt by Rs 3599.99.",
+    );
+    expect(screen.getByRole("button", { name: "Save receipt" })).toBeDisabled();
   });
 
   it("searches both customer categories through the company-scoped API", async () => {
