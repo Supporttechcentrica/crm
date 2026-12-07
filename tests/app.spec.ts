@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { dashboardSummaryFixture } from "../src/test/fixtures/dashboardSummary";
 
 async function mockLogin(page: Page) {
   await page.route("**/api/v1/auth/login", async (route) => {
@@ -83,8 +84,11 @@ async function signIn(page: Page) {
 }
 
 async function signOut(page: Page) {
-  await page.locator(".user-menu summary").click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Example User" }).click();
+  await page
+    .getByRole("menu")
+    .getByRole("button", { name: "Sign out" })
+    .click();
 }
 
 test("theme control persists, follows System, and works on login", async ({
@@ -153,7 +157,7 @@ test("login, company switch, prototypes, idle timeout, and session end", async (
   await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
 });
 
-test("the invoice workspace uses live document types without prototype fields", async ({
+test("the invoice workspace shows current document types and terms fields", async ({
   page,
 }) => {
   await signIn(page);
@@ -165,20 +169,22 @@ test("the invoice workspace uses live document types without prototype fields", 
 
   await page.goto("/invoices/new?type=sales_invoice");
   await expect(
-    page.getByRole("heading", { name: "New sales invoice" }),
+    page.getByRole("heading", { name: "Create tax invoice" }),
   ).toBeVisible();
   const documentType = page.getByRole("combobox", { name: "Document type" });
-  await expect(documentType.locator("option")).toHaveCount(6);
+  await expect(documentType.locator("option")).toHaveCount(3);
   await expect(page.getByLabel("Payment terms")).toHaveCount(0);
-  await expect(page.getByLabel("Terms and conditions")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Terms and Conditions" }),
+  ).toBeVisible();
 
   await documentType.selectOption("sales_quote");
   await expect(
-    page.getByRole("heading", { name: "New sales quote" }),
+    page.getByRole("heading", { name: "Create quotation" }),
   ).toBeVisible();
 });
 
-test("receipt allocation creates an advance, blocks over-allocation, and confirms save", async ({
+test("receipt entry creates an unallocated advance and confirms save", async ({
   page,
 }) => {
   await signIn(page);
@@ -186,37 +192,36 @@ test("receipt allocation creates an advance, blocks over-allocation, and confirm
   await expect(
     page.getByRole("heading", { name: "Record Payment" }),
   ).toBeVisible();
+  await page.getByRole("link", { name: "Create Receipt" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Create Receipt" }),
+  ).toBeVisible();
   await expect(page.locator(".prototype-banner")).toContainText(
     "Mock data. Nothing is saved.",
   );
-  await expect(
-    page.getByRole("group", { name: "Preview receipts state" }),
-  ).toBeVisible();
 
+  await page.getByRole("button", { name: "Show customer options" }).click();
+  await page.getByRole("option", { name: "Acme Retail" }).click();
   await page.getByLabel("Amount (Rs)").fill("150000.00");
-  await page.getByRole("button", { name: "Allocate oldest first" }).click();
-  await expect(page.getByRole("status")).toContainText(
+  await expect(
+    page
+      .getByRole("complementary", { name: "Receipt summary" })
+      .getByRole("status"),
+  ).toContainText(
     "This amount will be held as an advance on the customer's account.",
   );
-  await expect(page.getByText("₹ 46,400.01", { exact: true })).toBeVisible();
+  await page
+    .getByRole("combobox", { name: /Deposit account/ })
+    .selectOption("1000");
+  await page.getByLabel("Reference").fill("E2E-RECEIPT-001");
 
-  await page.getByLabel("Amount (Rs)").fill("100000.00");
-  await expect(page.getByRole("alert")).toContainText(
-    "Allocated amount exceeds the receipt by Rs 3,599.99.",
-  );
-  await expect(
-    page.getByRole("button", { name: "Save receipt" }),
-  ).toBeDisabled();
-
-  await page.getByLabel("Amount (Rs)").fill("150000.00");
   await page.getByRole("button", { name: "Save receipt" }).click();
   await expect(
-    page.getByRole("dialog", { name: "Save this receipt?" }),
-  ).toContainText("Nothing is saved in this prototype.");
-  await page.getByRole("button", { name: "Confirm save" }).click();
-  await expect(
-    page.getByText("Receipt number: assigned by server"),
-  ).toBeVisible();
+    page.getByRole("dialog", { name: "Post receipt" }),
+  ).toContainText("This posts the receipt to the ledger");
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(page).toHaveURL(/\/money\/receipts\/mock-receipt-\d+$/);
+  await expect(page.getByRole("heading", { name: /^RC-/ })).toBeVisible();
 });
 
 test("receipt entry and confirmation are keyboard operable", async ({
@@ -224,13 +229,22 @@ test("receipt entry and confirmation are keyboard operable", async ({
 }) => {
   await signIn(page);
   await page.goto("/money/receipts");
+  await page.getByRole("link", { name: "Create Receipt" }).click();
 
-  const customer = page.getByLabel("Customer");
+  const customer = page.getByRole("combobox", {
+    name: "Customer",
+    exact: true,
+  });
+  const customerOptionsButton = page.getByRole("button", {
+    name: "Show customer options",
+  });
+  await customerOptionsButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("option", { name: "Acme Retail" })).toBeVisible();
   await customer.focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("Enter");
+  await expect(customer).toHaveValue("Acme Retail");
 
   const amount = page.getByLabel("Amount (Rs)");
   await amount.focus();
@@ -238,22 +252,31 @@ test("receipt entry and confirmation are keyboard operable", async ({
   const allocate = page.getByRole("button", { name: "Allocate oldest first" });
   await allocate.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toContainText(
-    "advance on the customer's account",
-  );
+  await expect(
+    page
+      .getByRole("complementary", { name: "Receipt summary" })
+      .getByRole("status"),
+  ).toContainText("advance on the customer's account");
+
+  const depositAccount = page.getByRole("combobox", {
+    name: /Deposit account/,
+  });
+  await depositAccount.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Reference").fill("E2E-KEYBOARD-001");
 
   const save = page.getByRole("button", { name: "Save receipt" });
   await save.focus();
   await page.keyboard.press("Enter");
-  const cancel = page.getByRole("button", { name: "Review receipt" });
-  const confirm = page.getByRole("button", { name: "Confirm save" });
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  const confirm = page.getByRole("button", { name: "Confirm", exact: true });
   await expect(cancel).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(confirm).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByText("Receipt number: assigned by server"),
-  ).toBeVisible();
+  await expect(page).toHaveURL(/\/money\/receipts\/mock-receipt-\d+$/);
+  await expect(page.getByRole("heading", { name: /^RC-/ })).toBeVisible();
 });
 
 test("sidebar collapses and supports arrow-key navigation", async ({
@@ -268,37 +291,74 @@ test("sidebar collapses and supports arrow-key navigation", async ({
 
   await page.getByRole("button", { name: "Collapse menu" }).click();
   await expect(page.locator(".app-shell")).toHaveClass(/is-collapsed/);
-  const expandButton = page.getByRole("button", { name: "Expand sidebar" });
+  const expandButton = page.getByRole("button", { name: "Expand menu" });
   await expect(expandButton).toHaveAttribute("aria-expanded", "false");
   await expandButton.click();
   await expect(page.locator(".app-shell")).not.toHaveClass(/is-collapsed/);
 });
 
-test("dashboard preview exposes loading, empty and recoverable error states", async ({
+test("live dashboard exposes loading, error retry, and empty activity states", async ({
   page,
 }) => {
+  let releaseInitialSummaries: (() => void) | null = null;
+  let notifySummaryStarted: () => void = () => {};
+  const summaryStarted = new Promise<void>((resolve) => {
+    notifySummaryStarted = resolve;
+  });
+  const initialSummariesPending = new Promise<void>((resolve) => {
+    releaseInitialSummaries = resolve;
+  });
+  let retryEnabled = false;
+
+  await page.route("**/api/v1/dashboard/summary**", async (route) => {
+    if (!retryEnabled) {
+      notifySummaryStarted();
+      await initialSummariesPending;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ message: "Dashboard service failed" }),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(dashboardSummaryFixture("C-1001")),
+    });
+  });
+  await page.route("**/api/v1/dashboard/recent-activity**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data: [], meta: { limit: 10 } }),
+    });
+  });
+  await page.route("**/api/v1/financial-years**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([]),
+    });
+  });
+
   await signIn(page);
-  const states = page.getByRole("group", { name: "Preview dashboard state" });
-
-  await states.getByRole("button", { name: "Loading" }).click();
-  await expect(page.getByText("Loading dashboard sample data.")).toBeVisible();
+  await summaryStarted;
+  await expect(page.locator(".dashboard-body[aria-busy='true']")).toBeVisible();
+  releaseInitialSummaries?.();
   await expect(
-    page.getByRole("region", { name: "Dashboard content" }),
-  ).toHaveAttribute("aria-busy", "true");
-
-  await states.getByRole("button", { name: "Empty" }).click();
-  await expect(
-    page.getByText("No finance activity is available for this period."),
+    page.getByRole("heading", { name: "Dashboard unavailable" }),
   ).toBeVisible();
-
-  await states.getByRole("button", { name: "Error" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "The service is temporarily unavailable.",
+  );
+  retryEnabled = true;
+  await page.getByRole("button", { name: "Retry" }).click();
   await expect(
-    page.getByText("Dashboard sample data could not be loaded."),
+    page.getByRole("heading", { name: "Total Revenue" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Retry" }).first().click();
-  await expect(
-    page.getByRole("heading", { name: "Receivables ageing" }),
-  ).toBeVisible();
+  await expect(page.getByText("No activity for this period.")).toBeVisible();
 });
 
 test("sign out clears the authenticated route", async ({ page }) => {

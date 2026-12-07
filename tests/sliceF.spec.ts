@@ -1,6 +1,48 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { dashboardSummaryFixture } from "../src/test/fixtures/dashboardSummary";
 
 async function mockAuthentication(page: Page) {
+  await page.route("**/api/v1/dashboard/summary**", async (route) => {
+    const url = new URL(route.request().url());
+    const companyId = route.request().headers()["x-company-id"] ?? "SAMPLE-001";
+    const summary = dashboardSummaryFixture(companyId);
+    const fromDate = url.searchParams.get("from_date");
+    const toDate = url.searchParams.get("to_date");
+    if (fromDate && toDate) {
+      summary.period = { from_date: fromDate, to_date: toDate };
+      summary.as_of_date = toDate;
+      summary.meta.from_date = fromDate;
+      summary.meta.to_date = toDate;
+      summary.meta.as_of_date = toDate;
+      summary.metrics.billed_sales.value.amount = "2000.00";
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(summary),
+    });
+  });
+  await page.route("**/api/v1/dashboard/recent-activity**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data: [], meta: { limit: 10 } }),
+    });
+  });
+  await page.route("**/api/v1/financial-years**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([]),
+    });
+  });
+  await page.route("**/api/v1/sales/documents**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data: [], next_cursor: null }),
+    });
+  });
   await page.route("**/api/v1/auth/login", async (route) => {
     await route.fulfill({
       status: 200,
@@ -86,7 +128,7 @@ test("returns a signed-out visit to invoices to the requested page after sign-in
   await expect(page.locator("main h1")).toBeFocused();
 });
 
-test("completes the executive period and KPI flow with the keyboard", async ({
+test("completes the Insights period and invoice flow with the keyboard", async ({
   page,
 }) => {
   await mockAuthentication(page);
@@ -114,26 +156,29 @@ test("completes the executive period and KPI flow with the keyboard", async ({
   await page.keyboard.press("Enter");
   await expect(quarter).toHaveAttribute("aria-pressed", "true");
 
-  const billedSales = page.locator(".executive-kpi").first();
-  await tabTo(page, billedSales);
+  const quarterPeriod = page.locator(".ins-context dd").nth(2);
+  await expect(quarterPeriod).toHaveText("01 Oct 2026 to 27 Nov 2026");
+  const openInvoices = page.getByRole("link", {
+    name: /Review overdue invoices/,
+  });
+  await tabTo(page, openInvoices);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
 });
 
-test("covers the executive review flow", async ({ page }) => {
+test("covers Insights period filtering and invoice navigation", async ({
+  page,
+}) => {
   await page.goto("/");
   await signIn(page);
   await page.getByRole("link", { name: "Insights" }).click();
   await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
   await expect(page.locator("main h1")).toBeFocused();
-  const billedSales = page.getByRole("link", { name: /^Billed sales / });
-  const monthlyValue = await billedSales.getAttribute("aria-label");
+  const period = page.locator(".ins-context dd").nth(2);
+  await expect(period).toHaveText("01 Nov 2026 to 27 Nov 2026");
   await page.getByRole("button", { name: "This quarter" }).click();
-  await expect(billedSales).not.toHaveAttribute(
-    "aria-label",
-    monthlyValue ?? "",
-  );
-  await billedSales.click();
+  await expect(period).toHaveText("01 Oct 2026 to 27 Nov 2026");
+  await page.getByRole("link", { name: /Review overdue invoices/ }).click();
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
 });
 
