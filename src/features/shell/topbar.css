@@ -462,7 +462,7 @@ button.topbar-user:hover {
   flex: none;
   place-items: center;
   border-radius: 50%;
-  color: #fff;
+  color: var(--color-on-accent);
   background: var(--color-accent-strong);
   font-size: 12px;
   font-weight: 700;

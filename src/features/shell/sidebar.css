@@ -12,6 +12,7 @@
   --sb-text: #5b6475;
   --sb-text-hover: #1b1630;
   --sb-label: #8a8fa3;
+  --sb-group-label: #5f6478;
   --sb-hover: #f5f2ff;
   --sb-active-bg: #eee7ff;
   --sb-active-text: #5b2fd6;
@@ -27,6 +28,7 @@
   --sb-text: #a8a3c2;
   --sb-text-hover: #f3f0ff;
   --sb-label: #7a7596;
+  --sb-group-label: #9690b3;
   --sb-hover: rgb(255 255 255 / 6%);
   --sb-active-bg: rgb(139 92 255 / 18%);
   --sb-active-text: #d4c5ff;
@@ -43,6 +45,7 @@
     --sb-text: #a8a3c2;
     --sb-text-hover: #f3f0ff;
     --sb-label: #7a7596;
+    --sb-group-label: #9690b3;
     --sb-hover: rgb(255 255 255 / 6%);
     --sb-active-bg: rgb(139 92 255 / 18%);
     --sb-active-text: #d4c5ff;
@@ -189,7 +192,7 @@
 
 .shell-v2 .nav-group-label {
   padding: 4px 10px;
-  color: var(--sb-label);
+  color: var(--sb-group-label);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
