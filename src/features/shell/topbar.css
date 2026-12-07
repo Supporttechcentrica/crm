@@ -500,8 +500,11 @@ button.topbar-user:hover {
   color: var(--color-text);
   background: var(--color-surface);
   box-shadow: 0 16px 36px -12px rgb(18 24 33 / 28%);
-  scrollbar-color:
-    color-mix(in srgb, var(--color-border-strong) 72%, var(--color-muted))
+  scrollbar-color: color-mix(
+      in srgb,
+      var(--color-border-strong) 72%,
+      var(--color-muted)
+    )
     var(--color-surface);
   scrollbar-width: thin;
 }

@@ -92,8 +92,7 @@ export function toActivityNotificationItems(
   });
   return items
     .sort(
-      (left, right) =>
-        Date.parse(right.timestamp) - Date.parse(left.timestamp),
+      (left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp),
     )
     .slice(0, 10);
 }

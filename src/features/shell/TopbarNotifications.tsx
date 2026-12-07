@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router-dom";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import type { ActivityNotificationItem } from "./recentActivityNotifications";
@@ -170,7 +177,11 @@ function NotificationPanel({
         ) : error ? (
           <div className="topbar-notifications-state">
             <p role="alert">{error}</p>
-            <button type="button" className="topbar-notifications-retry" onClick={onRetry}>
+            <button
+              type="button"
+              className="topbar-notifications-retry"
+              onClick={onRetry}
+            >
               Retry
             </button>
           </div>
