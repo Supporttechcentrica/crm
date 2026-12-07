@@ -115,7 +115,10 @@ describe("permission access", () => {
       source.getEffectivePermissions("C-101"),
     ).resolves.toMatchObject({
       status: "ready",
-      permissions: expect.arrayContaining(["members.manage"]),
+      permissions: expect.arrayContaining([
+        "members.manage",
+        "accounting.report.view",
+      ]),
     });
     await expect(
       source.getEffectivePermissions("C-1001"),

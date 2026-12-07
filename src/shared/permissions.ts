@@ -84,6 +84,7 @@ export class MockPermissionSource implements PermissionSource {
         "payment.view",
         "payment.manage",
         "accounting.view",
+        "accounting.report.view",
         "audit.view",
         "party.view",
         "party.manage",
