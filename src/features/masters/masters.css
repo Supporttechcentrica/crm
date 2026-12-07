@@ -372,7 +372,8 @@
   min-width: 0;
   gap: 3px;
 }
-.party-detail-title h1 {
+.party-detail-title h1,
+.party-detail-title h2 {
   overflow-wrap: anywhere;
 }
 .party-detail-title .chip-row {
@@ -2486,11 +2487,18 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-.party-detail-title h1 {
+.party-detail-title h1,
+.party-detail-title h2 {
   margin: 0;
   font-size: 26px;
   font-weight: 650;
   line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+.party-state-title {
+  margin-bottom: 8px;
+  font-size: 24px;
+  line-height: 1.25;
   letter-spacing: -0.025em;
 }
 .party-detail-title .chip-row {
