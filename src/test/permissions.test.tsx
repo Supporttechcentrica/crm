@@ -47,6 +47,7 @@ describe("permission access", () => {
         title="Invoices"
         permissions={["company.view"]}
         permissionsAvailable={true}
+        shellHeadingVisible={false}
         anyOf={["sales.view", "purchase.view"]}
       >
         Protected content
@@ -97,6 +98,50 @@ describe("permission access", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Permissions are not available",
     );
+  });
+
+  it.each([
+    {
+      state: "allowed",
+      permissions: ["sales.view"] as const,
+      permissionsAvailable: true,
+      shellHeadingVisible: true,
+    },
+    {
+      state: "loading",
+      permissions: [] as const,
+      permissionsAvailable: false,
+      shellHeadingVisible: true,
+    },
+    {
+      state: "denied",
+      permissions: [] as const,
+      permissionsAvailable: true,
+      shellHeadingVisible: true,
+    },
+    {
+      state: "unavailable",
+      permissions: [] as const,
+      permissionsAvailable: false,
+      shellHeadingVisible: false,
+    },
+  ])("renders exactly one main heading in the $state state", (scenario) => {
+    const { container } = render(
+      <main>
+        {scenario.shellHeadingVisible ? <h1>Invoices</h1> : null}
+        <PermissionGate
+          title="Invoices"
+          permissions={[...scenario.permissions]}
+          permissionsAvailable={scenario.permissionsAvailable}
+          shellHeadingVisible={scenario.shellHeadingVisible}
+          required="sales.view"
+        >
+          Protected content
+        </PermissionGate>
+      </main>,
+    );
+
+    expect(container.querySelectorAll("main h1")).toHaveLength(1);
   });
 
   it("denies protected content when permissions are ready but empty", () => {

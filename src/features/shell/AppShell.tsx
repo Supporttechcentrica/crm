@@ -522,32 +522,31 @@ export function AppShell({
 
   useEffect(() => {
     document.title = `${page.title} | Centrica One`;
-    const heading = document.querySelector<HTMLElement>("#main-content h1");
-    if (heading) {
-      heading.focus({ preventScroll: true });
-      return;
-    }
-
     const mainContent = document.querySelector<HTMLElement>("#main-content");
     if (!mainContent) return;
 
+    let focusedHeading = mainContent.querySelector<HTMLElement>("h1");
+    focusedHeading?.focus({ preventScroll: true });
     const observer = new MutationObserver(() => {
       const loadedHeading = mainContent.querySelector<HTMLElement>("h1");
-      if (!loadedHeading) return;
+      if (!loadedHeading || loadedHeading === focusedHeading) return;
 
       const activeElement = document.activeElement;
-      if (activeElement && mainContent.contains(activeElement)) {
+      if (
+        activeElement &&
+        mainContent.contains(activeElement) &&
+        activeElement !== focusedHeading
+      ) {
         observer.disconnect();
         window.clearTimeout(timeout);
         return;
       }
 
       loadedHeading.focus({ preventScroll: true });
-      observer.disconnect();
-      window.clearTimeout(timeout);
+      focusedHeading = loadedHeading;
     });
-    observer.observe(mainContent, { childList: true, subtree: true });
     const timeout = window.setTimeout(() => observer.disconnect(), 3000);
+    observer.observe(mainContent, { childList: true, subtree: true });
 
     return () => {
       observer.disconnect();

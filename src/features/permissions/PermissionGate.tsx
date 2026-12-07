@@ -5,6 +5,7 @@ interface PermissionGateProps {
   title: string;
   permissions: Permission[];
   permissionsAvailable: boolean;
+  shellHeadingVisible?: boolean;
   children: ReactNode;
   required?: Permission;
   anyOf?: Permission[];
@@ -15,6 +16,7 @@ export function PermissionGate({
   title,
   permissions,
   permissionsAvailable,
+  shellHeadingVisible = true,
   required,
   anyOf,
   allOf,
@@ -23,7 +25,7 @@ export function PermissionGate({
   if (!permissionsAvailable) {
     return (
       <>
-        <h1>{title}</h1>
+        {!shellHeadingVisible ? <h1 tabIndex={-1}>{title}</h1> : null}
         <div className="notice-box" role="alert">
           Permissions are not available from the server yet. Please contact your
           organization owner.
@@ -43,7 +45,7 @@ export function PermissionGate({
   if (!allowed) {
     return (
       <>
-        <h1>{title}</h1>
+        {!shellHeadingVisible ? <h1 tabIndex={-1}>{title}</h1> : null}
         <div className="notice-box" role="alert">
           You do not have access to this feature.
         </div>
