@@ -105,7 +105,8 @@
   gap: 16px;
   margin-bottom: 20px;
 }
-.sx-title-block h1 {
+.sx-title-block h1,
+.sx-title-block h2 {
   font-size: 24px;
   line-height: 1.2;
   font-weight: 650;
@@ -640,8 +641,10 @@
   text-align: center;
 }
 .sx-empty h2 {
-  font-size: 16px;
+  font-size: 24px;
   font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
 }
 .sx-empty p {
   max-width: 420px;

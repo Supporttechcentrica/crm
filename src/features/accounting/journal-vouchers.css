@@ -11,6 +11,7 @@
   --jv-surface: var(--color-surface, #ffffff);
   --jv-soft: var(--color-surface-muted, #f9fafb);
   --jv-brand: #4338ca;
+  --jv-brand-text: var(--jv-brand);
   --jv-brand-hover: #3730a3;
   --jv-ok: #067647;
   --jv-warn: #b54708;
@@ -34,6 +35,7 @@
   --jv-surface: #1f2733;
   --jv-soft: #273140;
   --jv-brand: #6578f5;
+  --jv-brand-text: #8797ff;
   --jv-brand-hover: #5368e8;
   --jv-ok: #8ce0bf;
   --jv-warn: #ffd08a;
@@ -51,6 +53,7 @@
     --jv-surface: #1f2733;
     --jv-soft: #273140;
     --jv-brand: #6578f5;
+    --jv-brand-text: #8797ff;
     --jv-brand-hover: #5368e8;
     --jv-ok: #8ce0bf;
     --jv-warn: #ffd08a;
@@ -424,7 +427,7 @@
 }
 
 .jv-status-filter button[aria-pressed="true"] {
-  color: var(--jv-brand);
+  color: var(--jv-brand-text);
   border-bottom-color: var(--jv-brand);
 }
 

@@ -1878,21 +1878,21 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
   if (!id)
     return (
       <section className="empty-state" role="alert">
-        <h1 tabIndex={-1}>Party not found</h1>
+        <h2 className="party-state-title">Party not found</h2>
         <p>The requested party does not exist in the selected company.</p>
       </section>
     );
   if (error)
     return (
       <section className="empty-state" role="alert">
-        <h1 tabIndex={-1}>Party unavailable</h1>
+        <h2 className="party-state-title">Party unavailable</h2>
         <p>{error}</p>
       </section>
     );
   if (!party)
     return (
       <section className="empty-state" role="alert">
-        <h1 tabIndex={-1}>Party not found</h1>
+        <h2 className="party-state-title">Party not found</h2>
         <p>The requested party does not exist in the selected company.</p>
       </section>
     );
@@ -1959,7 +1959,7 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
           </span>
           <div className="party-detail-title">
             <p className="eyebrow">{typeLabel(party.type)}</p>
-            <h1 tabIndex={-1}>{party.display_name}</h1>
+            <h2>{party.display_name}</h2>
             <div className="chip-row">
               <span
                 className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}

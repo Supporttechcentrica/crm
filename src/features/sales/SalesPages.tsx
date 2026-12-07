@@ -3431,7 +3431,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           <span className="sx-empty-icon is-danger">
             <Icon name="alert" />
           </span>
-          <h1>Document unavailable</h1>
+          <h2>Document unavailable</h2>
           <p>{error}</p>
         </div>
       </section>
@@ -3443,7 +3443,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           <span className="sx-empty-icon is-danger">
             <Icon name="alert" />
           </span>
-          <h1>Document unavailable</h1>
+          <h2>Document unavailable</h2>
           <p>404: The document was not found.</p>
         </div>
       </section>
@@ -3694,7 +3694,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       <header className="sx-header">
         <div className="sx-title-block">
           <div className="sx-title-row">
-            <h1 tabIndex={-1}>{documentNumber}</h1>
+            <h2>{documentNumber}</h2>
             <StatusChip
               status={document.status}
               approvalStatus={
@@ -4010,7 +4010,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 {(document.lines?.length ?? 0) === 1 ? "item" : "items"}
               </span>
             </div>
-            <div className="sx-table-scroll">
+            <div className="sx-table-scroll" tabIndex={0}>
               <table className="sx-table sx-table-lines">
                 <thead>
                   <tr>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesignPage } from "../features/design/DesignPage";
@@ -61,6 +61,30 @@ describe("ui foundations", () => {
     expect(invoicesLink).toHaveAttribute("aria-current", "page");
     expect(invoicesLink).toHaveClass("active");
     expect(invoicesLink.querySelector(".nav-icon svg")).toBeInTheDocument();
+  });
+
+  it("moves focus from the loading heading to the loaded page heading", async () => {
+    const renderInvoiceShell = (heading: string) => (
+      <MemoryRouter initialEntries={["/invoices/new"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <h1 tabIndex={-1}>{heading}</h1>
+        </AppShell>
+      </MemoryRouter>
+    );
+    const { rerender } = render(renderInvoiceShell("Loading invoice"));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Loading invoice" }),
+      ).toHaveFocus(),
+    );
+
+    rerender(renderInvoiceShell("Create tax invoice"));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Create tax invoice" }),
+      ).toHaveFocus(),
+    );
   });
 
   it("shows Financial years navigation only with a year permission", () => {

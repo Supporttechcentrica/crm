@@ -194,11 +194,14 @@ const DesignPage = import.meta.env.DEV
     )
   : null;
 
-function RouteLoading() {
+function RouteLoading({ title }: { title?: string } = {}) {
   return (
-    <div role="status" aria-busy="true">
-      Loading page…
-    </div>
+    <>
+      {title ? <h1 tabIndex={-1}>{title}</h1> : null}
+      <div role="status" aria-busy="true">
+        Loading page…
+      </div>
+    </>
   );
 }
 
@@ -1056,9 +1059,10 @@ function AppContent() {
                 title="Create invoice"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
+                shellHeadingVisible={false}
                 required="sales.manage"
               >
-                <Suspense fallback={<RouteLoading />}>
+                <Suspense fallback={<RouteLoading title="Create invoice" />}>
                   <SalesBuilderPage
                     key={companyId}
                     permissions={effectivePermissions}
@@ -1076,9 +1080,10 @@ function AppContent() {
                 title="Edit invoice"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
+                shellHeadingVisible={false}
                 required="sales.manage"
               >
-                <Suspense fallback={<RouteLoading />}>
+                <Suspense fallback={<RouteLoading title="Edit invoice" />}>
                   <SalesBuilderPage
                     key={companyId}
                     permissions={effectivePermissions}
@@ -1459,9 +1464,10 @@ function AppContent() {
                 title="Team"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
+                shellHeadingVisible={false}
                 required="members.view"
               >
-                <Suspense fallback={<RouteLoading />}>
+                <Suspense fallback={<RouteLoading title="Team" />}>
                   <TeamPage
                     key={companyId}
                     permissions={effectivePermissions}
@@ -1479,9 +1485,10 @@ function AppContent() {
                 title="Financial years"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
+                shellHeadingVisible={false}
                 anyOf={["financial_year.view", "financial_year.manage"]}
               >
-                <Suspense fallback={<RouteLoading />}>
+                <Suspense fallback={<RouteLoading title="Financial years" />}>
                   <FinancialYearsPage
                     key={companyId}
                     permissions={effectivePermissions}
@@ -1498,9 +1505,10 @@ function AppContent() {
                 title="Company settings"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
+                shellHeadingVisible={false}
                 anyOf={["company.view", "company.manage"]}
               >
-                <Suspense fallback={<RouteLoading />}>
+                <Suspense fallback={<RouteLoading title="Company settings" />}>
                   <CompanySettingsPage
                     key={companyId}
                     permissions={effectivePermissions}
