@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -69,12 +69,32 @@ describe("Party masters", () => {
     ).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Search by display name"), "Acme");
-    expect(await screen.findByText("Acme Retail")).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByText("Acme Retail")).toBeVisible();
+      expect(
+        screen.queryByText("Sample vendor Pvt Ltd 02"),
+      ).not.toBeInTheDocument();
+    });
     await user.clear(screen.getByLabelText("Search by display name"));
+    await waitFor(() => {
+      expect(screen.getByText("Sample vendor Pvt Ltd 02")).toBeVisible();
+    });
     await user.selectOptions(screen.getByLabelText("Status"), "active");
-    await user.selectOptions(screen.getByLabelText("Per page"), "50");
+    await waitFor(() => {
+      expect(screen.getByText("Sample vendor Pvt Ltd 02")).toBeVisible();
+    });
+    await user.selectOptions(screen.getByLabelText("Per page"), "25");
+    await waitFor(() => {
+      expect(screen.getByText("Sample vendor Pvt Ltd 02")).toBeVisible();
+    });
     await user.click(screen.getByRole("button", { name: "Customer" }));
-    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(screen.getByText("Acme Retail")).toBeVisible();
+      expect(
+        screen.queryByText("Sample vendor Pvt Ltd 02"),
+      ).not.toBeInTheDocument();
+    });
+    await user.click(await screen.findByRole("button", { name: "Next" }));
   });
 
   it("shows a readable 404 for an unknown party", async () => {
@@ -93,9 +113,11 @@ describe("Party masters", () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(
-      await screen.findByRole("heading", { name: "Party not found" }),
-    ).toBeVisible();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "Party not found" }),
+      ).toBeVisible();
+    });
   });
 
   it("archives and restores a party through confirmation", async () => {
@@ -124,14 +146,14 @@ describe("Party masters", () => {
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "Archive" }));
     await user.click(screen.getByRole("button", { name: "Archive party" }));
-    expect(
-      await screen.findByRole("button", { name: "Restore" }),
-    ).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Restore" })).toBeVisible();
+    });
     await user.click(screen.getByRole("button", { name: "Restore" }));
     await user.click(screen.getByRole("button", { name: "Restore party" }));
-    expect(
-      await screen.findByRole("button", { name: "Archive" }),
-    ).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Archive" })).toBeVisible();
+    });
   });
 
   it("creates a party and exercises GSTIN, address and similar-name hints", async () => {
@@ -153,7 +175,9 @@ describe("Party masters", () => {
     );
 
     await user.type(screen.getByLabelText(/Display name/), "Acme");
-    expect(await screen.findByText("Similar existing records")).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByText("Similar existing records")).toBeVisible();
+    });
     await user.selectOptions(screen.getByLabelText("Type"), "both");
     await user.type(screen.getByLabelText("Legal name"), "ZZ-TEST Legal");
     await user.type(screen.getByLabelText("Email"), "zz-test@example.test");
@@ -207,9 +231,9 @@ describe("Party masters", () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(
-      await screen.findByDisplayValue(/Acme Retail|Pvt Ltd/),
-    ).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByDisplayValue(/Acme Retail|Pvt Ltd/)).toBeVisible();
+    });
     await user.clear(screen.getByLabelText(/Display name/));
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST-Updated");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
