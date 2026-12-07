@@ -228,6 +228,8 @@ export function TopbarInvoiceSearch({
           id={inputId}
           type="search"
           aria-label="Search invoice number, customer or vendor"
+          role="combobox"
+          aria-autocomplete="list"
           aria-controls={`${inputId}-results`}
           aria-expanded={normalizedQuery.length >= 2 && currentState !== null}
           value={query}

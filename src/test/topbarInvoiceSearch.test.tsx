@@ -70,7 +70,7 @@ describe("topbar invoice search", () => {
     );
 
     fireEvent.change(
-      screen.getByRole("searchbox", {
+      screen.getByRole("combobox", {
         name: "Search invoice number, customer or vendor",
       }),
       { target: { value: "Acme" } },
