@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
+  type KeyboardEvent,
   type ReactElement,
 } from "react";
 import {
@@ -1548,6 +1549,9 @@ export function ReceiptFormPage({
   const summaryRef = useRef<HTMLDivElement>(null);
   const customerPickerRef = useRef<HTMLDivElement>(null);
   const customerSearchRef = useRef<HTMLInputElement>(null);
+  const confirmDialogRef = useRef<HTMLDivElement>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const confirmReturnFocusRef = useRef<HTMLElement | null>(null);
   const accounts =
     accounting && accountResult?.companyId === companyId
       ? accountResult.accounts
@@ -1854,6 +1858,39 @@ export function ReceiptFormPage({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [preselectedInvoice, amount]);
+
+  useEffect(() => {
+    if (!confirm) return;
+    confirmReturnFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    confirmCancelRef.current?.focus();
+    return () => {
+      if (confirmReturnFocusRef.current?.isConnected) {
+        confirmReturnFocusRef.current.focus();
+      }
+    };
+  }, [confirm]);
+
+  const handleConfirmKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab" || !confirmDialogRef.current) return;
+    const controls = Array.from(
+      confirmDialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    if (controls.length === 0) return;
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -2869,10 +2906,12 @@ export function ReceiptFormPage({
       {confirm ? (
         <div className="receipt-dialog-backdrop">
           <div
+            ref={confirmDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="receipt-confirm-title"
             className="receipt-result rc-confirm"
+            onKeyDown={handleConfirmKeyDown}
           >
             <h2 id="receipt-confirm-title">Post receipt</h2>
             <p>
@@ -2948,6 +2987,7 @@ export function ReceiptFormPage({
             ) : null}
             <div className="receipt-allocation-actions">
               <button
+                ref={confirmCancelRef}
                 type="button"
                 className="ghost-button"
                 onClick={() => setConfirm(false)}
