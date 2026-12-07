@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   activityMarkerKey,
   latestActivityTimestamp,
@@ -8,17 +8,47 @@ import {
 } from "./recentActivityNotifications";
 import { useRecentActivity } from "./useRecentActivity";
 
-type MarkerState = {
-  key: string;
-  value: string | null;
-};
+const markerUpdatedEvent = "finance-crm:activity-marker-updated";
+const markerCache = new Map<string, string>();
 
 function readMarker(key: string): string | null {
+  if (!key) return null;
   try {
-    return window.localStorage.getItem(key);
+    return window.localStorage.getItem(key) ?? markerCache.get(key) ?? null;
   } catch {
-    return null;
+    return markerCache.get(key) ?? null;
   }
+}
+
+function writeMarker(key: string, value: string): void {
+  if (!key) return;
+  markerCache.set(key, value);
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Keep an in-memory marker when storage is unavailable.
+  }
+  window.dispatchEvent(new Event(markerUpdatedEvent));
+}
+
+function subscribeToMarker(key: string, onStoreChange: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== key && event.key !== null) return;
+    if (event.key === null) {
+      markerCache.clear();
+    } else {
+      const value = readMarker(key);
+      if (value === null) markerCache.delete(key);
+      else markerCache.set(key, value);
+    }
+    onStoreChange();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(markerUpdatedEvent, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(markerUpdatedEvent, onStoreChange);
+  };
 }
 
 export function useActivityNotifications(
@@ -35,31 +65,13 @@ export function useActivityNotifications(
     () => toActivityNotificationItems(request.data),
     [request.data],
   );
-  const [marker, setMarker] = useState<MarkerState>(() => ({
-    key: storageKey,
-    value: readMarker(storageKey),
-  }));
-  const baseline = useRef<string | null>(null);
-  const lastSeen =
-    marker.key === storageKey
-      ? (marker.value ?? baseline.current)
-      : null;
-  const unread = useMemo(
-    () => unreadCount(items, lastSeen),
-    [items, lastSeen],
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => subscribeToMarker(storageKey, onStoreChange),
+    [storageKey],
   );
-
-  useEffect(() => {
-    if (!enabled || !storageKey) return;
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== storageKey && event.key !== null) return;
-      const value = readMarker(storageKey);
-      baseline.current = value;
-      setMarker({ key: storageKey, value });
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [enabled, storageKey]);
+  const getSnapshot = useCallback(() => readMarker(storageKey), [storageKey]);
+  const lastSeen = useSyncExternalStore(subscribe, getSnapshot, () => null);
+  const unread = useMemo(() => unreadCount(items, lastSeen), [items, lastSeen]);
 
   useEffect(() => {
     if (
@@ -67,27 +79,14 @@ export function useActivityNotifications(
       !storageKey ||
       request.loading ||
       request.error ||
-      marker.key !== storageKey ||
-      marker.value !== null ||
-      baseline.current !== null
+      lastSeen !== null
     ) {
       return;
     }
+
     const latest = latestActivityTimestamp(items) ?? new Date().toISOString();
-    baseline.current = latest;
-    try {
-      window.localStorage.setItem(storageKey, latest);
-    } catch {
-      // Storage can be unavailable in restricted browser contexts.
-    }
-  }, [
-    enabled,
-    items,
-    marker,
-    request.error,
-    request.loading,
-    storageKey,
-  ]);
+    writeMarker(storageKey, latest);
+  }, [enabled, items, lastSeen, request.error, request.loading, storageKey]);
 
   const markSeen = useCallback(
     (displayedItems: readonly ActivityNotificationItem[]) => {
@@ -97,13 +96,7 @@ export function useActivityNotifications(
         lastSeen && Date.parse(lastSeen) > Date.parse(latest)
           ? lastSeen
           : latest;
-      try {
-        window.localStorage.setItem(storageKey, nextSeen);
-      } catch {
-        // Storage can be unavailable in restricted browser contexts.
-      }
-      baseline.current = nextSeen;
-      setMarker({ key: storageKey, value: nextSeen });
+      writeMarker(storageKey, nextSeen);
     },
     [lastSeen, storageKey],
   );

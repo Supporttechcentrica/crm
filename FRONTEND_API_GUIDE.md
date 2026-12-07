@@ -368,6 +368,7 @@ Routes below are relative to `/api/v1`; methods and middleware were checked agai
 | `GET /audit-logs` | Company | `audit.view` |
 | `GET /parties`; `GET /parties/{party}` | Company | `party.view` |
 | `POST /parties`; `PUT/PATCH /parties/{party}`; `DELETE /parties/{party}` | Company | `party.manage` |
+| `DELETE /customers/{customer}`; `DELETE /vendors/{vendor}` | Company | `party.manage` |
 | `GET /products`; `GET /products/{product}` | Company | `product.view` |
 | `POST /products`; `PUT/PATCH /products/{product}`; `DELETE /products/{product}` | Company | `product.manage` |
 | `GET /price-lists`; `GET /price-lists/{price_list}`; `GET /price-lists/{priceList}/items` | Company | `price_list.view` |
@@ -384,6 +385,7 @@ Routes below are relative to `/api/v1`; methods and middleware were checked agai
 | `POST /payments/reminders` | Company | `payment.reminder.manage` |
 | `GET /sales/documents`; `GET /sales/documents/{document}` | Company | `sales.view` |
 | `POST /sales/documents`; `PUT/PATCH /sales/documents/{document}`; `DELETE /sales/documents/{document}`; `POST /sales/documents/{document}/issue|convert|cancel` | Company | `sales.manage` |
+| `DELETE /documents/{document}` | Company | `sales.manage` |
 | `GET /purchases/documents`; `GET /purchases/documents/{document}` | Company | `purchase.view` |
 | `POST /purchases/documents`; `PUT/PATCH /purchases/documents/{document}`; `DELETE /purchases/documents/{document}`; `POST /purchases/documents/{document}/issue|convert|cancel` | Company | `purchase.manage` |
 | `GET` sales/purchase document `/pdf` and `/shares`; `GET /sales/documents/{document}/whatsapp-share` | Company | `output.view` |
@@ -573,9 +575,12 @@ Use `GET /parties` for a paginated list. Optional query parameters:
 - `q`: prefix search on display name; send at least two characters.
 - `type`: `customer`, `vendor`, or `both`.
 - `is_active`: `true` or `false`.
+- `sort` or `sort_by`: `latest`, `oldest`, `ascending`, `descending`, `asc`, or `desc`.
 - `per_page`: 1–100.
 
-Routes: `GET/POST /parties`; `GET/PUT/PATCH/DELETE /parties/{party}`.
+Routes: `GET/POST /parties`; `GET/PUT/PATCH/DELETE /parties/{party}`; `DELETE /customers/{customer}`; `DELETE /vendors/{vendor}`.
+
+Use `GET /parties?type=customer&sort=latest` for customers newest first or `GET /parties?type=vendor&sort=oldest` for vendors oldest first. `ascending` and `asc` are oldest first; `descending` and `desc` are newest first. List responses provide `customer_number` and `vendor_number` for display in the corresponding role tables. The role-specific delete routes archive a standalone customer/vendor or remove that role from a `both` party. `DELETE /parties/{party}` continues to archive the whole party.
 
 Create/update with `POST /parties` and `PUT/PATCH /parties/{party}`. Example:
 
@@ -621,6 +626,18 @@ customer,Example US buyer,,,,2025550123,,12-3456789,EIN,"{""address_line1"":""10
 ```
 
 CSV/XLSX exports include all four optional columns; `phone_e164` is recomputed from `phone` during import and is not an import field. Export formulas are neutralized for ordinary text and values nested in the JSON address columns. `tax_id` is present in the export because the existing party-export permission is `data_exchange.view`; audit logs mask tax identifiers and do not record full values.
+
+### Party documents and pending payments
+
+Use company-scoped `GET /api/v1/parties/{party}/pending-summary` for the party financial overview and awaiting-entry figures. Read financial totals from `data.financial_overview` and awaiting-entry totals from `data.awaiting_entry`. Do not add `estimated_total_pending` to Financial Overview totals; linked invoices and bills are already represented in official outstanding balances.
+
+Upload documents with multipart `POST /api/v1/parties/{party}/documents`. Uploads begin as `not_entered`; they do not change Financial Overview and appear only in the Awaiting entry figures until entered. Agreements and KYC documents are non-accounting records and must not be entered as invoices or bills. KYC uploads use `category: "kyc"` with the chosen KYC type in `kyc_type`.
+
+Only bill documents can be entered. Use `POST /api/v1/parties/{party}/documents/{document}/enter` with required `invoice_no`, `invoice_date`, and `amount`. GST details are optional; when `gst_rate` is supplied, `taxable_amount` is required. GST component amounts may be supplied instead of a rate, and `place_of_supply` accompanies tax details. For a party with both customer and vendor roles, require `accounting_direction` with `sales` or `purchase`.
+
+A `200` response means the bill was entered and now contributes to official figures. A `202` response means a vendor bill is pending approval and must not be counted in totals until approved. When `needs_tax_review` is true, show an Add tax details warning. Refresh the document list and pending summary after entry or payment. Record payments with `POST /api/v1/parties/{party}/documents/{document}/payments`.
+
+Dashboard attention items come from `GET /api/v1/dashboard/summary`; render items with `type: "needs_tax_review"` as tax-review attention. Do not offer cancel for linked vendor bills. Linked customer invoices use the normal invoice cancellation flow.
 
 ### Products and services
 
@@ -715,9 +732,9 @@ Use `GET /accounts/{account}/ledger?financial_year_id={id}&from_date=2026-04-01&
 
 ### Draft and posted journals
 
-Routes: `GET/POST /journals`; `GET/PUT/PATCH/DELETE /journals/{journal}`; `POST /journals/{journal}/post`; `GET/POST /journals/{journal}/documents`. List filters include `financial_year_id`, `status` (`draft` or `posted`), `from_date`, `to_date`, and `per_page`.
+Routes: `GET/POST /journals`; `GET/PUT/PATCH/DELETE /journals/{journal}`; `POST /journals/{journal}/post`; `GET/POST /journals/{journal}/documents`. List filters include `name` (voucher-name search), `financial_year_id`, `status` (`draft` or `posted`), `from_date`, `to_date`, and `per_page`.
 
-Journal list and detail responses may include `documents`. List attachments with `GET /journals/{journal}/documents`. Upload a supporting file with company-scoped multipart form data to `POST /journals/{journal}/documents`, using `file`, `type=journal_voucher`, and optional `title`. PDF, JPEG, and PNG files up to 10 MB are accepted; do not set `Content-Type` manually. Journal create/update also accepts optional `file`, `document`, or `document_title` fields.
+Journal list and detail responses may include `documents`. List attachments with `GET /journals/{journal}/documents`. Upload a supporting file with company-scoped multipart form data to `POST /journals/{journal}/documents`, using `file`, `type=journal_voucher`, and optional `title`. PDF, JPEG, and PNG files up to 10 MB are accepted; do not set `Content-Type` manually. Multiple attachments are uploaded as separate requests to this route. Replace an attachment by uploading its replacement and then deleting the old record with `DELETE /documents/{document}`; this is not an in-place document update. The delete route currently requires `sales.manage`, so an accounting user without that permission cannot complete replacement or deletion. If replacement upload succeeds but deletion fails, both attachments remain. Journal create/update also accepts optional `file`, `document`, or `document_title` fields.
 
 Journal list and detail responses include `financial_year_id` as the record ID and a `financial_year` object with `name`, `start_date`, `end_date`, and additive `legal_entity_id`/`legal_entity` identity fields. The nested entity includes `id`, `legal_name`, `trade_name`, and `gstin`. Display the financial-year name or date range from that object, not `financial_year_id`.
 
@@ -739,7 +756,7 @@ Create a draft:
 
 A journal requires 2–100 lines. Each line must have exactly one positive debit or credit, and all accounts must be active leaf accounts in the selected company. Drafts may be saved before balancing; posting requires exact debit/credit equality. The server assigns a number only when posting succeeds, so drafts and failed posts do not consume numbers. Posted journal numbers use `JV/26-27/0001` format, with a separate sequence per legal entity, document type, and financial year. Posted journals are immutable; create a correcting journal instead. Drafts can be updated or deleted unless a `journal.post` approval is pending.
 
-Each journal line may also include an optional `party_id` for an active customer, vendor, or customer/vendor party. This is separate from the required ledger `account_id`; the party ID is stored with its line. When creating a voucher, the first line is fixed to the selected company's ledger account (matched by the legal or trade name), and other lines can select customers or vendors only. Selecting a customer assigns the `SYS-AR` control account; selecting a vendor assigns `SYS-AP`. When editing a draft, ledger-account choices remain available, and selecting a ledger account clears `party_id`.
+The journal API still requires `account_id` on every line; the frontend keeps this mapping internal and does not expose ledger-account choices. The company line is fixed to the selected company's configured account. Every other line, including lines in existing drafts, requires an active customer or vendor party. Selecting a customer maps to `SYS-AR`, and selecting a vendor maps to `SYS-AP`; these control-account IDs remain in the unchanged API request. Journal detail responses include the linked `party` and `display_account_name` when available. Voucher detail and PDF tables show party names and the company name rather than ledger labels; legacy non-company lines without a party are shown as unlinked.
 
 The journal may include an optional voucher-level `payment_method`. Use an active method's `value` from `GET /payment-methods?is_active=true` (for example, `cash` or `bank_transfer`). The API validates the method against the selected company and includes it in journal list/detail responses. Send `null` on draft updates to clear a previously selected method.
 
