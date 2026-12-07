@@ -842,6 +842,7 @@ export function PartyListPage({
       {search.length >= 2 || status !== "all" || type !== "all" ? (
         <div
           className="chip-row party-filter-chips"
+          role="group"
           aria-label="Active filters"
         >
           {search.length >= 2 ? (
