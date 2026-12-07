@@ -28,10 +28,10 @@ describe("http client helpers", () => {
     expect(
       resolveApiUrl(
         "/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
-        "https://recreate-veal-bullish.ngrok-free.dev/api/v1",
+        "https://api.example.test/api/v1",
       ),
     ).toBe(
-      "https://recreate-veal-bullish.ngrok-free.dev/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
+      "https://api.example.test/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
     );
   });
 
@@ -39,10 +39,10 @@ describe("http client helpers", () => {
     expect(
       resolveApiUrl(
         "/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
-        "https://centricaone.com/crm/public/api/v1/",
+        "https://finance.example.test/crm/public/api/v1/",
       ),
     ).toBe(
-      "https://centricaone.com/crm/public/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
+      "https://finance.example.test/crm/public/api/v1/sales/documents?document_type=sales_invoice&per_page=25",
     );
   });
 
