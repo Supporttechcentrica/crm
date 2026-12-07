@@ -23,6 +23,16 @@ export const addressSchema = z.object({
 export const partySchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   type: z.enum(["customer", "vendor", "both"]),
+  customer_number: z
+    .union([z.string(), z.number()])
+    .transform(String)
+    .nullable()
+    .optional(),
+  vendor_number: z
+    .union([z.string(), z.number()])
+    .transform(String)
+    .nullable()
+    .optional(),
   display_name: z.string(),
   legal_name: z.string().nullable().optional(),
   gstin: z.string().nullable().optional(),

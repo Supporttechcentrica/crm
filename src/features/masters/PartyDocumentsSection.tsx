@@ -8,9 +8,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { Link } from "react-router-dom";
 import { ApiError } from "../../shared/api/httpClient";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
-import { addMoney, formatIndianRupees } from "../../shared/lib/money";
+import { formatIndianRupees } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
 import type { Party } from "./types";
 import {
@@ -24,9 +25,15 @@ import {
   type PendingSummary,
 } from "./partyDocumentsDataSource";
 
-type Props = { party: Party; companyId: string; permissions: Permission[] };
+type Props = {
+  party: Party;
+  companyId: string;
+  permissions: Permission[];
+  onAccountingChange?: () => Promise<void> | void;
+};
 type Panel =
   | { kind: "upload" }
+  | { kind: "view"; document: PartyDocument }
   | { kind: "enter"; document: PartyDocument }
   | { kind: "edit"; document: PartyDocument }
   | { kind: "details"; document: PartyDocument }
@@ -212,6 +219,7 @@ export function PartyDocumentsSection({
   party,
   companyId,
   permissions,
+  onAccountingChange,
 }: Props) {
   const [summary, setSummary] = useState<PendingSummary | null>(null);
   const [documents, setDocuments] = useState<PartyDocument[]>([]);
@@ -244,11 +252,18 @@ export function PartyDocumentsSection({
   );
   const canUpload = can("party.manage", permissions);
   const canEdit = can("party.manage", permissions);
+  const canViewSales = can("sales.view", permissions);
   const canManageTransaction = can(
     party.type === "vendor" ? "purchase.manage" : "sales.manage",
     permissions,
   );
-  const canEnter = canManageTransaction;
+  const canEnter =
+    party.type === "vendor"
+      ? can("purchase.manage", permissions)
+      : party.type === "customer"
+        ? can("sales.manage", permissions)
+        : can("sales.manage", permissions) ||
+          can("purchase.manage", permissions);
   const canPay = can("payment.manage", permissions);
   const canDispute = canEdit || canManageTransaction;
   const canCancel = canManageTransaction;
@@ -371,13 +386,13 @@ export function PartyDocumentsSection({
 
   const partyDirection =
     (summary?.party_type ?? party.type) === "vendor" ? "Payable" : "Receivable";
-  const estimatedTotal =
-    summary === null
-      ? null
-      : addMoney(summary.official_outstanding, summary.awaiting_entry.total);
   const getDocPermission = (document: PartyDocument) => {
     const actions = {
-      enter: document.status === "not_entered" && canEnter,
+      enter:
+        document.type === "bill" &&
+        document.category !== "kyc" &&
+        document.status === "not_entered" &&
+        canEnter,
       edit: document.status === "not_entered" && canEdit,
       delete: document.status === "not_entered" && canEdit,
       dispute:
@@ -387,7 +402,10 @@ export function PartyDocumentsSection({
       payment:
         ["entered", "partially_paid"].includes(document.status) && canPay,
       cancel:
-        ["entered", "partially_paid"].includes(document.status) && canCancel,
+        ["entered", "partially_paid"].includes(document.status) &&
+        canCancel &&
+        !document.linked_bill_id &&
+        !document.linked_invoice_id,
     };
     return actions;
   };
@@ -471,14 +489,6 @@ export function PartyDocumentsSection({
               </small>
             </article>
           </div>
-          <p className="party-documents-estimate">
-            Estimated total pending = official + awaiting entry{" "}
-            <strong>{rupees(estimatedTotal)}</strong>
-            <span>
-              {rupees(summary.official_outstanding)} official +{" "}
-              {rupees(summary.awaiting_entry.total)} awaiting entry
-            </span>
-          </p>
           {summary.agreements_expiring_soon.length > 0 ? (
             <aside className="party-documents-expiry" role="status">
               <strong>Agreements expiring soon</strong>
@@ -608,13 +618,9 @@ export function PartyDocumentsSection({
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col">File</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Invoice no.</th>
-                      <th scope="col">Invoice date</th>
-                      <th scope="col">Amount</th>
-                      <th scope="col">Paid</th>
-                      <th scope="col">Balance</th>
+                      <th scope="col">Document</th>
+                      <th scope="col">Invoice details</th>
+                      <th scope="col">Amounts</th>
                       <th scope="col">Received on</th>
                       <th scope="col">Waiting / delay</th>
                       <th scope="col">Due date</th>
@@ -635,7 +641,7 @@ export function PartyDocumentsSection({
                         : "";
                       return (
                         <tr key={document.id} className={rowClass}>
-                          <td>
+                          <td className="party-document-file-cell">
                             <button
                               className="party-document-file"
                               type="button"
@@ -647,20 +653,42 @@ export function PartyDocumentsSection({
                               >
                                 {isPdf(document) ? "PDF" : "IMG"}
                               </span>
-                              {document.file_name}
+                              <span className="party-document-file-name">
+                                {document.file_name}
+                              </span>
                             </button>
+                            <span className="party-document-type-label">
+                              {document.category === "kyc"
+                                ? `KYC · ${document.kyc_type ?? "Document"}`
+                                : (typeNames[document.type] ?? document.type)}
+                            </span>
                           </td>
-                          <td>{typeNames[document.type] ?? document.type}</td>
-                          <td>{document.invoice_no ?? "—"}</td>
-                          <td>{dateLabel(document.invoice_date)}</td>
-                          <td>{rupees(document.amount)}</td>
-                          <td>{rupees(document.paid_amount)}</td>
-                          <td>{rupees(document.balance)}</td>
+                          <td className="party-document-invoice-cell">
+                            <strong>{document.invoice_no ?? "—"}</strong>
+                            <span>
+                              Invoice date {dateLabel(document.invoice_date)}
+                            </span>
+                          </td>
+                          <td className="party-document-amounts">
+                            <div>
+                              <span>Amount</span>
+                              <strong>{rupees(document.amount)}</strong>
+                            </div>
+                            <div>
+                              <span>Paid</span>
+                              <span>{rupees(document.paid_amount)}</span>
+                            </div>
+                            <div>
+                              <span>Balance</span>
+                              <strong>{rupees(document.balance)}</strong>
+                            </div>
+                          </td>
                           <td>{dateLabel(document.received_on)}</td>
-                          <td>
+                          <td className="party-document-delay-cell">
                             {waiting ? (
-                              <span>
-                                Waiting {document.waiting_days ?? 0} days
+                              <span className="party-document-waiting">
+                                Waiting {document.waiting_days ?? 0}{" "}
+                                {document.waiting_days === 1 ? "day" : "days"}
                               </span>
                             ) : (
                               (document.delay_note ?? "—")
@@ -683,20 +711,49 @@ export function PartyDocumentsSection({
                             ) : null}
                           </td>
                           <td>
-                            <span
-                              className={`party-document-status is-${document.status}`}
-                            >
-                              {statusNames[document.status]}
-                            </span>
+                            <div className="party-document-table-status">
+                              <span
+                                className={`party-document-status is-${document.status}`}
+                              >
+                                {statusNames[document.status]}
+                              </span>
+                              {document.approval_status === "pending" ? (
+                                <span className="party-document-approval">
+                                  Pending approval
+                                </span>
+                              ) : null}
+                              {document.needs_tax_review ? (
+                                <span className="party-document-tax-review">
+                                  Add tax details
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           <td>
                             <div className="party-document-actions">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPanel({ kind: "view", document })
+                                }
+                              >
+                                View doc
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => void openDetails(document)}
                               >
                                 View details
                               </button>
+                              {document.linked_invoice_id &&
+                              party.type !== "vendor" &&
+                              canViewSales ? (
+                                <Link
+                                  to={`/invoices/${encodeURIComponent(String(document.linked_invoice_id))}`}
+                                >
+                                  Open invoice
+                                </Link>
+                              ) : null}
                               {rowActions.enter ? (
                                 <button
                                   type="button"
@@ -989,11 +1046,60 @@ export function PartyDocumentsSection({
                 invoice_date: String(data.get("invoice_date") ?? ""),
                 amount: String(data.get("amount") ?? ""),
               };
+              if (party.type === "both") {
+                input.accounting_direction = String(
+                  data.get("accounting_direction") ?? "",
+                );
+              }
+              const taxableAmount = String(
+                data.get("taxable_amount") ?? "",
+              ).trim();
+              const gstRate = String(data.get("gst_rate") ?? "").trim();
+              if (gstRate && !taxableAmount) {
+                setFieldErrors({
+                  taxable_amount: [
+                    "Taxable amount is required when a GST rate is provided.",
+                  ],
+                });
+                return;
+              }
+              const gstFields = [
+                "taxable_amount",
+                "gst_rate",
+                "cgst_amount",
+                "sgst_amount",
+                "igst_amount",
+                "cess_amount",
+              ];
+              let hasGstDetails = false;
+              for (const field of gstFields) {
+                const value = String(data.get(field) ?? "").trim();
+                if (value) {
+                  input[field] = value;
+                  hasGstDetails = true;
+                }
+              }
+              const placeOfSupply = String(
+                data.get("place_of_supply") ?? "",
+              ).trim();
+              if (hasGstDetails && placeOfSupply) {
+                input.place_of_supply = placeOfSupply;
+              }
               const terms = String(data.get("payment_terms_days") ?? "");
               if (terms) input.payment_terms_days = Number(terms);
-              void submitAction(() =>
-                api.enter(party.id, panel.document.id, input),
-              );
+              void submitAction(async () => {
+                const result = await api.enter(
+                  party.id,
+                  panel.document.id,
+                  input,
+                );
+                await onAccountingChange?.();
+                if (result.responseStatus === 202) {
+                  setNotice(
+                    "Pending approval. This bill is not included in totals yet.",
+                  );
+                }
+              });
             }}
           >
             <div className="party-documents-preview">
@@ -1053,6 +1159,122 @@ export function PartyDocumentsSection({
                   </small>
                 ) : null}
               </label>
+              {party.type === "both" ? (
+                <label>
+                  Accounting direction
+                  <select name="accounting_direction" required defaultValue="">
+                    <option value="" disabled>
+                      Select a direction
+                    </option>
+                    <option value="sales">Sales</option>
+                    <option value="purchase">Purchase</option>
+                  </select>
+                  {firstError(fieldErrors, "accounting_direction") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "accounting_direction")}
+                    </small>
+                  ) : null}
+                </label>
+              ) : null}
+              <fieldset className="party-document-gst-fields">
+                <legend>GST details (optional)</legend>
+                <label>
+                  Taxable amount
+                  <input
+                    name="taxable_amount"
+                    type="number"
+                    step="any"
+                    defaultValue={panel.document.taxable_amount ?? ""}
+                  />
+                  {firstError(fieldErrors, "taxable_amount") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "taxable_amount")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  GST rate
+                  <input
+                    name="gst_rate"
+                    type="number"
+                    step="any"
+                    defaultValue={panel.document.gst_rate ?? ""}
+                  />
+                  {firstError(fieldErrors, "gst_rate") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "gst_rate")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  CGST amount
+                  <input
+                    name="cgst_amount"
+                    type="number"
+                    step="any"
+                    defaultValue={panel.document.cgst_amount ?? ""}
+                  />
+                  {firstError(fieldErrors, "cgst_amount") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "cgst_amount")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  SGST amount
+                  <input
+                    name="sgst_amount"
+                    type="number"
+                    step="any"
+                    defaultValue={panel.document.sgst_amount ?? ""}
+                  />
+                  {firstError(fieldErrors, "sgst_amount") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "sgst_amount")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  IGST amount
+                  <input
+                    name="igst_amount"
+                    type="number"
+                    step="any"
+                    defaultValue={panel.document.igst_amount ?? ""}
+                  />
+                  {firstError(fieldErrors, "igst_amount") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "igst_amount")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  Cess amount
+                  <input
+                    name="cess_amount"
+                    type="number"
+                    step="any"
+                    defaultValue={panel.document.cess_amount ?? ""}
+                  />
+                  {firstError(fieldErrors, "cess_amount") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "cess_amount")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  Place of supply
+                  <input
+                    name="place_of_supply"
+                    defaultValue={party.state_code ?? ""}
+                  />
+                  {firstError(fieldErrors, "place_of_supply") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "place_of_supply")}
+                    </small>
+                  ) : null}
+                </label>
+              </fieldset>
               <label>
                 Payment terms override (days)
                 <input
@@ -1210,9 +1432,10 @@ export function PartyDocumentsSection({
                 mode: String(data.get("mode") ?? ""),
                 reference: String(data.get("reference") ?? ""),
               };
-              void submitAction(() =>
-                api.recordPayment(party.id, panel.document.id, input),
-              );
+              void submitAction(async () => {
+                await api.recordPayment(party.id, panel.document.id, input);
+                await onAccountingChange?.();
+              });
             }}
           >
             <label>
@@ -1437,6 +1660,33 @@ export function PartyDocumentsSection({
                 ))}
               </ol>
             )}
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void download(panel.document)}
+            >
+              Download
+            </button>
+          </div>
+        </FocusPanel>
+      ) : null}
+
+      {panel?.kind === "view" ? (
+        <FocusPanel
+          title={panel.document.file_name}
+          className="party-documents-drawer party-documents-view-drawer"
+          onClose={closePanel}
+        >
+          <div className="party-documents-view-body">
+            <div className="party-documents-preview party-documents-view-preview">
+              <DocumentPreview
+                document={panel.document}
+                source={api}
+                partyId={party.id}
+                url={previewUrl}
+                setUrl={setPreviewUrl}
+              />
+            </div>
             <button
               type="button"
               className="secondary-button"

@@ -38,6 +38,7 @@ import {
   AUTH_PASSWORD_CHANGE_REQUIRED_EVENT,
 } from "./shared/api/httpClient";
 import { AppShell, DashboardPage } from "./features/shell/AppShell";
+import { clearActivityMarkersForUser } from "./features/shell/recentActivityNotifications";
 import { ApiErrorBanner } from "./features/system/SystemScreens";
 import {
   MockPermissionSource,
@@ -427,6 +428,7 @@ function MembersPage() {
 
 function ProtectedShell({
   userName,
+  userId,
   userEmail,
   lastLoginAt,
   expiresAt,
@@ -444,6 +446,7 @@ function ProtectedShell({
   onChangePassword,
 }: {
   userName: string;
+  userId?: string;
   userEmail?: string;
   lastLoginAt?: string | null;
   expiresAt?: string | null;
@@ -467,6 +470,7 @@ function ProtectedShell({
   return (
     <AppShell
       userName={userName}
+      userId={userId}
       userEmail={userEmail}
       lastLoginAt={lastLoginAt}
       expiresAt={expiresAt}
@@ -892,6 +896,7 @@ function AppContent() {
   };
 
   const handleLogout = async () => {
+    clearActivityMarkersForUser(user?.id ?? "");
     abortInFlightRequests();
     try {
       await authAdapter.logout();
@@ -993,6 +998,7 @@ function AppContent() {
           element={
             <ProtectedShell
               userName={user?.name ?? "Account"}
+              userId={user?.id}
               userEmail={user?.email}
               lastLoginAt={user?.last_login_at}
               expiresAt={storage.getExpiresAt()}

@@ -15,6 +15,7 @@ import {
 const party = {
   id: "party-1",
   type: "customer",
+  customer_number: "CUSTOMER-0001",
   display_name: "ZZ-TEST Party",
   is_active: true,
   addresses: [],
@@ -64,6 +65,7 @@ describe("RealPartyDataSource", () => {
       new AbortController().signal,
     );
     expect(result.data).toHaveLength(1);
+    expect(result.data[0]?.customer_number).toBe("CUSTOMER-0001");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe(
@@ -97,6 +99,44 @@ describe("RealPartyDataSource", () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe(
       "/api/v1/parties?is_active=false&per_page=25&page=1",
     );
+  });
+
+  it("serializes party sorting and uses role-specific delete endpoints", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi
+      .fn<
+        (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+      >()
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          data: [],
+          current_page: 1,
+          last_page: 1,
+          per_page: 25,
+          total: 0,
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new RealPartyDataSource();
+
+    await source.list("C-101", {
+      type: "customer",
+      sort: "latest",
+      per_page: 25,
+      page: 1,
+    });
+    await source.deleteCustomer("C-101", "customer/1");
+    await source.deleteVendor("C-101", "vendor-1");
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "/api/v1/parties?type=customer&sort=latest&per_page=25&page=1",
+    );
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/customers/customer%2F1");
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("DELETE");
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/v1/vendors/vendor-1");
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe("DELETE");
   });
 
   it("unwraps bare and wrapped party detail/create responses", async () => {
@@ -480,6 +520,31 @@ describe("RealPartyDataSource", () => {
       page: 1,
     });
     expect(both.data.every((party) => party.type === "both")).toBe(true);
+  });
+
+  it("sorts mock parties and applies role-specific deletion", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    resetPartyMockData();
+    const source = new MockPartyDataSource();
+    const newest = await source.list("C-101", {
+      type: "customer",
+      sort: "latest",
+      per_page: 25,
+      page: 1,
+    });
+    const oldest = await source.list("C-101", {
+      type: "customer",
+      sort: "oldest",
+      per_page: 25,
+      page: 1,
+    });
+    expect(newest.data[0]?.id).toBe("fake-party-64");
+    expect(oldest.data[0]?.id).toBe("fake-party-1");
+
+    await source.deleteCustomer("C-101", "fake-party-3");
+    expect((await source.get("C-101", "fake-party-3")).type).toBe("vendor");
+    await source.deleteVendor("C-101", "fake-party-2");
+    expect((await source.get("C-101", "fake-party-2")).is_active).toBe(false);
   });
 
   it("creates, updates, archives, restores, and rejects missing mock parties", async () => {

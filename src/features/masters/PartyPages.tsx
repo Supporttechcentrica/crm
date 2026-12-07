@@ -21,6 +21,7 @@ import {
   getPartyDataSource,
   getStates,
   type GstRegistrationDetails,
+  type PartySort,
   type StateOption,
 } from "./partyDataSource";
 import { MockModeBanner } from "./MockModeBanner";
@@ -45,6 +46,16 @@ import "./masters.css";
 
 type Props = { permissions: Permission[]; companyId: string };
 type PartyKind = "customer" | "vendor";
+const partySortOptions: Array<{ value: PartySort; label: string }> = [
+  { value: "latest", label: "Latest" },
+  { value: "oldest", label: "Oldest" },
+  { value: "ascending", label: "Ascending" },
+  { value: "descending", label: "Descending" },
+];
+
+function isPartySort(value: string | null): value is PartySort {
+  return partySortOptions.some((option) => option.value === value);
+}
 
 function statusLabel(active: boolean) {
   return active ? "Active" : "Archived";
@@ -607,6 +618,12 @@ export function PartyListPage({
   );
   const type = partyType ?? searchParams.get("type") ?? "all";
   const status = searchParams.get("status") ?? "all";
+  const sortParam = searchParams.get("sort");
+  const sortKey: PartySort = isPartySort(sortParam)
+    ? sortParam
+    : partyType === "vendor"
+      ? "oldest"
+      : "latest";
   const [states, setStates] = useState<StateOption[]>([]);
   const [rows, setRows] = useState<Party[]>([]);
   const [total, setTotal] = useState(0);
@@ -621,6 +638,7 @@ export function PartyListPage({
     reload,
     status,
     type,
+    partyType ? sortKey : "",
   ]);
   const [loadedListKey, setLoadedListKey] = useState("");
   const loading = loadedListKey !== listRequestKey;
@@ -628,6 +646,11 @@ export function PartyListPage({
     message: string;
     failed: boolean;
   } | null>(null);
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const [sortMenuHovered, setSortMenuHovered] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Party | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [createDrawerType, setCreateDrawerType] = useState<PartyKind | null>(
     null,
   );
@@ -673,6 +696,7 @@ export function PartyListPage({
                 ? undefined
                 : (type as "customer" | "vendor" | "both"),
             is_active: status === "all" ? undefined : status === "active",
+            sort: partyType ? sortKey : undefined,
             per_page: perPage,
             page,
           },
@@ -700,7 +724,9 @@ export function PartyListPage({
     listRequestKey,
     page,
     perPage,
+    partyType,
     reload,
+    sortKey,
     status,
     type,
   ]);
@@ -710,6 +736,29 @@ export function PartyListPage({
     if (value === "all") next.delete(key);
     else next.set(key, value);
     setSearchParams(next);
+  };
+
+  const deleteParty = async () => {
+    if (!deleteTarget || !partyType) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      const source = await getPartyDataSource();
+      if (partyType === "customer") {
+        await source.deleteCustomer(companyId, deleteTarget.id);
+      } else {
+        await source.deleteVendor(companyId, deleteTarget.id);
+      }
+      setDeleteTarget(null);
+      setReload((value) => value + 1);
+      setNotice(
+        `${partyType === "customer" ? "Customer" : "Vendor"} deleted successfully.`,
+      );
+    } catch (caught) {
+      setDeleteError(partyError(caught));
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   return (
@@ -804,6 +853,66 @@ export function PartyListPage({
           </fieldset>
         ) : null}
         <div className="party-toolbar-controls">
+          {partyType ? (
+            <div
+              className="party-sort-menu"
+              onMouseEnter={() => setSortMenuHovered(true)}
+              onMouseLeave={() => setSortMenuHovered(false)}
+            >
+              <button
+                type="button"
+                className="party-sort-button"
+                aria-haspopup="menu"
+                aria-expanded={sortMenuOpen || sortMenuHovered}
+                onClick={() => setSortMenuOpen((open) => !open)}
+              >
+                <span>
+                  Sort By :{" "}
+                  <strong>
+                    {partySortOptions.find((option) => option.value === sortKey)
+                      ?.label ?? "Latest"}
+                  </strong>
+                </span>
+                <svg
+                  viewBox="0 0 24 24"
+                  width={16}
+                  height={16}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              {sortMenuOpen || sortMenuHovered ? (
+                <div className="party-sort-menu-panel" role="menu">
+                  {partySortOptions.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={sortKey === option.value}
+                      onClick={() => {
+                        setPage(1);
+                        setFilter("sort", option.value);
+                        setSortMenuOpen(false);
+                        setSortMenuHovered(false);
+                      }}
+                    >
+                      <span aria-hidden="true">
+                        {sortKey === option.value ? "✓" : ""}
+                      </span>
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <label>
             <span>Status</span>
             <select
@@ -916,9 +1025,16 @@ export function PartyListPage({
               </div>
             </div>
             <div className="table-scroll">
-              <table className="masters-table party-masters-table party-records-table">
+              <table
+                className={`masters-table party-masters-table party-records-table${partyType ? " party-role-records-table" : ""}`}
+              >
                 <thead>
                   <tr>
+                    {partyType ? (
+                      <th>
+                        {partyType === "customer" ? "Customer ID" : "Vendor ID"}
+                      </th>
+                    ) : null}
                     <th>Display name</th>
                     {!partyType ? <th>Type</th> : null}
                     <th>GSTIN</th>
@@ -934,13 +1050,35 @@ export function PartyListPage({
                 <tbody>
                   {rows.map((party) => (
                     <tr key={party.id}>
+                      {partyType ? (
+                        <td>
+                          <Link
+                            className="party-number-link"
+                            to={`/masters/parties/${party.id}`}
+                            state={
+                              partyType ? { partyRole: partyType } : undefined
+                            }
+                          >
+                            <strong className="party-number-cell mono">
+                              {partyType === "customer"
+                                ? (party.customer_number ?? "—")
+                                : (party.vendor_number ?? "—")}
+                            </strong>
+                          </Link>
+                        </td>
+                      ) : null}
                       <td>
                         <div className="party-name-cell">
                           <span className="party-avatar" aria-hidden="true">
                             {partyInitials(party.display_name)}
                           </span>
                           <span className="party-name-text">
-                            <Link to={`/masters/parties/${party.id}`}>
+                            <Link
+                              to={`/masters/parties/${party.id}`}
+                              state={
+                                partyType ? { partyRole: partyType } : undefined
+                              }
+                            >
                               {party.display_name}
                             </Link>
                             {party.legal_name ? (
@@ -956,38 +1094,40 @@ export function PartyListPage({
                         {party.gstin ? (
                           <span className="party-gstin-cell">
                             <span className="mono">{party.gstin}</span>
-                            <button
-                              type="button"
-                              className="gstin-copy-button"
-                              aria-label="Copy GSTIN"
-                              onClick={() => {
-                                if (!navigator.clipboard?.writeText) {
-                                  setCopyFeedback({
-                                    message:
-                                      "Could not copy GSTIN. Check clipboard permissions and try again.",
-                                    failed: true,
-                                  });
-                                  return;
-                                }
-                                void navigator.clipboard
-                                  .writeText(party.gstin ?? "")
-                                  .then(() =>
-                                    setCopyFeedback({
-                                      message: "GSTIN copied.",
-                                      failed: false,
-                                    }),
-                                  )
-                                  .catch(() =>
+                            {!partyType ? (
+                              <button
+                                type="button"
+                                className="gstin-copy-button"
+                                aria-label="Copy GSTIN"
+                                onClick={() => {
+                                  if (!navigator.clipboard?.writeText) {
                                     setCopyFeedback({
                                       message:
                                         "Could not copy GSTIN. Check clipboard permissions and try again.",
                                       failed: true,
-                                    }),
-                                  );
-                              }}
-                            >
-                              Copy
-                            </button>
+                                    });
+                                    return;
+                                  }
+                                  void navigator.clipboard
+                                    .writeText(party.gstin ?? "")
+                                    .then(() =>
+                                      setCopyFeedback({
+                                        message: "GSTIN copied.",
+                                        failed: false,
+                                      }),
+                                    )
+                                    .catch(() =>
+                                      setCopyFeedback({
+                                        message:
+                                          "Could not copy GSTIN. Check clipboard permissions and try again.",
+                                        failed: true,
+                                      }),
+                                    );
+                                }}
+                              >
+                                Copy
+                              </button>
+                            ) : null}
                           </span>
                         ) : (
                           "—"
@@ -1014,6 +1154,9 @@ export function PartyListPage({
                           <Link
                             className="secondary-button"
                             to={`/masters/parties/${party.id}`}
+                            state={
+                              partyType ? { partyRole: partyType } : undefined
+                            }
                           >
                             View
                           </Link>
@@ -1025,6 +1168,19 @@ export function PartyListPage({
                             >
                               Edit
                             </Link>
+                          ) : null}
+                          {manage && partyType ? (
+                            <button
+                              type="button"
+                              className="party-row-delete"
+                              aria-label={`Delete ${party.display_name}`}
+                              onClick={() => {
+                                setDeleteError("");
+                                setDeleteTarget(party);
+                              }}
+                            >
+                              Delete
+                            </button>
                           ) : null}
                         </div>
                       </td>
@@ -1072,6 +1228,50 @@ export function PartyListPage({
           onClose={closeCreateDrawer}
           onCreated={handlePartyCreated}
         />
+      ) : null}
+      {deleteTarget && partyType ? (
+        <div className="system-dialog-backdrop" role="presentation">
+          <section
+            className="system-idle-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="party-delete-title"
+          >
+            <h2 id="party-delete-title">
+              Delete {partyType === "customer" ? "customer" : "vendor"}?
+            </h2>
+            <p>
+              {deleteTarget.type === "both"
+                ? `This removes the ${partyType} role from this record.`
+                : `This archives this ${partyType} record.`}
+            </p>
+            {deleteError ? (
+              <p className="party-detail-note is-error" role="alert">
+                {deleteError}
+              </p>
+            ) : null}
+            <div className="system-dialog-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                disabled={deleteBusy}
+                onClick={() => void deleteParty()}
+              >
+                {deleteBusy
+                  ? "Deleting…"
+                  : `Delete ${partyType === "customer" ? "customer" : "vendor"}`}
+              </button>
+            </div>
+          </section>
+        </div>
       ) : null}
     </section>
   );
@@ -1771,6 +1971,7 @@ export function PartyFormPage({
 export function PartyDetailPage({ permissions, companyId }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [notice, setNotice] = usePartyNotice();
   const [party, setParty] = useState<Party | null>(null);
   const [states, setStates] = useState<StateOption[]>([]);
@@ -1779,14 +1980,49 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
   const [activity, setActivity] = useState<PartyActivity | null>(null);
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState("");
+  const activityRefreshController = useRef<AbortController | null>(null);
   const [loadedKey, setLoadedKey] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const [statusError, setStatusError] = useState("");
   const [statusNotice, setStatusNotice] = useState("");
+  const [deleteConfirmRole, setDeleteConfirmRole] = useState<PartyKind | null>(
+    null,
+  );
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const routePartyRole =
+    location.state &&
+    typeof location.state === "object" &&
+    "partyRole" in location.state &&
+    (location.state.partyRole === "customer" ||
+      location.state.partyRole === "vendor")
+      ? location.state.partyRole
+      : null;
   const permissionsKey = permissions.join("\u0000");
   const requestKey = JSON.stringify([companyId, id ?? null, permissionsKey]);
   const loading = Boolean(id) && loadedKey !== requestKey;
+  const refreshPartyActivity = useCallback(async () => {
+    if (!party) return;
+    activityRefreshController.current?.abort();
+    const controller = new AbortController();
+    activityRefreshController.current = controller;
+    setActivityLoading(true);
+    setActivityError("");
+    try {
+      const result = await loadPartyActivity(
+        companyId,
+        party,
+        permissions,
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setActivity(result);
+    } catch (caught) {
+      if (!controller.signal.aborted) setActivityError(partyError(caught));
+    } finally {
+      if (!controller.signal.aborted) setActivityLoading(false);
+    }
+  }, [companyId, party, permissions]);
 
   useEffect(() => {
     let active = true;
@@ -1857,17 +2093,21 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
     return () => {
       active = false;
       controller.abort();
+      activityRefreshController.current?.abort();
     };
   }, [companyId, id, permissions, requestKey]);
 
   useEffect(() => {
-    if (!confirm) return;
+    if (!confirm && !deleteConfirmRole) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setConfirm(false);
+      if (event.key === "Escape") {
+        setConfirm(false);
+        setDeleteConfirmRole(null);
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [confirm]);
+  }, [confirm, deleteConfirmRole]);
 
   if (loading)
     return (
@@ -1898,6 +2138,12 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
     );
 
   const manage = can("party.manage", permissions);
+  const deleteRoles: PartyKind[] =
+    routePartyRole && (party.type === "both" || party.type === routePartyRole)
+      ? [routePartyRole]
+      : party.type === "both"
+        ? ["customer", "vendor"]
+        : [party.type];
   const hasActivity = Boolean(
     activity?.sales ||
     activity?.receipts ||
@@ -1923,6 +2169,36 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
       setStatusError(partyError(caught));
     } finally {
       setStatusBusy(false);
+    }
+  };
+
+  const deletePartyRole = async (role: PartyKind) => {
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      const source = await getPartyDataSource();
+      if (role === "customer") {
+        await source.deleteCustomer(companyId, party.id);
+      } else {
+        await source.deleteVendor(companyId, party.id);
+      }
+      setParty((current) => {
+        if (!current) return current;
+        if (current.type !== "both") {
+          return { ...current, is_active: false };
+        }
+        return role === "customer"
+          ? { ...current, type: "vendor", customer_number: null }
+          : { ...current, type: "customer", vendor_number: null };
+      });
+      setDeleteConfirmRole(null);
+      setStatusNotice(
+        `${role === "customer" ? "Customer" : "Vendor"} deleted successfully.`,
+      );
+    } catch (caught) {
+      setDeleteError(partyError(caught));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -1982,6 +2258,20 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             >
               Edit
             </button>
+            {deleteRoles.map((role) => (
+              <button
+                key={role}
+                type="button"
+                className="danger-button"
+                aria-label={`Delete ${role} ${party.display_name}`}
+                onClick={() => {
+                  setDeleteError("");
+                  setDeleteConfirmRole(role);
+                }}
+              >
+                {deleteRoles.length === 1 ? "Delete" : `Delete ${role}`}
+              </button>
+            ))}
             <button
               type="button"
               className={party.is_active ? "danger-button" : "secondary-button"}
@@ -2177,6 +2467,7 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         party={party}
         companyId={companyId}
         permissions={permissions}
+        onAccountingChange={refreshPartyActivity}
       />
       {confirm ? (
         <div className="system-dialog-backdrop" role="presentation">
@@ -2221,6 +2512,46 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
                   : party.is_active
                     ? "Archive party"
                     : "Restore party"}
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+      {deleteConfirmRole ? (
+        <div className="system-dialog-backdrop" role="presentation">
+          <section
+            className="system-idle-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="party-delete-title"
+          >
+            <h2 id="party-delete-title">Delete this {deleteConfirmRole}?</h2>
+            <p>
+              {party.type === "both"
+                ? `This removes the ${deleteConfirmRole} role from this record.`
+                : `This archives this ${deleteConfirmRole} record.`}
+            </p>
+            {deleteError ? (
+              <p className="party-detail-note is-error" role="alert">
+                {deleteError}
+              </p>
+            ) : null}
+            <div className="system-dialog-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteConfirmRole(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                disabled={deleteBusy}
+                onClick={() => void deletePartyRole(deleteConfirmRole)}
+              >
+                {deleteBusy ? "Deleting…" : `Delete ${deleteConfirmRole}`}
               </button>
             </div>
           </section>

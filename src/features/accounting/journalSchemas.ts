@@ -34,6 +34,7 @@ export const journalLineSchema = z
     id: id.optional(),
     line_number: z.number().optional(),
     account_id: id,
+    display_account_name: z.string().nullable().optional(),
     party_id: id.nullable().optional(),
     description: z.string().nullable().optional(),
     debit: decimal,

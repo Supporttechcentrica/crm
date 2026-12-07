@@ -1184,6 +1184,7 @@ export function buildJournalVoucherPdfHtml(
   input: unknown,
   sellerResponse: unknown,
   companyId: string,
+  vendorProfiles: readonly unknown[] = [],
 ): string {
   const root = record(input) ?? {};
   const document = record(root.document) ?? root;
@@ -1247,6 +1248,7 @@ export function buildJournalVoucherPdfHtml(
   const poster = record(document.poster) ?? {};
   const metadataHtml = [
     ["Journal Voucher#", number],
+    ["Voucher Name", text(document.name) ?? "—"],
     ["Entry Date", dateText(document.entry_date ?? document.document_date)],
     ["Status", status],
     ["Financial Year", text(financialYear.name) ?? "—"],
@@ -1269,37 +1271,100 @@ export function buildJournalVoucherPdfHtml(
     .join("");
   const rows = lines
     .map((line, index) => {
-      const account = record(line.account) ?? {};
-      const accountName = text(
-        account.name,
-        line.account_name,
-        typeof line.account === "string" ? line.account : undefined,
-      );
-      const accountCode = text(account.code);
-      const accountLabel =
-        [accountCode, accountName].filter(Boolean).join(" - ") ||
-        text(line.account_id) ||
-        "—";
-      return `<tr><td>${escapeHtml(line.line_number ?? index + 1)}</td><td>${escapeHtml(accountLabel)}</td><td>${escapeHtml(text(account.type, line.account_type) ?? "—")}</td><td>${escapeHtml(text(line.description) ?? "—")}</td><td class="numeric">${rupee(line.debit)}</td><td class="numeric">${rupee(line.credit)}</td></tr>`;
+      const party = record(line.party) ?? {};
+      const partyName =
+        text(line.party_id, party.id) !== undefined
+          ? text(party.display_name, line.display_account_name, line.party_name)
+          : undefined;
+      const partyLabel =
+        partyName || (index === 0 ? sellerName : "No party linked");
+      return `<tr><td>${escapeHtml(line.line_number ?? index + 1)}</td><td>${escapeHtml(partyLabel)}</td><td>${escapeHtml(text(line.description) ?? "—")}</td><td class="numeric">${rupee(line.debit)}</td><td class="numeric">${rupee(line.credit)}</td></tr>`;
     })
     .join("");
-  const partyNames = Array.from(
-    new Set(
-      lines
-        .map((line) => {
-          const party = record(line.party) ?? {};
-          return text(party.display_name, line.party_name);
-        })
-        .filter((name): name is string => Boolean(name)),
-    ),
+  const vendorProfilesById = new Map<string, PdfRecord>();
+  for (const value of vendorProfiles) {
+    const profile = record(value);
+    const id = text(profile?.id);
+    if (profile && id) vendorProfilesById.set(id, profile);
+  }
+  const partyDetails = lines.flatMap((line) => {
+    const party = record(line.party) ?? {};
+    const id = text(party.id, line.party_id);
+    const profile = (id ? vendorProfilesById.get(id) : undefined) ?? party;
+    const name = text(
+      profile.display_name,
+      party.display_name,
+      line.party_name,
+    );
+    if (!name) return [];
+    const account = record(line.account) ?? {};
+    const isVendor =
+      profile.type === "vendor" ||
+      (profile.type === "both" && account.type === "liability") ||
+      party.type === "vendor" ||
+      (party.type === "both" && account.type === "liability");
+    return [{ id: id ?? name, name, profile, isVendor }];
+  });
+  const uniquePartyDetails = Array.from(
+    new Map(partyDetails.map((party) => [party.id, party])).values(),
   );
   const partyDetailsHtml =
-    partyNames.length > 0
-      ? partyNames
-          .map(
-            (name) =>
-              `<div class="detail-item"><span class="label">Party</span>${escapeHtml(name)}</div>`,
-          )
+    uniquePartyDetails.length > 0
+      ? uniquePartyDetails
+          .map(({ name, profile, isVendor }) => {
+            if (!isVendor) {
+              return `<div class="detail-item"><span class="label">Party</span><span>${escapeHtml(name)}</span></div>`;
+            }
+            const partyFacts: Array<[string, string | undefined]> = [
+              ["Legal name", text(profile.legal_name)],
+              ["GSTIN", text(profile.gstin)],
+              ["Phone", text(profile.phone)],
+              ["Email", text(profile.email)],
+              ["State code", text(profile.state_code)],
+            ];
+            const partyFactsHtml = partyFacts
+              .filter((fact): fact is [string, string] => Boolean(fact[1]))
+              .map(
+                ([label, value]) =>
+                  `<div class="party-fact"><span class="label">${label}</span><span>${escapeHtml(value)}</span></div>`,
+              )
+              .join("");
+            const addresses = Array.isArray(profile.addresses)
+              ? profile.addresses
+                  .map((value) => {
+                    const address = record(value);
+                    if (!address) return null;
+                    const lines = addressLines(address);
+                    const country = text(address.country);
+                    if (country) lines.push(country);
+                    const valueText = lines.join(", ");
+                    if (!valueText) return null;
+                    const type = text(address.type);
+                    const label =
+                      type === "billing"
+                        ? "Billing address"
+                        : type === "shipping"
+                          ? "Shipping address"
+                          : "Address";
+                    const addressName = text(address.name);
+                    return {
+                      label: addressName ? `${label} — ${addressName}` : label,
+                      value: valueText,
+                    };
+                  })
+                  .filter(
+                    (address): address is { label: string; value: string } =>
+                      address !== null,
+                  )
+              : [];
+            const addressesHtml = addresses
+              .map(
+                ({ label, value }) =>
+                  `<div class="party-address"><span class="label">${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`,
+              )
+              .join("");
+            return `<article class="party-profile"><h3>${escapeHtml(name)}</h3>${partyFactsHtml ? `<div class="party-facts">${partyFactsHtml}</div>` : ""}${addressesHtml ? `<div class="party-addresses">${addressesHtml}</div>` : ""}</article>`;
+          })
           .join("")
       : `<div class="detail-item"><span class="label">Narration</span>${escapeHtml(text(document.narration) ?? "-")}</div>`;
   const issuedStamp =
@@ -1312,8 +1377,8 @@ export function buildJournalVoucherPdfHtml(
   <style>
     @page { size: A4; margin: 15mm 15mm 20mm; }
     * { box-sizing: border-box; }
-    body { margin: 0; color: #111; font: 11px/1.4 Arial, sans-serif; }
-    .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+    body { margin: 0; color: #101828; font: 10px/1.5 Arial, sans-serif; }
+    .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; padding-bottom: 12px; border-bottom: 2px solid #e4e7ec; }
     .seller { flex: 1 1 60%; min-width: 0; line-height: 1.4; }
     .logo { display: block; max-width: 170px; max-height: 48px; object-fit: contain; margin-bottom: 8px; }
     .seller-name { display: block; color: #111; font-size: 16px; line-height: 1.3; }
@@ -1323,31 +1388,37 @@ export function buildJournalVoucherPdfHtml(
     .legal-fact { display: flex; gap: 4px; min-width: 0; overflow-wrap: anywhere; color: #222; font-size: 11px; }
     .label { display: inline; margin: 0; color: #555; font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; }
     .meta { flex: 0 0 42%; min-width: 220px; text-align: right; }
-    .meta h1 { margin: 0; color: #e72f3a; font-size: 19px; letter-spacing: .08em; }
-    .facts { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
-    .fact { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; min-width: 0; padding: 4px 0; color: #111; font-size: 12px; overflow-wrap: anywhere; }
+    .meta h1 { margin: 0; color: #344054; font-size: 17px; letter-spacing: .08em; }
+    .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; margin: 18px 0 22px; padding: 10px 14px; border: 1px solid #d0d5dd; border-radius: 6px; background: #f9fafb; }
+    .fact { display: grid; grid-template-columns: 105px minmax(0, 1fr); gap: 10px; min-width: 0; padding: 6px 0; color: #101828; font-size: 10px; overflow-wrap: anywhere; }
     .fact .label { color: #555; }
     .fact strong { font-weight: 700; }
-    h2 { margin: 18px 0 7px; color: #555; font-size: 12px; }
+    h2 { margin: 20px 0 8px; color: #344054; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     th { border: 1px solid #d8d8d8; background: #f2f2f2; color: #555; text-align: left; font-weight: 700; }
-    th, td { border: 1px solid #d8d8d8; padding: 7px 8px; font-size: 10px; }
+    th, td { border: 1px solid #d8d8d8; padding: 8px 9px; font-size: 9px; }
     td { color: #111; overflow-wrap: anywhere; }
     th:nth-child(1) { width: 7%; }
-    th:nth-child(2) { width: 25%; }
-    th:nth-child(3) { width: 12%; }
-    th:nth-child(4) { width: 26%; }
-    th:nth-child(5), th:nth-child(6) { width: 15%; }
+    th:nth-child(2) { width: 35%; }
+    th:nth-child(3) { width: 28%; }
+    th:nth-child(4), th:nth-child(5) { width: 15%; }
     .numeric { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .totals { width: 350px; max-width: 100%; margin: 10px 0 0 auto; }
+    .totals { width: 350px; max-width: 100%; margin: 14px 0 0 auto; }
     .total-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; color: #555; font-size: 10px; }
     .grand { color: #111; font-size: 12px; font-weight: 700; }
-    .issued-stamp { display: block; width: 74px; height: 74px; }
-    .closing { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-top: 18px; break-inside: avoid; }
-    .customer-details { min-width: 0; }
-    .customer-details h2 { margin: 0 0 4px; }
-    .detail-item { min-width: 0; color: #111; font-size: 11px; overflow-wrap: anywhere; }
-    .signature { flex: 0 0 150px; text-align: center; }
+    .issued-stamp { display: block; width: 74px; height: 74px; margin: 0 auto 4px; transform: rotate(-8deg); }
+    .closing { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-top: 24px; break-inside: avoid; }
+    .customer-details { flex: 1 1 auto; min-width: 0; padding: 12px 14px; border: 1px solid #d0d5dd; border-radius: 6px; }
+    .customer-details h2 { margin: 0 0 10px; }
+    .detail-item { display: flex; gap: 8px; min-width: 0; color: #101828; font-size: 10px; overflow-wrap: anywhere; }
+    .party-profile h3 { margin: 0 0 8px; color: #101828; font-size: 11px; }
+    .party-profile + .party-profile { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e4e7ec; }
+    .party-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+    .party-fact { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+    .party-addresses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-top: 10px; }
+    .party-address { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+    .party-address .label { color: #555; }
+    .signature { flex: 0 0 150px; padding-top: 12px; text-align: center; }
     .signature-name { margin-top: 4px; font-size: 10px; font-weight: 700; }
     .footer { position: fixed; bottom: 0; left: 0; right: 0; color: #111; font-size: 8px; }
     @media print { tr, .closing { break-inside: avoid; } }
@@ -1367,7 +1438,7 @@ export function buildJournalVoucherPdfHtml(
   <section class="facts">${metadataHtml}</section>
   <h2>Journal Entries</h2>
   <table>
-      <thead><tr><th>Line</th><th>Account</th><th>Type</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead>
+      <thead><tr><th>Line</th><th>Party / company</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead>
       <tbody>${rows}</tbody>
   </table>
   <section class="totals">

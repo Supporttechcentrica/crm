@@ -185,6 +185,28 @@ describe("RealJournalDataSource", () => {
     expect(headers.has("Idempotency-Key")).toBe(false);
   });
 
+  it("sends a trimmed voucher-name search to the journal list endpoint", async () => {
+    const fetchMock = stubFetch(() =>
+      response(200, {
+        data: [detail],
+        current_page: 1,
+        last_page: 1,
+        per_page: 25,
+        total: 1,
+      }),
+    );
+    await new RealJournalDataSource().list("company-1", {
+      name: "  April adjustment  ",
+      per_page: 25,
+      page: 1,
+    });
+
+    const [url] = fetchMock.mock.calls[0]!;
+    const requestUrl = parsedUrl(url);
+    expect(requestUrl.pathname).toBe("/api/v1/journals");
+    expect(requestUrl.searchParams.get("name")).toBe("April adjustment");
+  });
+
   it("parses nested paginator metadata and omits unset filters", async () => {
     const fetchMock = stubFetch(() =>
       response(200, {
@@ -509,6 +531,16 @@ describe("RealJournalDataSource", () => {
     expect(listInit?.method).toBeUndefined();
   });
 
+  it("deletes a journal attachment through the company-scoped document endpoint", async () => {
+    const fetchMock = stubFetch(() => response(204));
+    await new RealJournalDataSource().deleteDocument("company-1", "document/7");
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(parsedUrl(url).pathname).toBe("/api/v1/documents/document%2F7");
+    expect(init?.method).toBe("DELETE");
+    expect(new Headers(init?.headers).get("X-Company-ID")).toBe("company-1");
+  });
+
   it("rejects unsupported journal attachment files before sending a request", async () => {
     const fetchMock = stubFetch(() => response(200, { data: [] }));
     const file = new File(["not an image"], "payload.exe", {
@@ -717,6 +749,39 @@ describe("RealJournalDataSource", () => {
 });
 
 describe("MockJournalDataSource", () => {
+  it("removes uploaded journal documents by document ID", async () => {
+    const source = new MockJournalDataSource();
+    const journal = await source.create("company-1", createInput);
+    await source.uploadDocument(
+      "company-1",
+      journal.id,
+      new File(["evidence"], "evidence.pdf", { type: "application/pdf" }),
+      "Evidence",
+    );
+    const [document] = await source.listDocuments("company-1", journal.id);
+    expect(document?.id).toBeDefined();
+
+    await source.deleteDocument("company-1", document!.id!);
+
+    expect(await source.listDocuments("company-1", journal.id)).toEqual([]);
+    await expect(
+      source.deleteDocument("company-1", document!.id!),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("filters voucher names case-insensitively before pagination", async () => {
+    const page = await new MockJournalDataSource().list("company-1", {
+      name: "SAMPLE JOURNAL",
+      per_page: 25,
+      page: 1,
+    });
+
+    expect(page).toMatchObject({
+      total: 1,
+      data: [{ name: "Sample journal" }],
+    });
+  });
+
   it("filters and pages vouchers, and returns cloned account and year lists", async () => {
     const source = new MockJournalDataSource();
     const page = await source.list("company-1", {

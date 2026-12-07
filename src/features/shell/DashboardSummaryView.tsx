@@ -1347,12 +1347,33 @@ function AgingTable({
 function NeedsAttentionView({
   metrics,
   canViewInvoices,
+  canViewParties,
   cancelledInvoiceCount,
 }: {
   metrics: DashboardSummaryMetrics;
   canViewInvoices: boolean;
+  canViewParties: boolean;
   cancelledInvoiceCount?: number;
 }) {
+  const attentionItems = metrics.attention_items.available
+    ? metrics.attention_items.value
+    : undefined;
+  const needsTaxReviewCount = attentionItems
+    ? attentionItems.reduce<number>((count, item) => {
+        if (
+          typeof item !== "object" ||
+          item === null ||
+          !("type" in item) ||
+          item.type !== "needs_tax_review"
+        ) {
+          return count;
+        }
+        return (
+          count +
+          ("count" in item && typeof item.count === "number" ? item.count : 1)
+        );
+      }, 0)
+    : undefined;
   const items: Array<{
     label: string;
     hint: string;
@@ -1360,6 +1381,7 @@ function NeedsAttentionView({
     tone: "amber" | "purple" | "blue" | "red";
     icon: WidgetIconName;
     to: string;
+    canNavigate: boolean;
   }> = [
     {
       label: "Overdue invoices",
@@ -1370,6 +1392,7 @@ function NeedsAttentionView({
       tone: "amber",
       icon: "overdue",
       to: "/invoices?status=issued&attention=overdue",
+      canNavigate: canViewInvoices,
     },
     {
       label: "Draft invoices",
@@ -1380,6 +1403,7 @@ function NeedsAttentionView({
       tone: "purple",
       icon: "draft",
       to: "/invoices?status=draft",
+      canNavigate: canViewInvoices,
     },
     {
       label: "Cancelled invoices",
@@ -1391,7 +1415,21 @@ function NeedsAttentionView({
       tone: "red",
       icon: "list",
       to: "/invoices?status=cancelled",
+      canNavigate: canViewInvoices,
     },
+    ...(needsTaxReviewCount === undefined
+      ? []
+      : [
+          {
+            label: "Documents needing tax review",
+            hint: "Add tax details to party documents",
+            value: String(needsTaxReviewCount),
+            tone: "amber" as const,
+            icon: "alert" as const,
+            to: "/masters/parties",
+            canNavigate: canViewParties,
+          },
+        ]),
   ];
   const counts = items.map((item) => {
     const count = Number(item.value);
@@ -1471,7 +1509,7 @@ function NeedsAttentionView({
               className={`na-row na-${item.tone}${active ? " is-active" : ""}`}
               style={{ animationDelay: `${420 + index * 80}ms` }}
             >
-              {canViewInvoices ? (
+              {item.canNavigate ? (
                 <Link className="na-row-inner" to={item.to}>
                   {inner}
                 </Link>
@@ -2705,6 +2743,9 @@ function DashboardPageContent({
             metrics={metrics}
             canViewInvoices={
               permissionsAvailable && can("sales.view", permissions)
+            }
+            canViewParties={
+              permissionsAvailable && can("party.view", permissions)
             }
             cancelledInvoiceCount={statusCounts?.cancelled}
           />

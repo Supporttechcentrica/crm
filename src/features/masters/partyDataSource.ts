@@ -11,9 +11,13 @@ export type PartyListParams = {
   q?: string;
   type?: "customer" | "vendor" | "both";
   is_active?: boolean;
+  sort?: PartySort;
   per_page: number;
   page: number;
 };
+
+export type PartySort =
+  "latest" | "oldest" | "ascending" | "descending" | "asc" | "desc";
 
 export type PartyListResult = {
   data: Party[];
@@ -51,6 +55,8 @@ export interface PartyDataSource {
     method?: "PATCH" | "PUT",
   ): Promise<Party>;
   archive(companyId: string, id: string): Promise<void>;
+  deleteCustomer(companyId: string, id: string): Promise<void>;
+  deleteVendor(companyId: string, id: string): Promise<void>;
   restore(companyId: string, id: string): Promise<Party>;
 }
 
@@ -75,6 +81,7 @@ export class RealPartyDataSource implements PartyDataSource {
     if (params.type) search.set("type", params.type);
     if (params.is_active !== undefined)
       search.set("is_active", params.is_active ? "true" : "false");
+    if (params.sort) search.set("sort", params.sort);
     search.set("per_page", String(params.per_page));
     search.set("page", String(params.page));
     const response = await apiRequest<unknown>(`/api/v1/parties?${search}`, {
@@ -131,6 +138,22 @@ export class RealPartyDataSource implements PartyDataSource {
 
   async archive(companyId: string, id: string) {
     await apiRequest<void>(`/api/v1/parties/${encodeURIComponent(id)}`, {
+      scope: "company",
+      companyId,
+      method: "DELETE",
+    });
+  }
+
+  async deleteCustomer(companyId: string, id: string) {
+    await apiRequest<void>(`/api/v1/customers/${encodeURIComponent(id)}`, {
+      scope: "company",
+      companyId,
+      method: "DELETE",
+    });
+  }
+
+  async deleteVendor(companyId: string, id: string) {
+    await apiRequest<void>(`/api/v1/vendors/${encodeURIComponent(id)}`, {
       scope: "company",
       companyId,
       method: "DELETE",

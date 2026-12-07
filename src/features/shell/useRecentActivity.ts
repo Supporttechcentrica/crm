@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import {
   getRecentActivity,
@@ -12,9 +12,11 @@ type RecentActivityResult = {
 };
 
 export function useRecentActivity(companyId: string, enabled: boolean) {
-  const requestKey = `${companyId}:${enabled}`;
+  const [reload, setReload] = useState(0);
+  const requestKey = `${companyId}:${enabled}:${reload}`;
   const [result, setResult] = useState<RecentActivityResult | null>(null);
   const currentResult = result?.key === requestKey ? result : null;
+  const refetch = useCallback(() => setReload((value) => value + 1), []);
 
   useEffect(() => {
     if (!enabled || !companyId) return undefined;
@@ -43,5 +45,6 @@ export function useRecentActivity(companyId: string, enabled: boolean) {
     data: currentResult?.data ?? [],
     error: currentResult?.error,
     loading: enabled && Boolean(companyId) && currentResult === null,
+    refetch,
   };
 }

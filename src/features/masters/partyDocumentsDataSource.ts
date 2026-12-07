@@ -27,6 +27,19 @@ export type PartyDocument = {
   id: string;
   party_id: string;
   type: PartyDocumentType;
+  category?: string | null;
+  kyc_type?: string | null;
+  needs_tax_review?: boolean;
+  approval_status?: string | null;
+  linked_invoice_id?: string | number | null;
+  linked_bill_id?: string | number | null;
+  taxable_amount?: string | number | null;
+  gst_rate?: string | number | null;
+  cgst_amount?: string | number | null;
+  sgst_amount?: string | number | null;
+  igst_amount?: string | number | null;
+  cess_amount?: string | number | null;
+  place_of_supply?: string | null;
   title: string;
   file_name: string;
   mime_type?: string | null;
@@ -53,6 +66,7 @@ export type PartyDocument = {
 
 export type PendingSummary = {
   party_type: "vendor" | "customer";
+  financial_overview?: Record<string, string | number | null>;
   official_outstanding: string | number;
   overdue: { amount: string | number; count: number };
   due_in_7_days: { amount: string | number; count: number };
@@ -67,6 +81,11 @@ export type PendingSummary = {
     end_date: string;
     [key: string]: unknown;
   }>;
+};
+
+export type PartyDocumentEntryResult = {
+  document: PartyDocument;
+  responseStatus: number;
 };
 
 export type PartyDocumentsPage = {
@@ -162,7 +181,7 @@ export interface PartyDocumentsDataSource {
     partyId: string,
     documentId: string,
     input: PartyDocumentInput,
-  ): Promise<PartyDocument>;
+  ): Promise<PartyDocumentEntryResult>;
   recordPayment(
     partyId: string,
     documentId: string,
@@ -205,13 +224,68 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
       { scope: "company", companyId: this.companyId, signal },
     );
     const data = unwrap(response, "summary");
+    const pendingSummary = record(data.pending_summary);
+    const financialOverview = record(data.financial_overview);
+    const officialOutstanding =
+      data.official_outstanding ?? pendingSummary?.official_outstanding;
+    const overdue =
+      record(data.overdue) ??
+      (pendingSummary
+        ? {
+            amount: pendingSummary.overdue_amount,
+            count: pendingSummary.overdue_count,
+          }
+        : undefined);
+    const dueInSevenDays =
+      record(data.due_in_7_days) ??
+      (pendingSummary
+        ? {
+            amount: pendingSummary.due_in_7_days_amount,
+            count: pendingSummary.due_in_7_days_count,
+          }
+        : undefined);
+    const awaitingEntry =
+      record(data.awaiting_entry) ?? record(pendingSummary?.awaiting_entry);
     if (
-      typeof data.official_outstanding !== "string" &&
-      typeof data.official_outstanding !== "number"
+      (typeof officialOutstanding !== "string" &&
+        typeof officialOutstanding !== "number") ||
+      !overdue ||
+      (typeof overdue.amount !== "string" &&
+        typeof overdue.amount !== "number") ||
+      typeof overdue.count !== "number" ||
+      !dueInSevenDays ||
+      (typeof dueInSevenDays.amount !== "string" &&
+        typeof dueInSevenDays.amount !== "number") ||
+      typeof dueInSevenDays.count !== "number" ||
+      !awaitingEntry ||
+      typeof awaitingEntry.count !== "number" ||
+      (typeof awaitingEntry.total !== "string" &&
+        typeof awaitingEntry.total !== "number") ||
+      (typeof awaitingEntry.oldest_days !== "number" &&
+        awaitingEntry.oldest_days !== null) ||
+      (data.party_type !== "vendor" && data.party_type !== "customer") ||
+      (financialOverview !== undefined &&
+        Object.values(financialOverview).some(
+          (value) =>
+            value !== null &&
+            typeof value !== "string" &&
+            typeof value !== "number",
+        ))
     ) {
       throw contractError();
     }
-    return data as unknown as PendingSummary;
+    return {
+      party_type: data.party_type,
+      ...(financialOverview ? { financial_overview: financialOverview } : {}),
+      official_outstanding: officialOutstanding,
+      overdue,
+      due_in_7_days: dueInSevenDays,
+      awaiting_entry: awaitingEntry,
+      agreements_expiring_soon:
+        data.agreements_expiring_soon ??
+        pendingSummary?.agreements_expiring_soon ??
+        [],
+    } as unknown as PendingSummary;
   }
 
   async list(
@@ -276,7 +350,17 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
   }
 
   async enter(partyId: string, documentId: string, input: PartyDocumentInput) {
-    return this.action(partyId, documentId, "enter", input);
+    let responseStatus = 0;
+    const document = await this.action(
+      partyId,
+      documentId,
+      "enter",
+      input,
+      (response) => {
+        responseStatus = response.status;
+      },
+    );
+    return { document, responseStatus };
   }
 
   async recordPayment(
@@ -319,6 +403,7 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
     documentId: string,
     action: "enter" | "payments" | "cancel" | "dispute",
     input: PartyDocumentInput,
+    onResponse?: (response: Response) => void,
   ) {
     return parseDocument(
       await apiRequest<unknown>(
@@ -329,6 +414,7 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(input),
+          onResponse,
         },
       ),
     );

@@ -95,4 +95,53 @@ describe("Party documents API", () => {
     expect(requests[1].url.searchParams.get("direction")).toBe("desc");
     expect(requests[2].init.body).toBe(form);
   });
+
+  it("reads nested financial overview data and preserves a 202 entry status", async () => {
+    sessionStorage.setItem("finance-crm:token", "test-token");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        response({
+          data: {
+            party_type: "vendor",
+            financial_overview: {
+              issued_purchases: "100.00",
+              payments_made: "50.00",
+              outstanding_payable: "50.00",
+              overdue_payable: "0.00",
+              advances: "0.00",
+            },
+            official_outstanding: "50.00",
+            overdue: { amount: "0.00", count: 0 },
+            due_in_7_days: { amount: "0.00", count: 0 },
+            awaiting_entry: { count: 1, total: "40.00", oldest_days: 3 },
+            agreements_expiring_soon: [],
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: document }), {
+          status: 202,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const api = getPartyDocumentsDataSource("company-1");
+
+    await expect(api.summary("party-1")).resolves.toMatchObject({
+      financial_overview: { outstanding_payable: "50.00" },
+      awaiting_entry: { total: "40.00" },
+    });
+    await expect(
+      api.enter("party-1", "doc-1", {
+        invoice_no: "INV-1",
+        invoice_date: "2026-11-28",
+        amount: "200.00",
+      }),
+    ).resolves.toMatchObject({ document, responseStatus: 202 });
+
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "/api/v1/parties/party-1/documents/doc-1/enter",
+    );
+  });
 });

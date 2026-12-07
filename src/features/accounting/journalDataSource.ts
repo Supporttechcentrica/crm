@@ -19,6 +19,7 @@ import {
 import type { JournalCreateInput, JournalUpdateInput } from "./journalLogic";
 
 export type JournalListParams = {
+  name?: string;
   financial_year_id?: string;
   status?: "draft" | "posted";
   from_date?: string;
@@ -97,6 +98,7 @@ export interface JournalDataSource {
     id: string,
     signal?: AbortSignal,
   ): Promise<JournalDocument[]>;
+  deleteDocument(companyId: string, documentId: string): Promise<void>;
   post(companyId: string, id: string): Promise<JournalPostResult>;
   deleteDraft(companyId: string, id: string): Promise<void>;
 }
@@ -248,6 +250,8 @@ export class RealJournalDataSource implements JournalDataSource {
       per_page: String(params.per_page),
       page: String(params.page),
     });
+    const name = params.name?.trim();
+    if (name) query.set("name", name);
     if (params.financial_year_id)
       query.set("financial_year_id", params.financial_year_id);
     if (params.status) query.set("status", params.status);
@@ -458,6 +462,18 @@ export class RealJournalDataSource implements JournalDataSource {
       throw contractError("The server returned malformed journal documents.");
     }
     return parsed.data;
+  }
+
+  async deleteDocument(companyId: string, documentId: string): Promise<void> {
+    await apiRequest<void>(
+      `/api/v1/documents/${encodeURIComponent(documentId)}`,
+      {
+        scope: "company",
+        companyId,
+        method: "DELETE",
+        parseJson: false,
+      },
+    );
   }
 
   async post(companyId: string, id: string): Promise<JournalPostResult> {

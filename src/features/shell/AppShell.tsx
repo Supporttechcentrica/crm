@@ -17,6 +17,7 @@ export { DashboardPage } from "./DashboardPage";
 
 type AppShellProps = {
   userName: string;
+  userId?: string;
   userEmail?: string;
   lastLoginAt?: string | null;
   expiresAt?: string | null;
@@ -441,6 +442,7 @@ function useIsMobile(): boolean {
 
 export function AppShell({
   userName,
+  userId,
   userEmail,
   lastLoginAt,
   expiresAt,
@@ -759,7 +761,9 @@ export function AppShell({
           theme={theme}
           onToggleTheme={() => setChoice(theme === "dark" ? "light" : "dark")}
           userName={userName}
+          userId={userId}
           companyId={activeCompanyId}
+          canViewActivity={can("accounting.report.view", permissions)}
           canSearchCustomers={can("sales.view", permissions)}
           canSearchVendors={can("purchase.view", permissions)}
           onUserMenu={() => setAccountMenuOpen((value) => !value)}

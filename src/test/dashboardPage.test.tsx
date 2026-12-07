@@ -611,4 +611,35 @@ describe("dashboard page", () => {
       screen.queryByRole("navigation", { name: "Quick actions" }),
     ).not.toBeInTheDocument();
   });
+
+  it("shows needs-tax-review attention items and links to parties", async () => {
+    stubDashboardMetrics({
+      attention_items: {
+        available: true,
+        value: [
+          { type: "needs_tax_review", document_id: "doc-1" },
+          { type: "needs_tax_review", document_id: "doc-2" },
+          { type: "other" },
+        ],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardPage
+          companyId="company-1"
+          permissions={["accounting.report.view", "party.view", "sales.view"]}
+          permissionsAvailable
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("link", { name: /Overdue invoices/ });
+    const attention = screen.getByRole("region", { name: "Needs attention" });
+    const taxReview = await within(attention).findByRole("link", {
+      name: /Documents needing tax review/,
+    });
+    expect(taxReview).toHaveAttribute("href", "/masters/parties");
+    expect(taxReview).toHaveTextContent("2");
+  });
 });

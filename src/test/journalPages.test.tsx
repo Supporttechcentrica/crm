@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   getCompanyProfile: vi.fn(),
   getCompanySellerSettings: vi.fn(),
   getPartyDataSource: vi.fn(),
+  getParty: vi.fn(),
   getPaymentDataSource: vi.fn(),
   listPaymentMethods: vi.fn(),
   listParties: vi.fn(),
@@ -43,11 +44,13 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   uploadDocument: vi.fn(),
   listDocuments: vi.fn(),
+  deleteDocument: vi.fn(),
   post: vi.fn(),
   deleteDraft: vi.fn(),
   generatePdfBlob: vi.fn(),
   downloadGeneratedPdf: vi.fn(),
   printHtmlDocument: vi.fn(),
+  downloadSavedDocument: vi.fn(),
   uploadGeneratedPdf: vi.fn(),
 }));
 
@@ -80,6 +83,7 @@ vi.mock("../features/sales/frontendPdf", async () => {
 });
 
 vi.mock("../features/sales/pdfUpload", () => ({
+  downloadSavedDocument: mocks.downloadSavedDocument,
   uploadGeneratedPdf: mocks.uploadGeneratedPdf,
 }));
 
@@ -184,6 +188,7 @@ const source = {
   update: mocks.update,
   uploadDocument: mocks.uploadDocument,
   listDocuments: mocks.listDocuments,
+  deleteDocument: mocks.deleteDocument,
   post: mocks.post,
   deleteDraft: mocks.deleteDraft,
 };
@@ -240,10 +245,9 @@ function CurrentRoute() {
 
 function renderAt(
   initialEntry: string,
-  permissions: Array<"accounting.view" | "accounting.manage"> = [
-    "accounting.view",
-    "accounting.manage",
-  ],
+  permissions: Array<
+    "accounting.view" | "accounting.manage" | "sales.manage"
+  > = ["accounting.view", "accounting.manage"],
 ) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
@@ -299,7 +303,7 @@ async function fillBalancedDraft(
   fireEvent.change(screen.getByLabelText(/^Narration/), {
     target: { value: "Cash opening journal" },
   });
-  fireEvent.change(screen.getByLabelText("Account for line 2"), {
+  fireEvent.change(screen.getByLabelText("Party for line 2"), {
     target: { value: secondAccountValue },
   });
   fireEvent.change(screen.getByLabelText("Debit for line 1"), {
@@ -330,7 +334,10 @@ beforeEach(() => {
   mocks.getCompanySellerSettings.mockResolvedValue({
     logo_data_uri: null,
   });
-  mocks.getPartyDataSource.mockResolvedValue({ list: mocks.listParties });
+  mocks.getPartyDataSource.mockResolvedValue({
+    list: mocks.listParties,
+    get: mocks.getParty,
+  });
   mocks.getPaymentDataSource.mockResolvedValue({
     paymentMethods: mocks.listPaymentMethods,
   });
@@ -394,6 +401,7 @@ beforeEach(() => {
       entryForInput(id, input),
   );
   mocks.uploadDocument.mockResolvedValue(undefined);
+  mocks.deleteDocument.mockResolvedValue(undefined);
   mocks.post.mockResolvedValue({
     responseStatus: 200,
     journal: {
@@ -419,6 +427,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("journal voucher list and permissions", () => {
@@ -479,6 +488,61 @@ describe("journal voucher list and permissions", () => {
       expect.any(AbortSignal),
     );
     expect(screen.getByRole("link", { name: "Create Voucher" })).toBeVisible();
+  });
+
+  it("searches vouchers by name and resets pagination", async () => {
+    renderAt("/accounting/journals?status=draft&page=2&per_page=50");
+    const search = await screen.findByRole("searchbox", {
+      name: "Search journal vouchers by name",
+    });
+    const filterButton = screen.getByRole("button", { name: "Filter" });
+    expect(filterButton).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(filterButton);
+    expect(screen.queryByLabelText("From date")).not.toBeInTheDocument();
+    fireEvent.click(filterButton);
+    expect(screen.getByLabelText("From date")).toBeInTheDocument();
+
+    search.focus();
+    fireEvent.change(search, { target: { value: "April adjustment" } });
+
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "company-1",
+        expect.objectContaining({
+          name: "April adjustment",
+          status: "draft",
+          page: 1,
+          per_page: 50,
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(search).toHaveFocus();
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "name=April+adjustment",
+    );
+    expect(screen.getByLabelText("Current route")).not.toHaveTextContent(
+      "page=2",
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear voucher name search" }),
+    );
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "company-1",
+        expect.objectContaining({
+          name: undefined,
+          status: "draft",
+          page: 1,
+          per_page: 50,
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(screen.getByLabelText("Current route")).not.toHaveTextContent(
+      "name=",
+    );
   });
 
   it("updates URL-backed filters and page-number pagination", async () => {
@@ -783,37 +847,36 @@ describe("journal voucher create and edit", () => {
     expect(mocks.listAccounts).not.toHaveBeenCalled();
   });
 
-  it("creates an asset account and selects it when editing a journal", async () => {
+  it("requires party selections when editing existing journal lines", async () => {
     renderAt("/accounting/journals/journal-1/edit");
     await screen.findByLabelText(/^Narration/);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Create asset account" }),
-    );
-    fireEvent.change(screen.getByLabelText("Account code"), {
-      target: { value: "1015" },
-    });
-    fireEvent.change(screen.getByLabelText("Account name"), {
-      target: { value: "Office Equipment" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
-
-    await waitFor(() =>
-      expect(mocks.createAccount).toHaveBeenCalledWith("company-1", {
-        code: "1015",
-        name: "Office Equipment",
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.getByLabelText("Account for line 2")).toHaveValue(
-        "account:new-asset-account",
-      ),
-    );
+    const firstLine = screen.getByLabelText("Party for line 1");
+    const secondLine = screen.getByLabelText("Party for line 2");
     expect(
-      screen
-        .getByLabelText("Account for line 2")
-        .querySelector('option[value="account:new-asset-account"]'),
-    ).toHaveTextContent("1015 - Office Equipment (asset)");
+      within(firstLine).queryByRole("group", { name: "Ledger accounts" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(secondLine).queryByRole("group", { name: "Ledger accounts" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create asset account" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(firstLine, {
+      target: { value: "party-customer:party-customer" },
+    });
+    fireEvent.change(secondLine, {
+      target: { value: "party-customer:party-customer" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    expect(mocks.update.mock.calls[0]?.[2].lines).toMatchObject([
+      { account_id: "sys-ar", party_id: "party-customer" },
+      { account_id: "sys-ar", party_id: "party-customer" },
+    ]);
+    expect(mocks.createAccount).not.toHaveBeenCalled();
   });
 
   it("loads active payment methods and saves the selected voucher method", async () => {
@@ -885,23 +948,22 @@ describe("journal voucher create and edit", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByLabelText("Account for line 2")
+          .getByLabelText("Party for line 2")
           .querySelector('option[value="party-customer:party-customer"]'),
       ).toBeInTheDocument(),
     );
-    expect(screen.getByLabelText("Account for line 1")).toHaveValue(
+    expect(screen.getByLabelText("Company for line 1")).toHaveValue(
       "company-ledger",
     );
     expect(
       screen
-        .getByLabelText("Account for line 2")
+        .getByLabelText("Party for line 2")
         .querySelector('option[value="account:income"]'),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Create asset account" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Party for line 2")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Account for line 2"), {
+    fireEvent.change(screen.getByLabelText("Party for line 2"), {
       target: { value: "party-customer:party-customer" },
     });
     await fillBalancedDraft("party-customer:party-customer");
@@ -929,13 +991,13 @@ describe("journal voucher create and edit", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it("retries failed account and financial-year lookups", async () => {
+  it("retries failed journal setup lookups", async () => {
     mocks.listAccounts.mockRejectedValueOnce(
       new ApiError({ status: 503, message: "Account data is unavailable." }),
     );
     renderAt("/accounting/journals/new");
     const retryButton = await screen.findByRole("button", {
-      name: "Reload account and year data",
+      name: "Reload journal setup",
     });
     const accountAlert = retryButton.closest<HTMLElement>('[role="alert"]');
     if (!accountAlert) {
@@ -977,6 +1039,16 @@ describe("journal voucher create and edit", () => {
       }),
     );
     expect(await screen.findByText("Server totals")).toBeVisible();
+    await within(screen.getByLabelText("Party for line 1")).findByRole(
+      "option",
+      { name: "Acme Customer (Customer)" },
+    );
+    fireEvent.change(screen.getByLabelText("Party for line 1"), {
+      target: { value: "party-customer:party-customer" },
+    });
+    fireEvent.change(screen.getByLabelText("Party for line 2"), {
+      target: { value: "party-customer:party-customer" },
+    });
 
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Updated narration" },
@@ -991,13 +1063,26 @@ describe("journal voucher create and edit", () => {
     expect(updatePayload).toMatchObject({
       name: "Updated name",
       narration: "Updated narration",
-      lines: expect.any(Array),
+      lines: [
+        { account_id: "sys-ar", party_id: "party-customer" },
+        { account_id: "sys-ar", party_id: "party-customer" },
+      ],
     });
   });
 
   it("saves edits before posting an existing draft", async () => {
     renderAt("/accounting/journals/journal-1/edit");
     await screen.findByLabelText(/^Narration/);
+    await within(screen.getByLabelText("Party for line 1")).findByRole(
+      "option",
+      { name: "Acme Customer (Customer)" },
+    );
+    fireEvent.change(screen.getByLabelText("Party for line 1"), {
+      target: { value: "party-customer:party-customer" },
+    });
+    fireEvent.change(screen.getByLabelText("Party for line 2"), {
+      target: { value: "party-customer:party-customer" },
+    });
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Updated before posting" },
     });
@@ -1049,7 +1134,7 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Unbalanced draft" },
     });
-    fireEvent.change(screen.getByLabelText("Account for line 2"), {
+    fireEvent.change(screen.getByLabelText("Party for line 2"), {
       target: { value: "party-customer:party-customer" },
     });
     fireEvent.change(screen.getByLabelText("Debit for line 1"), {
@@ -1192,9 +1277,13 @@ describe("journal voucher create and edit", () => {
     await fillBalancedDraft();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(
-      (await screen.findAllByText("Select an active account.")).length,
+      (
+        await screen.findAllByText(
+          "Review the company or party selection for this line.",
+        )
+      ).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByLabelText("Account for line 1")).toHaveAttribute(
+    expect(screen.getByLabelText("Company for line 1")).toHaveAttribute(
       "aria-invalid",
       "true",
     );
@@ -1271,6 +1360,12 @@ describe("journal voucher create and edit", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     renderAt("/accounting/journals/journal-1/edit");
     await screen.findByLabelText(/^Narration/);
+    fireEvent.change(screen.getByLabelText("Party for line 1"), {
+      target: { value: "party-customer:party-customer" },
+    });
+    fireEvent.change(screen.getByLabelText("Party for line 2"), {
+      target: { value: "party-customer:party-customer" },
+    });
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Unsaved edit" },
     });
@@ -1334,20 +1429,18 @@ describe("journal voucher create and edit", () => {
     ).toHaveAttribute("href", "/accounting/journals");
   });
 
-  it("shows the account page cap and supports adding, duplicating, and removing lines", async () => {
+  it("shows a setup warning and supports adding, duplicating, and removing lines", async () => {
     mocks.listAccounts.mockResolvedValueOnce({ data: accounts, capped: true });
     renderAt("/accounting/journals/new");
     expect(
-      await screen.findByText(/Only the first 10 pages of active accounts/),
+      await screen.findByText(/Some journal setup records may be unavailable/),
     ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Add line" }));
-    expect(screen.getByLabelText("Account for line 3")).toBeInTheDocument();
+    expect(screen.getByLabelText("Party for line 3")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Duplicate line 3" }));
-    expect(screen.getByLabelText("Account for line 4")).toBeInTheDocument();
+    expect(screen.getByLabelText("Party for line 4")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove line 4" }));
-    expect(
-      screen.queryByLabelText("Account for line 4"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Party for line 4")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove line 3" }));
     expect(
       screen.getByRole("button", { name: "Remove line 1" }),
@@ -1365,6 +1458,32 @@ describe("journal voucher details", () => {
       screen.getByRole("region", { name: "Loading journal voucher detail" }),
     ).toHaveAttribute("aria-busy", "true");
     expect(document.querySelector(".jv-skeleton-line")).toBeInTheDocument();
+  });
+
+  it("shows the linked party instead of its account label", async () => {
+    mocks.get.mockResolvedValueOnce({
+      ...baseEntry,
+      lines: baseEntry.lines.map((line, index) =>
+        index === 1
+          ? {
+              ...line,
+              account: accounts[4],
+              party_id: "party-vendor-1",
+              party: {
+                id: "party-vendor-1",
+                display_name: "C.B.S Enterprises",
+                type: "vendor",
+              },
+              display_account_name: "C.B.S Enterprises",
+            }
+          : line,
+      ),
+    });
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+
+    expect(await screen.findByText("C.B.S Enterprises")).toBeVisible();
+    expect(screen.queryByText("Trade payables")).not.toBeInTheDocument();
+    expect(screen.queryByText("SYS-AP")).not.toBeInTheDocument();
   });
 
   it("shows uploaded attachments but hides generated PDFs from supporting documents", async () => {
@@ -1402,6 +1521,9 @@ describe("journal voucher details", () => {
     expect(
       screen.queryByText("Receipt PDF RCPT/26-27/0012"),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Add supporting documents"),
+    ).not.toBeInTheDocument();
     expect(mocks.listDocuments).toHaveBeenCalledWith(
       "company-1",
       "journal-1",
@@ -1409,12 +1531,248 @@ describe("journal voucher details", () => {
     );
   });
 
+  it("uploads multiple attachments individually and offers camera capture", async () => {
+    renderAt("/accounting/journals/journal-1", [
+      "accounting.view",
+      "accounting.manage",
+      "sales.manage",
+    ]);
+    await screen.findByRole("heading", { name: "Supporting documents" });
+    const cameraInput = screen.getByLabelText("Take supporting document photo");
+    expect(cameraInput).toHaveAttribute("capture", "environment");
+    expect(cameraInput).toHaveAttribute("accept", "image/jpeg,image/png");
+
+    const files = [
+      new File(["pdf"], "supporting.pdf", { type: "application/pdf" }),
+      new File(["image"], "supporting.png", { type: "image/png" }),
+    ];
+    fireEvent.change(screen.getByLabelText("Add supporting documents"), {
+      target: { files },
+    });
+
+    expect(await screen.findByText("2 documents uploaded.")).toBeVisible();
+    expect(mocks.uploadDocument).toHaveBeenNthCalledWith(
+      1,
+      "company-1",
+      "journal-1",
+      files[0],
+    );
+    expect(mocks.uploadDocument).toHaveBeenNthCalledWith(
+      2,
+      "company-1",
+      "journal-1",
+      files[1],
+    );
+    expect(mocks.uploadDocument.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.uploadDocument.mock.invocationCallOrder[1]!,
+    );
+  });
+
+  it("explains the backend delete permission limitation to accounting-only users", async () => {
+    mocks.listDocuments.mockResolvedValueOnce([
+      {
+        id: "document-accounting-only",
+        title: "Existing evidence",
+        file_name: "evidence.pdf",
+      },
+    ]);
+    renderAt("/accounting/journals/journal-1", [
+      "accounting.view",
+      "accounting.manage",
+    ]);
+
+    expect(await screen.findByText("Existing evidence")).toBeVisible();
+    expect(
+      document.querySelector(".jv-document-permission-note"),
+    ).toHaveTextContent("sales.manage");
+    expect(screen.getByLabelText("Add supporting documents")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("reports when a replacement uploads but deleting the old attachment fails", async () => {
+    const original = {
+      id: "document-original",
+      title: "Original schedule",
+      file_name: "original.pdf",
+    };
+    const replacement = {
+      id: "document-replacement",
+      title: "Revised schedule",
+      file_name: "replacement.pdf",
+    };
+    mocks.listDocuments
+      .mockResolvedValueOnce([original])
+      .mockResolvedValueOnce([original, replacement]);
+    mocks.deleteDocument.mockRejectedValueOnce(
+      new ApiError({ status: 403, message: "You do not have permission." }),
+    );
+    renderAt("/accounting/journals/journal-1", [
+      "accounting.view",
+      "accounting.manage",
+      "sales.manage",
+    ]);
+    await screen.findByRole("heading", { name: "Supporting documents" });
+
+    const row = (await screen.findByText("Original schedule")).closest("li");
+    expect(row).not.toBeNull();
+    fireEvent.click(within(row!).getByRole("button", { name: "Edit" }));
+    fireEvent.change(
+      within(row!).getByLabelText("Replacement file for Original schedule"),
+      {
+        target: {
+          files: [
+            new File(["replacement"], "replacement.pdf", {
+              type: "application/pdf",
+            }),
+          ],
+        },
+      },
+    );
+    fireEvent.change(within(row!).getByLabelText("Document title"), {
+      target: { value: "Revised schedule" },
+    });
+    fireEvent.click(
+      within(row!).getByRole("button", { name: "Replace attachment" }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "replacement was uploaded, but the existing attachment could not be deleted",
+    );
+    expect(alert).toHaveTextContent("Both files may now be attached.");
+    expect(mocks.uploadDocument).toHaveBeenCalledWith(
+      "company-1",
+      "journal-1",
+      expect.any(File),
+      "Revised schedule",
+    );
+    expect(mocks.deleteDocument).toHaveBeenCalledWith(
+      "company-1",
+      "document-original",
+    );
+    expect(await screen.findByText("Revised schedule")).toBeVisible();
+    expect(screen.getByText("Original schedule")).toBeVisible();
+  });
+
+  it("deletes an existing attachment after confirmation", async () => {
+    mocks.listDocuments
+      .mockResolvedValueOnce([
+        {
+          id: "document-delete",
+          title: "Old evidence",
+          file_name: "old.pdf",
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    renderAt("/accounting/journals/journal-1", [
+      "accounting.view",
+      "accounting.manage",
+      "sales.manage",
+    ]);
+    await screen.findByRole("heading", { name: "Supporting documents" });
+
+    const row = (await screen.findByText("Old evidence")).closest("li");
+    expect(row).not.toBeNull();
+    fireEvent.click(within(row!).getByRole("button", { name: "Delete" }));
+
+    expect(
+      await screen.findByText("Supporting document deleted."),
+    ).toBeVisible();
+    expect(mocks.deleteDocument).toHaveBeenCalledWith(
+      "company-1",
+      "document-delete",
+    );
+    expect(window.confirm).toHaveBeenCalledWith(
+      'Delete "Old evidence"? This removes the attachment from the journal voucher.',
+    );
+  });
+
+  it("previews supporting image documents and releases the preview URL on close", async () => {
+    const createObjectUrl = vi.fn(() => "blob:journal-preview");
+    const revokeObjectUrl = vi.fn();
+    vi.stubGlobal("URL", {
+      createObjectURL: createObjectUrl,
+      revokeObjectURL: revokeObjectUrl,
+    });
+    mocks.listDocuments.mockResolvedValueOnce([
+      {
+        id: "document-image",
+        title: "Bill image",
+        file_name: "bill.png",
+        mime_type: "image/png",
+        size: 1024,
+      },
+    ]);
+    mocks.downloadSavedDocument.mockResolvedValueOnce(
+      new Blob(["image-data"], { type: "image/png" }),
+    );
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+
+    expect(await screen.findByText("1 attachment")).toBeVisible();
+    expect(screen.getByText("1 KB")).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "View" }));
+
+    const preview = await screen.findByRole("dialog", {
+      name: "Bill image",
+    });
+    expect(
+      within(preview).getByRole("img", { name: "Preview of bill.png" }),
+    ).toHaveAttribute("src", "blob:journal-preview");
+    expect(mocks.downloadSavedDocument).toHaveBeenCalledWith(
+      "company-1",
+      "document-image",
+    );
+
+    fireEvent.click(
+      within(preview).getByRole("button", { name: "Close document preview" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:journal-preview");
+  });
+
   it("downloads and uploads a journal PDF", async () => {
+    mocks.getParty.mockResolvedValue({
+      id: "party-vendor-1",
+      type: "vendor",
+      display_name: "C.B.S Enterprises",
+      legal_name: "C.B.S Enterprises Private Limited",
+      gstin: "27ABCDE1234F1Z5",
+      phone: "+91 22 1234 5678",
+      email: "accounts@example.test",
+      state_code: "MH",
+      is_active: true,
+      addresses: [
+        {
+          type: "billing",
+          name: "Accounts",
+          address_line1: "12 Supplier Road",
+          address_line2: "Floor 2",
+          city: "Mumbai",
+          state_code: "MH",
+          postal_code: "400001",
+          country: "India",
+        },
+      ],
+    });
     mocks.get.mockResolvedValueOnce({
       ...baseEntry,
       status: "posted",
       document_number: "JV-2026-27-000001",
-      lines: [baseEntry.lines[0], baseEntry.lines[1]],
+      lines: [
+        baseEntry.lines[0],
+        {
+          ...baseEntry.lines[1],
+          account_id: accounts[4].id,
+          party_id: "party-vendor-1",
+          account: accounts[4],
+          party: {
+            id: "party-vendor-1",
+            display_name: "C.B.S Enterprises",
+            type: "vendor",
+          },
+        },
+      ],
     });
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
 
@@ -1432,8 +1790,17 @@ describe("journal voucher details", () => {
     expect(mocks.generatePdfBlob).toHaveBeenCalledWith(
       expect.stringContaining("27ABCDE1234F1Z5"),
     );
-    expect(mocks.downloadGeneratedPdf).not.toHaveBeenCalled();
+    expect(mocks.getParty).toHaveBeenCalledWith("company-1", "party-vendor-1");
     const [voucherHtml] = mocks.generatePdfBlob.mock.calls[0] as [string];
+    expect(voucherHtml).toContain("Voucher Name");
+    expect(voucherHtml).toContain("Opening journal");
+    expect(voucherHtml).toContain("C.B.S Enterprises Private Limited");
+    expect(voucherHtml).toContain("accounts@example.test");
+    expect(voucherHtml).toContain("+91 22 1234 5678");
+    expect(voucherHtml).toContain("12 Supplier Road");
+    expect(voucherHtml).toContain("Floor 2");
+    expect(voucherHtml).toContain("Mumbai");
+    expect(mocks.downloadGeneratedPdf).not.toHaveBeenCalled();
     expect(mocks.printHtmlDocument).toHaveBeenCalledWith(voucherHtml);
     expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
       "company-1",
@@ -1490,8 +1857,8 @@ describe("journal voucher details", () => {
       "/centrica-one-logo.png",
     );
     expect(
-      await screen.findByText("Centrica One Finance Limited"),
-    ).toBeVisible();
+      (await screen.findAllByText("Centrica One Finance Limited")).length,
+    ).toBeGreaterThan(1);
     expect(
       screen.getByText("12 Finance Street, MH 400001"),
     ).toBeInTheDocument();
@@ -1730,7 +2097,10 @@ describe("journal voucher details", () => {
       ],
     });
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
-    expect(await screen.findByText("another-missing-account")).toBeVisible();
+    expect(await screen.findByText("No party linked")).toBeVisible();
+    expect(
+      screen.queryByText("another-missing-account"),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
     expect(screen.queryByText("Prepared by")).not.toBeInTheDocument();
     expect(

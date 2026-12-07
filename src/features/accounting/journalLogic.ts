@@ -181,6 +181,7 @@ export function validateJournalDraft(
   financialYears: JournalFinancialYear[],
   requireBalance = false,
   activePaymentMethods?: readonly string[],
+  companyAccountId?: string,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   const selectedYear = financialYears.find(
@@ -225,8 +226,15 @@ export function validateJournalDraft(
 
   draft.lines.forEach((line, index) => {
     const prefix = `lines.${index}`;
-    if (!line.account_id || !selectableAccounts.has(line.account_id)) {
-      errors[`${prefix}.account_id`] = "Select an active, non-group account.";
+    const isCompanyLine =
+      index === 0 &&
+      (companyAccountId === undefined || line.account_id === companyAccountId);
+    if (!isCompanyLine && !line.party_id?.trim()) {
+      errors[`${prefix}.account_id`] = "Select a customer or vendor.";
+    } else if (!line.account_id || !selectableAccounts.has(line.account_id)) {
+      errors[`${prefix}.account_id`] = isCompanyLine
+        ? "Company journal setup is unavailable."
+        : "Choose another customer or vendor.";
     }
 
     const debit = parseMoneyToMinorUnits(line.debit);

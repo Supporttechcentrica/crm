@@ -97,6 +97,142 @@ describe("Party masters", () => {
     await user.click(await screen.findByRole("button", { name: "Next" }));
   });
 
+  it("shows customer numbers, sorting options, and confirms role deletion", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/masters/customers"]}>
+        <Routes>
+          <Route
+            path="/masters/customers"
+            element={
+              <PartyListPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+                partyType="customer"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("columnheader", { name: "Customer ID" }),
+    ).toBeVisible();
+    expect(screen.getAllByRole("columnheader")[0]).toHaveTextContent(
+      "Customer ID",
+    );
+    const customerNumberLink = within(screen.getAllByRole("row")[1]).getByRole(
+      "link",
+      { name: "CUSTOMER-0064" },
+    );
+    expect(customerNumberLink).toHaveAttribute(
+      "href",
+      "/masters/parties/fake-party-64",
+    );
+    expect(customerNumberLink).toBeVisible();
+
+    const sortButton = screen.getByRole("button", { name: /Sort By/ });
+    await user.hover(sortButton);
+    expect(screen.getByRole("menuitemradio", { name: "Latest" })).toBeVisible();
+    await user.unhover(sortButton);
+    await user.click(sortButton);
+    await user.click(screen.getByRole("menuitemradio", { name: "Oldest" }));
+    await waitFor(() => {
+      expect(
+        within(screen.getAllByRole("row")[1]).getByText("CUSTOMER-0001"),
+      ).toBeVisible();
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "Delete Acme Retail" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "This archives this customer record.",
+    );
+    await user.click(screen.getByRole("button", { name: "Delete customer" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByText("Customer deleted successfully.")).toBeVisible();
+    });
+  });
+
+  it("shows vendor numbers in the vendor table", async () => {
+    render(
+      <MemoryRouter initialEntries={["/masters/vendors"]}>
+        <Routes>
+          <Route
+            path="/masters/vendors"
+            element={
+              <PartyListPage
+                permissions={["party.view"]}
+                companyId="C-101"
+                partyType="vendor"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("columnheader", { name: "Vendor ID" }),
+    ).toBeVisible();
+    expect(screen.getAllByRole("columnheader")[0]).toHaveTextContent(
+      "Vendor ID",
+    );
+    const vendorNumberLink = within(screen.getAllByRole("row")[1]).getByRole(
+      "link",
+      { name: "VENDOR-0002" },
+    );
+    expect(vendorNumberLink).toHaveAttribute(
+      "href",
+      "/masters/parties/fake-party-2",
+    );
+    expect(vendorNumberLink).toBeVisible();
+  });
+
+  it("deletes the current role from a customer/vendor profile", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/masters/parties/fake-party-3",
+            state: { partyRole: "customer" },
+          },
+        ]}
+      >
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("heading", { name: "Sample both Pvt Ltd 03" });
+    await user.click(
+      screen.getByRole("button", {
+        name: "Delete customer Sample both Pvt Ltd 03",
+      }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "This removes the customer role from this record.",
+    );
+    await user.click(screen.getByRole("button", { name: "Delete customer" }));
+    await waitFor(() => {
+      expect(screen.getByText("Vendor", { exact: true })).toBeVisible();
+      expect(screen.getByText("Customer deleted successfully.")).toBeVisible();
+    });
+  });
+
   it("shows a readable 404 for an unknown party", async () => {
     render(
       <MemoryRouter initialEntries={["/masters/parties/missing"]}>

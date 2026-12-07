@@ -82,6 +82,7 @@ function balancedDraft(): JournalDraft {
       {
         rowId: "row-2",
         account_id: "income",
+        party_id: "vendor-1",
         description: "",
         debit: "0.00",
         credit: "0.10",
@@ -199,7 +200,7 @@ describe("journal voucher money, date, and draft logic", () => {
     });
   });
 
-  it("rejects missing headers, invalid dates, line counts, and non-selectable accounts", () => {
+  it("requires a party for every non-company line and rejects invalid setup", () => {
     const draft = balancedDraft();
     const missingHeader = {
       ...draft,
@@ -218,10 +219,23 @@ describe("journal voucher money, date, and draft logic", () => {
         entry_date: "Enter a valid entry date.",
         name: "Enter a voucher name.",
         narration: "Enter a narration.",
-        "lines.0.account_id": "Select an active, non-group account.",
-        "lines.1.account_id": "Select an active, non-group account.",
+        "lines.0.account_id": "Company journal setup is unavailable.",
+        "lines.1.account_id": "Choose another customer or vendor.",
       },
     );
+    expect(
+      validateJournalDraft(
+        {
+          ...draft,
+          lines: [draft.lines[0]!, { ...draft.lines[1]!, party_id: "" }],
+        },
+        accounts,
+        [year],
+        false,
+        undefined,
+        "cash",
+      )["lines.1.account_id"],
+    ).toBe("Select a customer or vendor.");
     expect(
       validateJournalDraft({ ...draft, lines: [draft.lines[0]!] }, accounts, [
         year,
@@ -327,6 +341,7 @@ describe("journal voucher money, date, and draft logic", () => {
         },
         {
           account_id: "income",
+          party_id: "vendor-1",
           description: undefined,
           debit: "0.00",
           credit: "0.10",

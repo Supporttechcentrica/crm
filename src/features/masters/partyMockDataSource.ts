@@ -18,6 +18,14 @@ function makeMockParties(): Party[] {
   return Array.from({ length: 64 }, (_, index) => ({
     id: `fake-party-${index + 1}`,
     type: types[index % types.length],
+    customer_number:
+      types[index % types.length] !== "vendor"
+        ? `CUSTOMER-${String(index + 1).padStart(4, "0")}`
+        : null,
+    vendor_number:
+      types[index % types.length] !== "customer"
+        ? `VENDOR-${String(index + 1).padStart(4, "0")}`
+        : null,
     display_name:
       index === 0
         ? "Acme Retail"
@@ -51,6 +59,18 @@ export class MockPartyDataSource implements PartyDataSource {
     if (params.type) rows = rows.filter((party) => party.type === params.type);
     if (params.is_active !== undefined)
       rows = rows.filter((party) => party.is_active === params.is_active);
+    if (params.sort) {
+      const newestFirst = ["latest", "descending", "desc"].includes(
+        params.sort,
+      );
+      rows.sort((left, right) => {
+        const leftSequence = Number(left.id.match(/\d+$/)?.[0] ?? 0);
+        const rightSequence = Number(right.id.match(/\d+$/)?.[0] ?? 0);
+        return newestFirst
+          ? rightSequence - leftSequence
+          : leftSequence - rightSequence;
+      });
+    }
     const total = rows.length;
     const lastPage = Math.max(1, Math.ceil(total / params.per_page));
     const page = Math.min(params.page, lastPage);
@@ -77,6 +97,14 @@ export class MockPartyDataSource implements PartyDataSource {
     const party: Party = {
       id: `mock-party-${parties.length + 1}`,
       type: input.type,
+      customer_number:
+        input.type !== "vendor"
+          ? `CUSTOMER-${String(parties.length + 1).padStart(4, "0")}`
+          : null,
+      vendor_number:
+        input.type !== "customer"
+          ? `VENDOR-${String(parties.length + 1).padStart(4, "0")}`
+          : null,
       display_name: input.display_name,
       legal_name: input.legal_name ?? null,
       gstin: input.gstin ?? null,
@@ -103,6 +131,26 @@ export class MockPartyDataSource implements PartyDataSource {
 
   async archive(_companyId: string, id: string): Promise<void> {
     await this.update(_companyId, id, { is_active: false });
+  }
+
+  async deleteCustomer(_companyId: string, id: string): Promise<void> {
+    this.deleteRole(id, "customer");
+  }
+
+  async deleteVendor(_companyId: string, id: string): Promise<void> {
+    this.deleteRole(id, "vendor");
+  }
+
+  private deleteRole(id: string, role: "customer" | "vendor"): void {
+    const index = parties.findIndex((party) => party.id === id);
+    if (index < 0) throw new Error("404");
+    const party = parties[index];
+    parties[index] =
+      party.type === "both"
+        ? role === "customer"
+          ? { ...party, type: "vendor", customer_number: null }
+          : { ...party, type: "customer", vendor_number: null }
+        : { ...party, is_active: false };
   }
 
   async restore(_companyId: string, id: string): Promise<Party> {

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { TopbarNotifications } from "./TopbarNotifications";
 import { TopbarInvoiceSearch } from "./TopbarInvoiceSearch";
 import "./topbar.css";
 
@@ -19,7 +20,9 @@ type Props = {
   theme: "light" | "dark";
   onToggleTheme: () => void;
   userName: string;
+  userId?: string;
   companyId: string;
+  canViewActivity?: boolean;
   canSearchCustomers: boolean;
   canSearchVendors: boolean;
   onUserMenu?: () => void;
@@ -181,7 +184,9 @@ export function AppTopbar({
   theme,
   onToggleTheme,
   userName,
+  userId,
   companyId,
+  canViewActivity = false,
   canSearchCustomers,
   canSearchVendors,
   onUserMenu,
@@ -237,6 +242,13 @@ export function AppTopbar({
           activeCompanyId={activeCompanyId}
           onCompanyChange={onCompanyChange}
         />
+        {canViewActivity && userId && companyId ? (
+          <TopbarNotifications
+            key={`${userId}:${companyId}`}
+            userId={userId}
+            companyId={companyId}
+          />
+        ) : null}
         <button
           type="button"
           className="topbar-icon-button"

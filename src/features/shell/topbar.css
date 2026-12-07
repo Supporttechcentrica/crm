@@ -450,6 +450,209 @@ button.topbar-user:hover {
   height: 19px;
 }
 
+.topbar-notifications {
+  position: relative;
+  flex: none;
+}
+
+.topbar-notifications::after {
+  position: absolute;
+  top: var(--tb-control);
+  right: 0;
+  width: min(360px, calc(100vw - 24px));
+  height: 8px;
+  content: "";
+}
+
+.topbar-notifications-button {
+  position: relative;
+}
+
+.topbar-notifications-badge {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding: 0 4px;
+  border: 1px solid var(--color-surface);
+  border-radius: 999px;
+  color: var(--color-on-accent);
+  background: var(--color-accent-strong);
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-notifications-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 35;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(60vh, 480px);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: 0 16px 36px -12px rgb(18 24 33 / 28%);
+  scrollbar-color:
+    color-mix(in srgb, var(--color-border-strong) 72%, var(--color-muted))
+    var(--color-surface);
+  scrollbar-width: thin;
+}
+
+.topbar-notifications-panel::-webkit-scrollbar {
+  width: 8px;
+}
+
+.topbar-notifications-panel::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: var(--color-surface);
+}
+
+.topbar-notifications-panel::-webkit-scrollbar-thumb {
+  border: 2px solid var(--color-surface);
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--color-border-strong) 72%,
+    var(--color-muted)
+  );
+}
+
+.topbar-notifications-panel::-webkit-scrollbar-thumb:hover {
+  background: var(--color-accent-strong);
+}
+
+.topbar-notifications-panel[hidden] {
+  display: none;
+}
+
+:root[data-theme="dark"] .topbar-notifications-panel {
+  box-shadow: 0 16px 36px -12px rgb(0 0 0 / 60%);
+}
+
+.topbar-notifications-panel:focus {
+  outline: none;
+}
+
+.topbar-notifications-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.topbar-notifications-header h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.topbar-notifications-header p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.topbar-notifications-state {
+  margin: 0;
+  padding: 16px;
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.topbar-notifications-state p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.topbar-notifications-retry {
+  min-height: 36px;
+  margin-top: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.topbar-notifications-retry:hover {
+  background: var(--color-surface-muted);
+}
+
+.topbar-notifications-retry:focus-visible,
+.topbar-notifications-list a:focus-visible {
+  outline: 2px solid var(--color-accent-strong);
+  outline-offset: 2px;
+}
+
+.topbar-notifications-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topbar-notifications-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.topbar-notifications-list article {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+}
+
+.topbar-notifications-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.topbar-notifications-copy a,
+.topbar-notifications-copy strong {
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.topbar-notifications-copy a:hover {
+  color: var(--color-accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.topbar-notifications-copy p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.topbar-notifications-list time {
+  flex: none;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .topbar-user {
   gap: 10px;
   padding: 0 14px 0 7px;
@@ -569,11 +772,12 @@ button.topbar-user:hover {
     order: 1;
     width: auto;
     flex: 1;
+    gap: 6px;
     justify-content: flex-end;
   }
 
   .topbar-company {
-    max-width: min(56vw, 280px);
+    max-width: min(46vw, 220px);
   }
 
   .topbar-menu {

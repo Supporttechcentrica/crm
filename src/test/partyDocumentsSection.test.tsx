@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -146,5 +146,129 @@ describe("Party documents section", () => {
       within(drawer).getByLabelText("Reason for backdating"),
     ).toBeRequired();
     expect(source.upload).not.toHaveBeenCalled();
+  });
+
+  it("opens a document preview from the action list", async () => {
+    const user = userEvent.setup();
+    source.download.mockResolvedValue(
+      new Blob(["pdf"], { type: "application/pdf" }),
+    );
+    render(
+      <PartyDocumentsSection
+        party={party}
+        companyId="company-1"
+        permissions={["party.view"]}
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "View doc" }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "bill.pdf" }),
+    ).toBeVisible();
+  });
+
+  it("does not offer entry for agreements or KYC documents", async () => {
+    source.list.mockResolvedValue({
+      data: [
+        { ...document, type: "agreement" },
+        {
+          ...document,
+          id: "doc-kyc",
+          type: "other",
+          category: "kyc",
+          kyc_type: "pan",
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 10,
+      total: 2,
+    });
+    render(
+      <PartyDocumentsSection
+        party={party}
+        companyId="company-1"
+        permissions={["party.manage", "purchase.manage"]}
+      />,
+    );
+
+    await screen.findByText("KYC · pan");
+    expect(screen.queryByRole("button", { name: "Enter bill" })).toBeNull();
+    expect(source.enter).not.toHaveBeenCalled();
+  });
+
+  it("requires taxable amount for a GST rate and reports pending approval", async () => {
+    const user = userEvent.setup();
+    source.enter.mockResolvedValue({ document, responseStatus: 202 });
+    render(
+      <PartyDocumentsSection
+        party={{ ...party, state_code: "27" }}
+        companyId="company-1"
+        permissions={["party.manage", "purchase.manage"]}
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Enter bill" }));
+    const drawer = screen.getByRole("dialog", { name: "Enter bill" });
+    await user.type(within(drawer).getByLabelText("GST rate"), "18");
+    await user.click(
+      within(drawer).getByRole("button", { name: "Enter bill" }),
+    );
+
+    expect(
+      within(drawer).getByText(
+        "Taxable amount is required when a GST rate is provided.",
+      ),
+    ).toBeVisible();
+    expect(source.enter).not.toHaveBeenCalled();
+
+    await user.type(within(drawer).getByLabelText(/Taxable amount/), "1000");
+    await user.click(
+      within(drawer).getByRole("button", { name: "Enter bill" }),
+    );
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Pending approval. This bill is not included in totals yet.",
+    );
+    expect(source.enter).toHaveBeenCalledWith(
+      "party-1",
+      "doc-1",
+      expect.objectContaining({
+        taxable_amount: "1000",
+        gst_rate: "18",
+        place_of_supply: "27",
+      }),
+    );
+  });
+
+  it("requires an accounting direction for both-role parties and refreshes the overview", async () => {
+    const user = userEvent.setup();
+    const onAccountingChange = vi.fn();
+    source.enter.mockResolvedValue({ document, responseStatus: 200 });
+    render(
+      <PartyDocumentsSection
+        party={{ ...party, type: "both" }}
+        companyId="company-1"
+        permissions={["party.manage", "purchase.manage"]}
+        onAccountingChange={onAccountingChange}
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Enter bill" }));
+    const drawer = screen.getByRole("dialog", { name: "Enter bill" });
+    const direction = within(drawer).getByLabelText("Accounting direction");
+    expect(direction).toBeRequired();
+    await user.selectOptions(direction, "purchase");
+    await user.click(
+      within(drawer).getByRole("button", { name: "Enter bill" }),
+    );
+
+    await waitFor(() => expect(onAccountingChange).toHaveBeenCalledOnce());
+    expect(source.enter).toHaveBeenCalledWith(
+      "party-1",
+      "doc-1",
+      expect.objectContaining({ accounting_direction: "purchase" }),
+    );
   });
 });

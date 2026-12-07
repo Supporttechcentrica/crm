@@ -973,7 +973,10 @@ describe("frontend GST document PDFs", () => {
     expect(balanced).toContain("Issued at");
     expect(balanced).not.toContain("Posted by");
     expect(balanced).not.toContain("Posted at");
-    expect(balanced).toContain("<th>Account</th>");
+    expect(balanced).toContain("<th>Party / company</th>");
+    expect(balanced).toContain("No party linked");
+    expect(balanced).not.toContain("<td>Accounts Receivable</td>");
+    expect(balanced).not.toContain("<td>Sales</td>");
     expect(balanced).toContain(
       '<div class="fact"><span class="label">Journal Voucher#:</span><strong>JV-1TC/2026-27/001</strong></div>',
     );
@@ -1002,5 +1005,86 @@ describe("frontend GST document PDFs", () => {
         "C-1",
       ),
     ).toThrow("unbalanced journal");
+  });
+
+  it("includes the voucher name and available vendor profile in the PDF", () => {
+    const html = buildJournalVoucherPdfHtml(
+      {
+        document: {
+          document_type: "journal_voucher",
+          document_number: "JV-1TC/2026-27/001",
+          name: "Supplier payment",
+          entry_date: "2026-04-02",
+          financial_year: { name: "2026-27" },
+          narration: "Supplier payment",
+          status: "posted",
+          lines: [
+            {
+              account_id: "cash",
+              debit: "100.00",
+              credit: "0.00",
+              account: { type: "asset" },
+            },
+            {
+              account_id: "payables",
+              party_id: "vendor-1",
+              display_account_name: "Acme Supplies",
+              debit: "0.00",
+              credit: "100.00",
+              account: {
+                code: "SYS-AP",
+                name: "Trade payables",
+                type: "liability",
+              },
+              party: {
+                id: "vendor-1",
+                display_name: "Acme Supplies",
+                type: "vendor",
+              },
+            },
+          ],
+        },
+      },
+      {},
+      "C-1",
+      [
+        {
+          id: "vendor-1",
+          type: "vendor",
+          display_name: "Acme Supplies",
+          legal_name: "Acme Supplies Private Limited",
+          gstin: "27ABCDE1234F1Z5",
+          phone: "+91 22 1234 5678",
+          email: "accounts@acme.example",
+          state_code: "MH",
+          addresses: [
+            {
+              type: "billing",
+              name: "Accounts",
+              address_line1: "12 Supplier Road",
+              address_line2: "Floor 2",
+              city: "Mumbai",
+              state_code: "MH",
+              postal_code: "400001",
+              country: "India",
+            },
+          ],
+        },
+      ],
+    );
+
+    expect(html).toContain("Supplier payment");
+    expect(html).toContain("<td>Acme Supplies</td>");
+    expect(html).not.toContain("SYS-AP - Trade payables");
+    expect(html).not.toContain("Trade payables");
+    expect(html).toContain("Acme Supplies Private Limited");
+    expect(html).toContain("27ABCDE1234F1Z5");
+    expect(html).toContain("+91 22 1234 5678");
+    expect(html).toContain("accounts@acme.example");
+    expect(html).toContain("State code");
+    expect(html).toContain(
+      "12 Supplier Road, Floor 2, Mumbai, MH, 400001, India",
+    );
+    expect(html).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
   });
 });

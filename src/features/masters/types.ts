@@ -14,6 +14,8 @@ export type PartyAddress = {
 export type Party = {
   id: string;
   type: PartyType;
+  customer_number?: string | null;
+  vendor_number?: string | null;
   display_name: string;
   legal_name?: string | null;
   gstin?: string | null;

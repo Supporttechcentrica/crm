@@ -175,7 +175,11 @@ export class MockJournalDataSource implements JournalDataSource {
     params: JournalListParams,
   ): Promise<JournalPage> {
     const from = (params.page - 1) * params.per_page;
+    const name = params.name?.trim().toLowerCase();
     const rows = journals.filter((journal) => {
+      if (name && !(journal.name ?? "").toLowerCase().includes(name)) {
+        return false;
+      }
       if (
         params.financial_year_id &&
         journal.financial_year_id !== params.financial_year_id
@@ -290,7 +294,7 @@ export class MockJournalDataSource implements JournalDataSource {
       throw new ApiError({ status: 422, message: fileError });
     }
     const document: JournalDocument = {
-      id: `fake-journal-document-${Date.now()}`,
+      id: `fake-journal-document-${Date.now()}-${journal.documents?.length ?? 0}`,
       title: title?.trim() || null,
       file_name: file.name,
       mime_type: file.type,
@@ -298,6 +302,21 @@ export class MockJournalDataSource implements JournalDataSource {
       created_at: new Date().toISOString(),
     };
     journal.documents = [...(journal.documents ?? []), document];
+  }
+
+  async deleteDocument(_companyId: string, documentId: string): Promise<void> {
+    const journal = journals.find((item) =>
+      item.documents?.some((document) => document.id === documentId),
+    );
+    if (!journal) {
+      throw new ApiError({
+        status: 404,
+        message: "The journal attachment could not be found.",
+      });
+    }
+    journal.documents = journal.documents?.filter(
+      (document) => document.id !== documentId,
+    );
   }
 
   async listDocuments(

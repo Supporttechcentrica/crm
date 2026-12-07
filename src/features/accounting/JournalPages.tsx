@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -48,7 +49,6 @@ import {
 import {
   getJournalDataSource,
   type JournalDataSource,
-  type JournalAccountCreateInput,
   type JournalListParams,
   type JournalPage,
   type JournalPostResult,
@@ -185,7 +185,9 @@ function fieldErrors(error: unknown): Record<string, string> {
   return Object.fromEntries(
     Object.entries(error.errors).map(([field, messages]) => [
       field,
-      messages[0] ?? "The value is invalid.",
+      field.endsWith(".account_id")
+        ? "Review the company or party selection for this line."
+        : (messages[0] ?? "The value is invalid."),
     ]),
   );
 }
@@ -370,6 +372,7 @@ function useListFilters() {
     statusValue === "draft" || statusValue === "posted" ? statusValue : "all";
   const params = useMemo<JournalListParams>(
     () => ({
+      name: searchParams.get("name")?.trim() || undefined,
       financial_year_id: searchParams.get("financial_year_id") || undefined,
       status: status === "all" ? undefined : status,
       from_date: searchParams.get("from_date") || undefined,
@@ -380,14 +383,80 @@ function useListFilters() {
     [searchParams, status, perPage, rawPage],
   );
 
-  const update = (key: string, value: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    if (key !== "page") next.delete("page");
-    setSearchParams(next);
-  };
+  const update = useCallback(
+    (key: string, value: string) => {
+      const next = new URLSearchParams(searchParams);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      if (key !== "page") next.delete("page");
+      setSearchParams(next);
+    },
+    [searchParams, setSearchParams],
+  );
   return { searchParams, setSearchParams, params, status, update };
+}
+
+function JournalNameSearch({
+  initialValue,
+  onSearch,
+}: {
+  initialValue: string;
+  onSearch: (value: string) => void;
+}) {
+  const inputId = useId();
+  const [searchState, setSearchState] = useState({
+    initialValue,
+    query: initialValue,
+  });
+  const query =
+    searchState.initialValue === initialValue
+      ? searchState.query
+      : initialValue;
+
+  useEffect(() => {
+    const normalizedQuery = query.trim();
+    if (normalizedQuery === initialValue) return undefined;
+    const timer = window.setTimeout(() => onSearch(normalizedQuery), 250);
+    return () => window.clearTimeout(timer);
+  }, [initialValue, onSearch, query]);
+
+  return (
+    <div className="jv-name-search-wrap">
+      <label
+        className="topbar-invoice-search-field jv-name-search-field"
+        htmlFor={inputId}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10.8" cy="10.8" r="6.8" />
+          <path d="m16 16 4.5 4.5" />
+        </svg>
+        <input
+          id={inputId}
+          type="search"
+          aria-label="Search journal vouchers by name"
+          value={query}
+          placeholder="Search voucher name…"
+          autoComplete="off"
+          onChange={(event) =>
+            setSearchState({
+              initialValue,
+              query: event.currentTarget.value,
+            })
+          }
+        />
+        {query ? (
+          <button
+            type="button"
+            className="topbar-invoice-search-clear"
+            aria-label="Clear voucher name search"
+            onClick={() => setSearchState({ initialValue, query: "" })}
+          >
+            ×
+          </button>
+        ) : null}
+      </label>
+    </div>
+  );
 }
 
 type JournalColumn =
@@ -456,6 +525,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
     () => new Set(),
   );
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(true);
   const retry = useRetryCountdown();
   const retryStart = retry.start;
 
@@ -495,11 +565,24 @@ export function JournalListPage({ companyId, permissions }: Props) {
     return () => controller.abort();
   }, [source, companyId, canView, params, attempt, retryStart]);
 
-  const update = (key: string, value: string) => {
-    setLoading(true);
-    setFailure(null);
-    updateFilter(key, value);
-  };
+  const update = useCallback(
+    (key: string, value: string) => {
+      setLoading(true);
+      setFailure(null);
+      updateFilter(key, value);
+    },
+    [updateFilter],
+  );
+  const updateNameSearch = useCallback(
+    (name: string) => update("name", name),
+    [update],
+  );
+  const activeFilterCount = [
+    params.financial_year_id,
+    params.from_date,
+    params.to_date,
+    params.per_page !== 25 ? "per_page" : undefined,
+  ].filter(Boolean).length;
 
   const pageNumber = params.page;
   const pageCount = page?.last_page ?? 1;
@@ -610,60 +693,95 @@ export function JournalListPage({ companyId, permissions }: Props) {
             ))}
           </div>
         </div>
-        <label>
-          Financial year
-          <select
-            aria-label="Filter by financial year"
-            value={params.financial_year_id ?? ""}
-            onChange={(event) =>
-              update("financial_year_id", event.currentTarget.value)
-            }
-          >
-            <option value="">All financial years</option>
-            {years.map((year) => (
-              <option key={year.id} value={year.id}>
-                {year.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          From
-          <input
-            type="date"
-            aria-label="From date"
-            value={params.from_date ?? ""}
-            onChange={(event) => update("from_date", event.currentTarget.value)}
+        <div className="jv-search-controls">
+          <JournalNameSearch
+            initialValue={params.name ?? ""}
+            onSearch={updateNameSearch}
           />
-        </label>
-        <label>
-          To
-          <input
-            type="date"
-            aria-label="To date"
-            value={params.to_date ?? ""}
-            onChange={(event) => update("to_date", event.currentTarget.value)}
-          />
-        </label>
-        <label>
-          Rows per page
-          <select
-            aria-label="Rows per page"
-            value={params.per_page}
-            onChange={(event) => {
-              const next = new URLSearchParams(searchParams);
-              next.set("per_page", event.currentTarget.value);
-              next.delete("page");
-              setLoading(true);
-              setFailure(null);
-              setSearchParams(next);
-            }}
+          <button
+            type="button"
+            className="secondary-button jv-filter-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls="jv-advanced-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
           >
-            <option value="25">25</option>
-            <option value="50">50</option>
-            <option value="100">100</option>
-          </select>
-        </label>
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+              <path d="M3 4h14l-5.5 6.2v4.3l-3 1.5v-5.8L3 4Z" />
+            </svg>
+            Filter
+            {activeFilterCount ? (
+              <span className="jv-filter-count" aria-hidden="true">
+                {activeFilterCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+        {filtersOpen ? (
+          <div
+            className="jv-advanced-filters"
+            id="jv-advanced-filters"
+            aria-label="Voucher filters"
+          >
+            <label>
+              Financial year
+              <select
+                aria-label="Filter by financial year"
+                value={params.financial_year_id ?? ""}
+                onChange={(event) =>
+                  update("financial_year_id", event.currentTarget.value)
+                }
+              >
+                <option value="">All financial years</option>
+                {years.map((year) => (
+                  <option key={year.id} value={year.id}>
+                    {year.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              From
+              <input
+                type="date"
+                aria-label="From date"
+                value={params.from_date ?? ""}
+                onChange={(event) =>
+                  update("from_date", event.currentTarget.value)
+                }
+              />
+            </label>
+            <label>
+              To
+              <input
+                type="date"
+                aria-label="To date"
+                value={params.to_date ?? ""}
+                onChange={(event) =>
+                  update("to_date", event.currentTarget.value)
+                }
+              />
+            </label>
+            <label>
+              Rows per page
+              <select
+                aria-label="Rows per page"
+                value={params.per_page}
+                onChange={(event) => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set("per_page", event.currentTarget.value);
+                  next.delete("page");
+                  setLoading(true);
+                  setFailure(null);
+                  setSearchParams(next);
+                }}
+              >
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+            </label>
+          </div>
+        ) : null}
         <div className="invoice-controls jv-list-controls">
           <div className="invoice-controls-right">
             <div className="invoice-menu">
@@ -970,12 +1088,15 @@ function draftSignature(draft: JournalDraft): string {
     name: draft.name,
     reference: draft.reference,
     narration: draft.narration,
-    lines: draft.lines.map(({ account_id, description, debit, credit }) => ({
-      account_id,
-      description,
-      debit,
-      credit,
-    })),
+    lines: draft.lines.map(
+      ({ account_id, party_id, description, debit, credit }) => ({
+        account_id,
+        party_id,
+        description,
+        debit,
+        credit,
+      }),
+    ),
   });
 }
 
@@ -1033,7 +1154,6 @@ export function JournalFormPage({
   const { id } = useParams();
   const navigate = useNavigate();
   const [accounts, setAccounts] = useState<JournalAccount[]>([]);
-  const [companyAccountId, setCompanyAccountId] = useState("");
   const [accountsCapped, setAccountsCapped] = useState(false);
   const [years, setYears] = useState<JournalFinancialYear[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
@@ -1048,12 +1168,6 @@ export function JournalFormPage({
   const [partyLoadError, setPartyLoadError] = useState("");
   const [initialDraft] = useState(() => createEmptyJournalDraft(localToday()));
   const [draft, setDraft] = useState<JournalDraft>(initialDraft);
-  const [creatingAccount, setCreatingAccount] = useState(false);
-  const [accountCode, setAccountCode] = useState("");
-  const [accountName, setAccountName] = useState("");
-  const [accountLineIndex, setAccountLineIndex] = useState(1);
-  const [accountCreateBusy, setAccountCreateBusy] = useState(false);
-  const [accountCreateError, setAccountCreateError] = useState("");
   const draftRef = useRef(draft);
   const [savedSignature, setSavedSignature] = useState("");
   const [loading, setLoading] = useState(Boolean(id));
@@ -1070,6 +1184,14 @@ export function JournalFormPage({
   const retry = useRetryCountdown();
   const retryStart = retry.start;
   const signature = draftSignature(draft);
+  const companyAccountMatches = matchingCompanyAccounts(accounts, companyNames);
+  const companyAccountId =
+    companyAccountMatches.length === 1
+      ? (companyAccountMatches[0]?.id ?? "")
+      : "";
+  const companyAccount = accounts.find(
+    (account) => account.id === companyAccountId,
+  );
   const dirty =
     (Boolean(savedSignature) && signature !== savedSignature) ||
     Boolean(attachmentFile) ||
@@ -1090,17 +1212,14 @@ export function JournalFormPage({
       : years,
     false,
     paymentMethods.map((method) => method.value),
+    companyAccountId,
   );
   const currentId = record?.id ?? id;
-  const companyAccount = accounts.find(
-    (account) => account.id === companyAccountId,
-  );
-  const companyAccountMatches = matchingCompanyAccounts(accounts, companyNames);
   const companyAccountError =
     companyAccountMatches.length === 0
-      ? "No ledger account matches this company's legal or trade name."
+      ? "Company journal setup is unavailable."
       : companyAccountMatches.length > 1
-        ? "More than one ledger account matches this company's name."
+        ? "Company journal setup has multiple matches."
         : "";
   const receivableAccountId = accountControlId(accounts, "SYS-AR");
   const payableAccountId = accountControlId(accounts, "SYS-AP");
@@ -1160,47 +1279,6 @@ export function JournalFormPage({
     setSavedMessage("");
   };
 
-  const createAssetAccount = async (
-    input: JournalAccountCreateInput,
-  ): Promise<JournalAccount> => {
-    if (!source) throw new Error("The account service is unavailable.");
-    const created = await source.createAccount(companyId, input);
-    const account: JournalAccount = {
-      ...created,
-      is_active: created.is_active ?? true,
-      is_group: created.is_group ?? false,
-    };
-    setAccounts((current) => [
-      ...current.filter((item) => item.id !== account.id),
-      account,
-    ]);
-    return account;
-  };
-
-  const submitAssetAccount = async () => {
-    const code = accountCode.trim();
-    const name = accountName.trim();
-    if (!code || !name) {
-      setAccountCreateError("Enter both an account code and account name.");
-      return;
-    }
-
-    setAccountCreateBusy(true);
-    setAccountCreateError("");
-    try {
-      const account = await createAssetAccount({ code, name });
-      updateLine(accountLineIndex, { account_id: account.id });
-      setAccountCode("");
-      setAccountName("");
-      setCreatingAccount(false);
-    } catch (caught) {
-      const failure = pageError(caught);
-      setAccountCreateError(pageErrorText(failure));
-    } finally {
-      setAccountCreateBusy(false);
-    }
-  };
-
   useEffect(() => {
     if (!source || !canManage) return undefined;
     const controller = new AbortController();
@@ -1219,7 +1297,6 @@ export function JournalFormPage({
         );
         const matchedCompanyAccount =
           companyAccounts.length === 1 ? companyAccounts[0] : undefined;
-        setCompanyAccountId(matchedCompanyAccount?.id ?? "");
         if (!id && !initializedYear.current) {
           initializedYear.current = true;
           const next = {
@@ -1337,6 +1414,7 @@ export function JournalFormPage({
           : years,
         false,
         paymentMethods.map((method) => method.value),
+        companyAccountId,
       );
       if (Object.keys(invalid).length) {
         setErrors(invalid);
@@ -1451,6 +1529,7 @@ export function JournalFormPage({
       paymentMethods,
       attachmentFile,
       attachmentTitle,
+      companyAccountId,
     ],
   );
 
@@ -1475,6 +1554,7 @@ export function JournalFormPage({
         : years,
       true,
       paymentMethods.map((method) => method.value),
+      companyAccountId,
     );
     if (Object.keys(invalid).length) {
       setErrors(invalid);
@@ -1680,7 +1760,7 @@ export function JournalFormPage({
                 setAttempt((current) => current + 1);
               }}
             >
-              Reload account and year data
+              Reload journal setup
             </button>
           ) : null}
           {Object.keys(errors).length ? (
@@ -1696,18 +1776,16 @@ export function JournalFormPage({
       ) : null}
       {accountsCapped ? (
         <div className="jv-alert is-warning" role="status">
-          Only the first 10 pages of active accounts are loaded. Refine the
-          chart of accounts or contact an administrator if an account is
-          missing.
+          Some journal setup records may be unavailable. Contact an
+          administrator if a company or party option is missing.
         </div>
       ) : null}
       {!currentId && !lookupsLoading && companyAccountError ? (
         <div className="jv-alert is-error" role="alert">
           <p>{companyAccountError}</p>
           <p>
-            The first voucher line is restricted to the current company's
-            account. Check that the selected company name matches its Chart of
-            Accounts entry.
+            The first voucher line is reserved for the current company. Contact
+            an administrator to resolve the company setup.
           </p>
         </div>
       ) : null}
@@ -1918,18 +1996,15 @@ export function JournalFormPage({
                 Journal lines <span className="jv-count">{lineCount}</span>
               </h3>
               <p>
-                {currentId
-                  ? "Use active, non-group accounts. Optionally assign a vendor or customer to each line."
-                  : "The first line uses the company account. Choose a customer or vendor for other lines."}
+                The company line is fixed. Select a customer or vendor for every
+                other line, including existing drafts.
               </p>
             </div>
             <div className="jv-line-heading-actions">
               <button
                 type="button"
                 className="secondary-button jv-btn-sm"
-                disabled={
-                  readOnly || creatingAccount || draft.lines.length >= 100
-                }
+                disabled={readOnly || draft.lines.length >= 100}
                 onClick={() =>
                   setDraft((current) => ({
                     ...current,
@@ -1940,19 +2015,6 @@ export function JournalFormPage({
                 <JvIcon name="plus" />
                 Add line
               </button>
-              {currentId ? (
-                <button
-                  type="button"
-                  className="secondary-button jv-btn-sm"
-                  onClick={() => {
-                    setCreatingAccount(true);
-                    setAccountCreateError("");
-                  }}
-                  disabled={readOnly}
-                >
-                  Create asset account
-                </button>
-              ) : null}
             </div>
           </div>
           <div className="jv-panel-notes">
@@ -1968,78 +2030,12 @@ export function JournalFormPage({
             {!partyLoadError && missingPartyControlAccounts ? (
               <div className="jv-alert is-error" role="alert">
                 <p>
-                  Party choices need the SYS-AR and SYS-AP control accounts.
-                  Contact an accounting administrator to check the Chart of
-                  Accounts.
+                  Customer and vendor choices are unavailable because company
+                  setup is incomplete. Contact an administrator.
                 </p>
               </div>
             ) : null}
           </div>
-          {currentId && creatingAccount ? (
-            <div className="jv-create-account">
-              <label htmlFor="jv-new-account-code">Account code</label>
-              <input
-                id="jv-new-account-code"
-                value={accountCode}
-                maxLength={50}
-                autoComplete="off"
-                onChange={(event) => setAccountCode(event.currentTarget.value)}
-                disabled={accountCreateBusy}
-              />
-              <label htmlFor="jv-new-account-name">Account name</label>
-              <input
-                id="jv-new-account-name"
-                value={accountName}
-                maxLength={255}
-                autoComplete="off"
-                onChange={(event) => setAccountName(event.currentTarget.value)}
-                disabled={accountCreateBusy}
-              />
-              <label htmlFor="jv-new-account-line">Use for line</label>
-              <select
-                id="jv-new-account-line"
-                value={accountLineIndex}
-                onChange={(event) =>
-                  setAccountLineIndex(Number(event.currentTarget.value))
-                }
-                disabled={accountCreateBusy}
-              >
-                {draft.lines.map((line, index) =>
-                  index > 0 ? (
-                    <option key={line.rowId} value={index}>
-                      Line {index + 1}
-                    </option>
-                  ) : null,
-                )}
-              </select>
-              {accountCreateError ? (
-                <small className="jv-field-error" role="alert">
-                  {accountCreateError}
-                </small>
-              ) : null}
-              <div className="jv-create-account-actions">
-                <button
-                  type="button"
-                  className="secondary-button jv-btn-sm"
-                  onClick={() => void submitAssetAccount()}
-                  disabled={accountCreateBusy || readOnly}
-                >
-                  {accountCreateBusy ? "Creating…" : "Create and select"}
-                </button>
-                <button
-                  type="button"
-                  className="ghost-button"
-                  onClick={() => {
-                    setCreatingAccount(false);
-                    setAccountCreateError("");
-                  }}
-                  disabled={accountCreateBusy}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : null}
           <div className="jv-table-wrap">
             <table className="jv-table jv-lines-table">
               <thead>
@@ -2047,8 +2043,8 @@ export function JournalFormPage({
                   <th scope="col" className="jv-col-no">
                     #
                   </th>
-                  <th scope="col" className="jv-col-account">
-                    Account
+                  <th scope="col" className="jv-col-party">
+                    Party / company
                   </th>
                   <th scope="col">Description</th>
                   <th scope="col" className="jv-number-cell jv-col-amount">
@@ -2068,16 +2064,17 @@ export function JournalFormPage({
                     key={line.rowId}
                     index={index}
                     line={line}
-                    accounts={accounts}
                     companyAccount={companyAccount}
-                    isCompanyLine={index === 0 && !currentId}
-                    allowLedgerAccounts={Boolean(currentId)}
+                    isCompanyLine={
+                      index === 0 &&
+                      (!currentId || line.account_id === companyAccountId)
+                    }
                     parties={parties}
                     partiesLoading={partiesLoading}
                     receivableAccountId={receivableAccountId}
                     payableAccountId={payableAccountId}
                     errors={errors}
-                    disabled={readOnly || creatingAccount}
+                    disabled={readOnly}
                     onChange={(patch) => updateLine(index, patch)}
                     onDuplicate={() =>
                       setDraft((current) => ({
@@ -2315,10 +2312,8 @@ function fieldId(field: string): string {
 function JournalLineEditor({
   index,
   line,
-  accounts,
   companyAccount,
   isCompanyLine,
-  allowLedgerAccounts,
   parties,
   partiesLoading,
   receivableAccountId,
@@ -2333,10 +2328,8 @@ function JournalLineEditor({
 }: {
   index: number;
   line: JournalLineDraft;
-  accounts: JournalAccount[];
   companyAccount?: JournalAccount;
   isCompanyLine: boolean;
-  allowLedgerAccounts: boolean;
   parties: Party[];
   partiesLoading: boolean;
   receivableAccountId?: string;
@@ -2361,9 +2354,7 @@ function JournalLineEditor({
   const selectedValue =
     line.party_id && selectedPartyRole
       ? `party-${selectedPartyRole}:${line.party_id}`
-      : line.account_id
-        ? `account:${line.account_id}`
-        : "";
+      : "";
 
   const rowClass =
     [
@@ -2379,15 +2370,7 @@ function JournalLineEditor({
       .filter(Boolean)
       .join(" ") || undefined;
 
-  const selectAccount = (value: string) => {
-    if (value.startsWith("account:")) {
-      onChange({
-        account_id: value.slice("account:".length),
-        party_id: "",
-      });
-      return;
-    }
-
+  const selectParty = (value: string) => {
     if (!value.startsWith("party-")) return;
     const separator = value.indexOf(":", "party-".length);
     if (separator < 0) return;
@@ -2403,17 +2386,17 @@ function JournalLineEditor({
     <tr className={rowClass}>
       <td className="jv-line-no">{index + 1}</td>
       <td>
-        <label className="jv-sr-only" htmlFor={`jv-account-${index}`}>
-          Account for line {index + 1}
+        <label className="jv-sr-only" htmlFor={`jv-party-${index}`}>
+          {isCompanyLine ? "Company" : "Party"} for line {index + 1}
         </label>
         <select
-          id={`jv-account-${index}`}
+          id={`jv-party-${index}`}
           value={
             isCompanyLine
               ? line.account_id || companyAccount?.id || ""
               : selectedValue
           }
-          onChange={(event) => selectAccount(event.currentTarget.value)}
+          onChange={(event) => selectParty(event.currentTarget.value)}
           aria-invalid={Boolean(accountError || lineError)}
           aria-describedby={`jv-error-line-${index}-account_id jv-error-line-${index}`}
           disabled={disabled || isCompanyLine}
@@ -2421,38 +2404,13 @@ function JournalLineEditor({
         >
           {isCompanyLine ? (
             companyAccount ? (
-              <option value={companyAccount.id}>
-                {companyAccount.code} - {companyAccount.name} (company)
-              </option>
+              <option value={companyAccount.id}>{companyAccount.name}</option>
             ) : (
-              <option value="">Company account unavailable</option>
+              <option value="">Company setup unavailable</option>
             )
           ) : (
             <>
-              <option value="">
-                {allowLedgerAccounts
-                  ? "Select account, customer, or vendor"
-                  : "Select customer or vendor"}
-              </option>
-              {allowLedgerAccounts ? (
-                <optgroup label="Ledger accounts">
-                  {accounts
-                    .filter(
-                      (account) =>
-                        account.is_active === true &&
-                        account.is_group === false &&
-                        account.id !== companyAccount?.id,
-                    )
-                    .map((account) => (
-                      <option
-                        key={`account-${account.id}`}
-                        value={`account:${account.id}`}
-                      >
-                        {account.code} - {account.name} ({account.type})
-                      </option>
-                    ))}
-                </optgroup>
-              ) : null}
+              <option value="">Select customer or vendor</option>
               <optgroup label="Customers and vendors">
                 {parties.flatMap((party) => [
                   (party.type === "customer" || party.type === "both") &&
@@ -2476,7 +2434,7 @@ function JournalLineEditor({
                 ])}
                 {partiesLoading ? (
                   <option value="" disabled>
-                    Loading customers and vendors…
+                    Loading parties…
                   </option>
                 ) : null}
               </optgroup>
@@ -2613,6 +2571,7 @@ function DetailError({ error, back }: { error: PageError; back?: boolean }) {
 export function JournalDetailPage({ companyId, permissions }: Props) {
   const canView = can("accounting.view", permissions);
   const canManage = can("accounting.manage", permissions);
+  const canManageAttachmentRecords = can("sales.manage", permissions);
   const { source, error: sourceError } = useJournalSource();
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -2620,6 +2579,16 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
   const [documents, setDocuments] = useState<JournalDetail["documents"]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState("");
+  const [documentsBusy, setDocumentsBusy] = useState(false);
+  const [documentsFeedback, setDocumentsFeedback] = useState<{
+    type: "error" | "success";
+    message: string;
+  } | null>(null);
+  const [editingDocument, setEditingDocument] = useState<{
+    id: string;
+    title: string;
+    file: File | null;
+  } | null>(null);
   const [companyDetails, setCompanyDetails] = useState<{
     companyId: string;
     profile?: CompanyProfile;
@@ -2634,12 +2603,33 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
   const [printBusy, setPrintBusy] = useState(false);
   const [pdfError, setPdfError] = useState("");
   const [pdfNotice, setPdfNotice] = useState("");
-  const [downloadingDocumentId, setDownloadingDocumentId] = useState<
-    string | null
-  >(null);
+  const [documentAction, setDocumentAction] = useState<{
+    id: string;
+    action: "download" | "view";
+  } | null>(null);
+  const [documentPreview, setDocumentPreview] = useState<{
+    title: string;
+    fileName: string;
+    type: "pdf" | "image" | "unsupported";
+    url: string;
+  } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = useRetryCountdown();
   const retryStart = retry.start;
+
+  useEffect(() => {
+    if (!documentPreview) return undefined;
+    return () => URL.revokeObjectURL(documentPreview.url);
+  }, [documentPreview]);
+
+  useEffect(() => {
+    if (!documentPreview) return undefined;
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setDocumentPreview(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [documentPreview]);
   const currentCompanyDetails =
     companyDetails?.companyId === companyId ? companyDetails : null;
   const companyProfile = currentCompanyDetails?.profile ?? null;
@@ -2697,6 +2687,183 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     void load(controller.signal);
     return () => controller.abort();
   }, [load, attempt]);
+
+  const refreshDocuments = async () => {
+    if (!source || !entry) return;
+    setDocumentsLoading(true);
+    setDocumentsError("");
+    try {
+      const loadedDocuments = await source.listDocuments(companyId, entry.id);
+      setDocuments(
+        loadedDocuments.filter(
+          (document) => !isGeneratedPdfDocument(document.title),
+        ),
+      );
+    } catch (caught) {
+      setDocumentsError(pageError(caught).message);
+    } finally {
+      setDocumentsLoading(false);
+    }
+  };
+
+  const addDocuments = async (files: File[]) => {
+    if (
+      !source ||
+      !entry ||
+      !canManage ||
+      documentsBusy ||
+      documentAction ||
+      !files.length
+    ) {
+      return;
+    }
+    setDocumentsBusy(true);
+    setDocumentsFeedback(null);
+    const failures: string[] = [];
+    let uploaded = 0;
+    for (const file of files) {
+      const fileError = journalDocumentFileError(file);
+      if (fileError) {
+        failures.push(`${file.name}: ${fileError}`);
+        continue;
+      }
+      try {
+        await source.uploadDocument(companyId, entry.id, file);
+        uploaded += 1;
+      } catch (caught) {
+        failures.push(`${file.name}: ${pageError(caught).message}`);
+      }
+    }
+    await refreshDocuments();
+    if (failures.length) {
+      setDocumentsFeedback({
+        type: "error",
+        message: `${uploaded ? `Uploaded ${uploaded} of ${files.length} files. ` : "No files were uploaded. "}Failed: ${failures.join(" ")}`,
+      });
+    } else {
+      setDocumentsFeedback({
+        type: "success",
+        message: `${uploaded} ${uploaded === 1 ? "document" : "documents"} uploaded.`,
+      });
+    }
+    setDocumentsBusy(false);
+  };
+
+  const replaceAttachment = async (
+    document: NonNullable<JournalDetail["documents"]>[number],
+  ) => {
+    if (
+      !source ||
+      !entry ||
+      !document.id ||
+      !canManage ||
+      !canManageAttachmentRecords ||
+      documentsBusy ||
+      documentAction ||
+      !editingDocument ||
+      editingDocument.id !== document.id ||
+      !editingDocument.file
+    ) {
+      return;
+    }
+    const fileError = journalDocumentFileError(editingDocument.file);
+    if (fileError) {
+      setDocumentsFeedback({ type: "error", message: fileError });
+      return;
+    }
+    const oldTitle = document.title?.trim();
+    const fileName =
+      document.file_name ??
+      document.filename ??
+      document.name ??
+      "this attachment";
+    if (
+      !window.confirm(
+        `Upload the replacement for "${oldTitle || fileName}" and then delete the existing attachment? If deletion is denied, both files will remain attached.`,
+      )
+    ) {
+      return;
+    }
+    setDocumentsBusy(true);
+    setDocumentsFeedback(null);
+    try {
+      await source.uploadDocument(
+        companyId,
+        entry.id,
+        editingDocument.file,
+        editingDocument.title,
+      );
+    } catch (caught) {
+      setDocumentsFeedback({
+        type: "error",
+        message: `Could not upload the replacement: ${pageError(caught).message}`,
+      });
+      setDocumentsBusy(false);
+      return;
+    }
+    try {
+      await source.deleteDocument(companyId, document.id);
+      setEditingDocument(null);
+      setDocumentsFeedback({
+        type: "success",
+        message: "Supporting document replaced.",
+      });
+    } catch (caught) {
+      setEditingDocument(null);
+      setDocumentsFeedback({
+        type: "error",
+        message: `The replacement was uploaded, but the existing attachment could not be deleted: ${pageError(caught).message} Both files may now be attached.`,
+      });
+    }
+    await refreshDocuments();
+    setDocumentsBusy(false);
+  };
+
+  const removeAttachment = async (
+    document: NonNullable<JournalDetail["documents"]>[number],
+  ) => {
+    if (
+      !source ||
+      !document.id ||
+      !canManage ||
+      !canManageAttachmentRecords ||
+      documentsBusy ||
+      documentAction
+    ) {
+      return;
+    }
+    const title =
+      document.title?.trim() ||
+      document.file_name ||
+      document.filename ||
+      document.name ||
+      "this attachment";
+    if (
+      !window.confirm(
+        `Delete "${title}"? This removes the attachment from the journal voucher.`,
+      )
+    ) {
+      return;
+    }
+    setDocumentsBusy(true);
+    setDocumentsFeedback(null);
+    try {
+      await source.deleteDocument(companyId, document.id);
+      setEditingDocument(null);
+      await refreshDocuments();
+      setDocumentsFeedback({
+        type: "success",
+        message: "Supporting document deleted.",
+      });
+    } catch (caught) {
+      setDocumentsFeedback({
+        type: "error",
+        message: `Could not delete the supporting document: ${pageError(caught).message}`,
+      });
+    } finally {
+      setDocumentsBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!canView) return;
@@ -2792,12 +2959,34 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     }
   };
 
-  const getVoucherPdfHtml = () => {
+  const getVoucherPdfHtml = async () => {
     if (!entry || !companyProfile || !sellerSettings) return null;
+    const vendorPartyIds = Array.from(
+      new Set(
+        entry.lines.flatMap((line) => {
+          const isVendor =
+            line.party?.type === "vendor" ||
+            line.party?.type === "both" ||
+            line.account?.type === "liability";
+          const partyId = line.party_id ?? line.party?.id;
+          return isVendor && partyId ? [partyId] : [];
+        }),
+      ),
+    );
+    const partyProfiles: Party[] = [];
+    if (vendorPartyIds.length > 0) {
+      const partySource = await getPartyDataSource();
+      partyProfiles.push(
+        ...(await Promise.all(
+          vendorPartyIds.map((partyId) => partySource.get(companyId, partyId)),
+        )),
+      );
+    }
     return buildJournalVoucherPdfHtml(
       entry,
       companySellerForPdf(companyProfile, sellerSettings),
       companyId,
+      partyProfiles,
     );
   };
 
@@ -2816,7 +3005,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     setPdfError("");
     setPdfNotice("");
     try {
-      const html = getVoucherPdfHtml();
+      const html = await getVoucherPdfHtml();
       if (!html) {
         throw new Error("Could not prepare the journal voucher for printing.");
       }
@@ -2848,7 +3037,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     setPdfError("");
     setPdfNotice("");
     try {
-      const html = getVoucherPdfHtml();
+      const html = await getVoucherPdfHtml();
       if (!html) {
         throw new Error("Could not prepare the journal voucher PDF.");
       }
@@ -2882,8 +3071,8 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
   const downloadAttachment = async (
     document: NonNullable<JournalDetail["documents"]>[number],
   ) => {
-    if (!document.id || downloadingDocumentId) return;
-    setDownloadingDocumentId(document.id);
+    if (!document.id || documentAction) return;
+    setDocumentAction({ id: document.id, action: "download" });
     setDocumentsError("");
     try {
       const pdf = await downloadSavedDocument(companyId, document.id);
@@ -2901,7 +3090,39 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
     } catch (caught) {
       setDocumentsError(pageError(caught).message);
     } finally {
-      setDownloadingDocumentId(null);
+      setDocumentAction(null);
+    }
+  };
+
+  const viewAttachment = async (
+    document: NonNullable<JournalDetail["documents"]>[number],
+  ) => {
+    if (!document.id || documentAction) return;
+    setDocumentAction({ id: document.id, action: "view" });
+    setDocumentsError("");
+    try {
+      const blob = await downloadSavedDocument(companyId, document.id);
+      const fileName =
+        document.file_name ??
+        document.filename ??
+        document.name ??
+        "journal-voucher-document";
+      const mimeType = (document.mime_type || blob.type).toLowerCase();
+      const isPdf =
+        mimeType === "application/pdf" ||
+        fileName.toLowerCase().endsWith(".pdf");
+      const isImage =
+        mimeType.startsWith("image/") || /\.(?:jpe?g|png)$/i.test(fileName);
+      setDocumentPreview({
+        title: document.title?.trim() || fileName,
+        fileName,
+        type: isPdf ? "pdf" : isImage ? "image" : "unsupported",
+        url: URL.createObjectURL(blob),
+      });
+    } catch (caught) {
+      setDocumentsError(pageError(caught).message);
+    } finally {
+      setDocumentAction(null);
     }
   };
 
@@ -3172,8 +3393,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                 <th scope="col" className="jv-col-no">
                   #
                 </th>
-                <th scope="col">Account</th>
-                <th scope="col">Type</th>
+                <th scope="col">Party / company</th>
                 <th scope="col">Description</th>
                 <th scope="col" className="jv-number-cell">
                   Debit
@@ -3184,43 +3404,41 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
               </tr>
             </thead>
             <tbody>
-              {entry.lines.map((line, index) => (
-                <tr key={line.id ?? `${line.account_id}-${index}`}>
-                  <td>{line.line_number ?? index + 1}</td>
-                  <td>
-                    {line.account ? (
-                      <>
-                        <span className="jv-acct-code">
-                          {line.account.code}
-                        </span>{" "}
-                        {line.account.name}
-                      </>
-                    ) : (
-                      line.account_id
-                    )}
-                  </td>
-                  <td>
-                    <span className="jv-type-tag">
-                      {line.account?.type ?? "—"}
-                    </span>
-                  </td>
-                  <td>{line.description || "—"}</td>
-                  <td
-                    className={`jv-number-cell${isZeroAmount(line.debit) ? " jv-zero" : ""}`}
-                  >
-                    {formatIndianRupees(line.debit)}
-                  </td>
-                  <td
-                    className={`jv-number-cell${isZeroAmount(line.credit) ? " jv-zero" : ""}`}
-                  >
-                    {formatIndianRupees(line.credit)}
-                  </td>
-                </tr>
-              ))}
+              {entry.lines.map((line, index) => {
+                const partyDisplayName =
+                  line.party?.display_name?.trim() ||
+                  (line.party_id
+                    ? line.display_account_name?.trim()
+                    : undefined);
+                return (
+                  <tr key={line.id ?? `${line.account_id}-${index}`}>
+                    <td>{line.line_number ?? index + 1}</td>
+                    <td>
+                      {partyDisplayName ||
+                        (index === 0
+                          ? (companyProfile?.legal_name ??
+                            companyProfile?.trade_name ??
+                            "Company")
+                          : "No party linked")}
+                    </td>
+                    <td>{line.description || "—"}</td>
+                    <td
+                      className={`jv-number-cell${isZeroAmount(line.debit) ? " jv-zero" : ""}`}
+                    >
+                      {formatIndianRupees(line.debit)}
+                    </td>
+                    <td
+                      className={`jv-number-cell${isZeroAmount(line.credit) ? " jv-zero" : ""}`}
+                    >
+                      {formatIndianRupees(line.credit)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
             <tfoot>
               <tr>
-                <th scope="row" colSpan={4}>
+                <th scope="row" colSpan={3}>
                   Total
                 </th>
                 <th className="jv-number-cell">
@@ -3267,7 +3485,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
         </footer>
       </article>
       <section
-        className="jv-card jv-no-print"
+        className="jv-card jv-no-print jv-supporting-documents"
         aria-labelledby="jv-documents-heading"
       >
         <div className="jv-section-heading">
@@ -3275,7 +3493,65 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
             <h3 id="jv-documents-heading">Supporting documents</h3>
             <p>Files attached to this journal voucher.</p>
           </div>
+          {!documentsLoading && !documentsError && documents?.length ? (
+            <span className="jv-document-count">
+              {documents.length}{" "}
+              {documents.length === 1 ? "attachment" : "attachments"}
+            </span>
+          ) : null}
         </div>
+        {canManage ? (
+          <div className="jv-document-upload-actions">
+            <label
+              className={`secondary-button jv-document-upload-button${documentsBusy ? " is-disabled" : ""}`}
+            >
+              <span>{documentsBusy ? "Working…" : "Add documents"}</span>
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                multiple
+                aria-label="Add supporting documents"
+                disabled={documentsBusy || documentAction !== null}
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  void addDocuments(files);
+                }}
+              />
+            </label>
+            <label
+              className={`secondary-button jv-document-upload-button${documentsBusy ? " is-disabled" : ""}`}
+            >
+              <span>Take photo</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png"
+                capture="environment"
+                aria-label="Take supporting document photo"
+                disabled={documentsBusy || documentAction !== null}
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  void addDocuments(files);
+                }}
+              />
+            </label>
+          </div>
+        ) : null}
+        {canManage && !canManageAttachmentRecords ? (
+          <p className="jv-document-permission-note">
+            Replacing or deleting an existing attachment requires{" "}
+            <code>sales.manage</code> permission. New uploads remain available.
+          </p>
+        ) : null}
+        {documentsFeedback ? (
+          <div
+            className={`jv-alert ${documentsFeedback.type === "error" ? "is-error" : "is-success"}`}
+            role={documentsFeedback.type === "error" ? "alert" : "status"}
+          >
+            {documentsFeedback.message}
+          </div>
+        ) : null}
         {documentsLoading ? (
           <p role="status">Loading attachments…</p>
         ) : documentsError ? (
@@ -3284,40 +3560,232 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           </div>
         ) : documents?.length ? (
           <ul className="jv-document-list">
-            {documents.map((document, index) => (
-              <li
-                key={
-                  document.id ?? `${document.file_name ?? "document"}-${index}`
-                }
-              >
-                <span>
-                  {document.title?.trim() ||
-                    document.file_name ||
-                    document.filename ||
-                    document.name ||
-                    `Attachment ${index + 1}`}
-                </span>
-                {document.size !== undefined ? (
-                  <small>{Math.ceil(document.size / 1024)} KB</small>
-                ) : null}
-                {document.id ? (
-                  <button
-                    type="button"
-                    onClick={() => void downloadAttachment(document)}
-                    disabled={downloadingDocumentId !== null}
-                  >
-                    {downloadingDocumentId === document.id
-                      ? "Downloading…"
-                      : "Download"}
-                  </button>
-                ) : null}
-              </li>
-            ))}
+            {documents.map((document, index) => {
+              const fileName =
+                document.file_name ??
+                document.filename ??
+                document.name ??
+                `Attachment ${index + 1}`;
+              const title = document.title?.trim() || fileName;
+              const activeEditingDocument =
+                editingDocument?.id === document.id ? editingDocument : null;
+              return (
+                <li
+                  key={document.id ?? `${fileName}-${index}`}
+                  className="jv-document-row"
+                >
+                  <div className="jv-document-summary">
+                    <span className="jv-document-icon" aria-hidden="true">
+                      <svg viewBox="0 0 20 20" focusable="false">
+                        <path d="M5 2.5h6l4 4v11H5z" />
+                        <path d="M11 2.5v4h4M7.5 10h5M7.5 13h5" />
+                      </svg>
+                    </span>
+                    <span className="jv-document-copy">
+                      <strong title={title}>{title}</strong>
+                      {title !== fileName ? <small>{fileName}</small> : null}
+                    </span>
+                  </div>
+                  <div className="jv-document-actions">
+                    {document.size !== undefined ? (
+                      <span className="jv-document-size">
+                        {Math.ceil(document.size / 1024)} KB
+                      </span>
+                    ) : null}
+                    {document.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => void viewAttachment(document)}
+                          disabled={documentAction !== null || documentsBusy}
+                        >
+                          {documentAction?.id === document.id &&
+                          documentAction.action === "view"
+                            ? "Opening…"
+                            : "View"}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => void downloadAttachment(document)}
+                          disabled={documentAction !== null || documentsBusy}
+                        >
+                          {documentAction?.id === document.id &&
+                          documentAction.action === "download"
+                            ? "Downloading…"
+                            : "Download"}
+                        </button>
+                        {canManage && canManageAttachmentRecords ? (
+                          <>
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              onClick={() => {
+                                setDocumentsFeedback(null);
+                                setEditingDocument({
+                                  id: document.id!,
+                                  title: document.title?.trim() || fileName,
+                                  file: null,
+                                });
+                              }}
+                              disabled={
+                                documentsBusy || documentAction !== null
+                              }
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              onClick={() => void removeAttachment(document)}
+                              disabled={
+                                documentsBusy || documentAction !== null
+                              }
+                            >
+                              {documentsBusy ? "Working…" : "Delete"}
+                            </button>
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                  {activeEditingDocument ? (
+                    <div className="jv-document-editor">
+                      <label>
+                        <span>Document title</span>
+                        <input
+                          value={activeEditingDocument.title}
+                          maxLength={255}
+                          onChange={(event) => {
+                            const nextTitle = event.currentTarget.value;
+                            setEditingDocument((current) =>
+                              current && current.id === document.id
+                                ? { ...current, title: nextTitle }
+                                : current,
+                            );
+                          }}
+                          disabled={documentsBusy}
+                        />
+                      </label>
+                      <label>
+                        <span>Replacement file</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                          aria-label={`Replacement file for ${title}`}
+                          onChange={(event) => {
+                            const file = event.currentTarget.files?.[0] ?? null;
+                            event.currentTarget.value = "";
+                            if (!file) return;
+                            const fileError = journalDocumentFileError(file);
+                            setDocumentsFeedback(
+                              fileError
+                                ? {
+                                    type: "error",
+                                    message: `${file.name}: ${fileError}`,
+                                  }
+                                : null,
+                            );
+                            setEditingDocument((current) =>
+                              current && current.id === document.id
+                                ? { ...current, file: fileError ? null : file }
+                                : current,
+                            );
+                          }}
+                          disabled={documentsBusy}
+                        />
+                        {activeEditingDocument.file ? (
+                          <small>
+                            Selected: {activeEditingDocument.file.name} (
+                            {Math.ceil(activeEditingDocument.file.size / 1024)}{" "}
+                            KB)
+                          </small>
+                        ) : (
+                          <small>Select a replacement file to continue.</small>
+                        )}
+                      </label>
+                      <div className="jv-document-editor-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={() => void replaceAttachment(document)}
+                          disabled={
+                            !activeEditingDocument.file ||
+                            documentsBusy ||
+                            documentAction !== null
+                          }
+                        >
+                          Replace attachment
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => setEditingDocument(null)}
+                          disabled={documentsBusy}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p>No supporting documents attached.</p>
         )}
       </section>
+      {documentPreview ? (
+        <div
+          className="jv-document-preview-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setDocumentPreview(null);
+            }
+          }}
+        >
+          <section
+            className="jv-document-preview-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="jv-document-preview-title"
+          >
+            <header className="jv-document-preview-header">
+              <div>
+                <h3 id="jv-document-preview-title">{documentPreview.title}</h3>
+                <p>{documentPreview.fileName}</p>
+              </div>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setDocumentPreview(null)}
+                aria-label="Close document preview"
+              >
+                Close
+              </button>
+            </header>
+            <div className="jv-document-preview-content">
+              {documentPreview.type === "pdf" ? (
+                <iframe
+                  title={`Preview of ${documentPreview.fileName}`}
+                  src={documentPreview.url}
+                />
+              ) : documentPreview.type === "image" ? (
+                <img
+                  src={documentPreview.url}
+                  alt={`Preview of ${documentPreview.fileName}`}
+                />
+              ) : (
+                <p role="status">
+                  Preview is unavailable for this file. Download it to view.
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      ) : null}
     </section>
   );
 }
