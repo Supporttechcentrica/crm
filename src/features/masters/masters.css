@@ -1805,7 +1805,7 @@
   background: var(--color-surface-muted);
 }
 
-.exchange-drop-zone:focus-visible {
+.exchange-drop-zone:focus-within {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -2814,14 +2814,49 @@
 .party-form-page.is-create-form
   .party-form-section[aria-labelledby="party-tax-heading"] {
   --customer-step-accent: #2563eb;
+  --customer-step-number-color: #1d4ed8;
 }
 .party-form-page.is-create-form
   .party-form-section[aria-labelledby="party-profile-heading"] {
   --customer-step-accent: #7c3aed;
+  --customer-step-number-color: #7c3aed;
 }
 .party-form-page.is-create-form
   .party-form-section[aria-labelledby="party-address-heading"] {
   --customer-step-accent: #059669;
+  --customer-step-number-color: #065f46;
+}
+:root[data-theme="dark"]
+  .party-form-page.is-create-form
+  .party-form-section[aria-labelledby="party-tax-heading"] {
+  --customer-step-number-color: #93b4ff;
+}
+:root[data-theme="dark"]
+  .party-form-page.is-create-form
+  .party-form-section[aria-labelledby="party-profile-heading"] {
+  --customer-step-number-color: #c4b5fd;
+}
+:root[data-theme="dark"]
+  .party-form-page.is-create-form
+  .party-form-section[aria-labelledby="party-address-heading"] {
+  --customer-step-number-color: #6ee7b7;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .party-form-page.is-create-form
+    .party-form-section[aria-labelledby="party-tax-heading"] {
+    --customer-step-number-color: #93b4ff;
+  }
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .party-form-page.is-create-form
+    .party-form-section[aria-labelledby="party-profile-heading"] {
+    --customer-step-number-color: #c4b5fd;
+  }
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .party-form-page.is-create-form
+    .party-form-section[aria-labelledby="party-address-heading"] {
+    --customer-step-number-color: #6ee7b7;
+  }
 }
 .party-form-page.is-create-form .party-section-number {
   display: grid;
@@ -2833,7 +2868,7 @@
   border: 1px solid
     color-mix(in srgb, var(--customer-step-accent) 28%, var(--color-border));
   border-radius: 10px;
-  color: var(--customer-step-accent);
+  color: var(--customer-step-number-color);
   background: color-mix(
     in srgb,
     var(--customer-step-accent) 12%,

@@ -454,7 +454,7 @@ describe("Data Exchange page", () => {
       { type: "text/csv" },
     );
     fireEvent.drop(
-      within(region).getByLabelText("Choose or drop a parties file"),
+      within(region).getByLabelText("Choose a .csv or .xlsx file"),
       {
         dataTransfer: { files: [file] },
       },
@@ -511,7 +511,7 @@ describe("Data Exchange page", () => {
       { target: { files: [] } },
     );
     fireEvent.drop(
-      within(region).getByLabelText("Choose or drop a parties file"),
+      within(region).getByLabelText("Choose a .csv or .xlsx file"),
       { dataTransfer: { files: [] } },
     );
     expect(

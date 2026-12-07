@@ -461,17 +461,8 @@ function ImportControls({
       </div>
       <div
         className="exchange-drop-zone"
-        role="button"
-        tabIndex={disabled || busy ? -1 : 0}
         onDragOver={(event) => event.preventDefault()}
         onDrop={onDrop}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            fileInput.current?.click();
-          }
-        }}
-        aria-label="Choose or drop a parties file"
       >
         <label>
           <span>Choose a .csv or .xlsx file</span>
