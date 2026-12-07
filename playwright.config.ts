@@ -12,6 +12,11 @@ export default defineConfig({
     command: "npm run dev -- --host 127.0.0.1 --port 4173",
     url: "http://127.0.0.1:4173",
     timeout: 120000,
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.CI,
+    env: {
+      VITE_USE_MOCK_API: "true",
+      // Any accidental real call fails loudly instead of reaching production.
+      VITE_API_BASE_URL: "http://127.0.0.1:9/api/v1/",
+    },
   },
 });
