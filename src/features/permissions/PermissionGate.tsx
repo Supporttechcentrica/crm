@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Permission } from "../../shared/permissions";
 
 interface PermissionGateProps {
+  title: string;
   permissions: Permission[];
   permissionsAvailable: boolean;
   children: ReactNode;
@@ -11,6 +12,7 @@ interface PermissionGateProps {
 }
 
 export function PermissionGate({
+  title,
   permissions,
   permissionsAvailable,
   required,
@@ -20,10 +22,13 @@ export function PermissionGate({
 }: PermissionGateProps) {
   if (!permissionsAvailable) {
     return (
-      <div className="notice-box" role="alert">
-        Permissions are not available from the server yet. Please contact your
-        organization owner.
-      </div>
+      <>
+        <h1>{title}</h1>
+        <div className="notice-box" role="alert">
+          Permissions are not available from the server yet. Please contact your
+          organization owner.
+        </div>
+      </>
     );
   }
 
@@ -37,9 +42,12 @@ export function PermissionGate({
 
   if (!allowed) {
     return (
-      <div className="notice-box" role="alert">
-        You do not have access to this feature.
-      </div>
+      <>
+        <h1>{title}</h1>
+        <div className="notice-box" role="alert">
+          You do not have access to this feature.
+        </div>
+      </>
     );
   }
 

@@ -16,6 +16,7 @@ describe("permission access", () => {
   it("allows a required permission", () => {
     render(
       <PermissionGate
+        title="Audit trail"
         permissions={["audit.view"]}
         permissionsAvailable={true}
         required="audit.view"
@@ -29,6 +30,7 @@ describe("permission access", () => {
   it("allows any-of when at least one grant is present", () => {
     render(
       <PermissionGate
+        title="Sales"
         permissions={["sales.view"]}
         permissionsAvailable={true}
         anyOf={["sales.view", "purchase.view"]}
@@ -42,6 +44,7 @@ describe("permission access", () => {
   it("denies any-of when no grants match", () => {
     render(
       <PermissionGate
+        title="Invoices"
         permissions={["company.view"]}
         permissionsAvailable={true}
         anyOf={["sales.view", "purchase.view"]}
@@ -49,6 +52,7 @@ describe("permission access", () => {
         Protected content
       </PermissionGate>,
     );
+    expect(screen.getByRole("heading", { name: "Invoices" })).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "You do not have access to this feature.",
     );
@@ -57,6 +61,7 @@ describe("permission access", () => {
   it("requires all all-of permissions", () => {
     const { rerender } = render(
       <PermissionGate
+        title="Sales"
         permissions={["sales.view"]}
         permissionsAvailable={true}
         allOf={["sales.view", "sales.manage"]}
@@ -67,6 +72,7 @@ describe("permission access", () => {
     expect(screen.getByRole("alert")).toBeVisible();
     rerender(
       <PermissionGate
+        title="Sales"
         permissions={["sales.view", "sales.manage"]}
         permissionsAvailable={true}
         allOf={["sales.view", "sales.manage"]}
@@ -80,6 +86,7 @@ describe("permission access", () => {
   it("fails closed when grants are unavailable", () => {
     render(
       <PermissionGate
+        title="Audit trail"
         permissions={[]}
         permissionsAvailable={false}
         required="audit.view"
@@ -95,6 +102,7 @@ describe("permission access", () => {
   it("denies protected content when permissions are ready but empty", () => {
     render(
       <PermissionGate
+        title="Audit trail"
         permissions={[]}
         permissionsAvailable={true}
         required="audit.view"

@@ -1033,6 +1033,7 @@ function AppContent() {
             path="invoices"
             element={
               <PermissionGate
+                title="Invoices"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="sales.view"
@@ -1052,6 +1053,7 @@ function AppContent() {
             path="invoices/new"
             element={
               <PermissionGate
+                title="Create invoice"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="sales.manage"
@@ -1071,6 +1073,7 @@ function AppContent() {
             path="invoices/:id/edit"
             element={
               <PermissionGate
+                title="Edit invoice"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="sales.manage"
@@ -1090,6 +1093,7 @@ function AppContent() {
             path="invoices/:id"
             element={
               <PermissionGate
+                title="Invoice"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="sales.view"
@@ -1117,6 +1121,7 @@ function AppContent() {
             path="money/receipts"
             element={
               <PermissionGate
+                title="Record Payment"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="payment.view"
@@ -1135,6 +1140,7 @@ function AppContent() {
             path="money/receipts/new"
             element={
               <PermissionGate
+                title="Create Receipt"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="payment.manage"
@@ -1154,6 +1160,7 @@ function AppContent() {
             path="money/receipts/:id"
             element={
               <PermissionGate
+                title="Receipt"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="payment.view"
@@ -1172,6 +1179,7 @@ function AppContent() {
             path="accounting/journals"
             element={
               <PermissionGate
+                title="Journal vouchers"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="accounting.view"
@@ -1190,6 +1198,7 @@ function AppContent() {
             path="accounting/journals/new"
             element={
               <PermissionGate
+                title="Journal voucher"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="accounting.manage"
@@ -1209,6 +1218,7 @@ function AppContent() {
             path="accounting/journals/:id/edit"
             element={
               <PermissionGate
+                title="Edit journal voucher"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="accounting.manage"
@@ -1228,6 +1238,7 @@ function AppContent() {
             path="accounting/journals/:id"
             element={
               <PermissionGate
+                title="Journal voucher"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="accounting.view"
@@ -1277,6 +1288,7 @@ function AppContent() {
             path="masters/customers"
             element={
               <PermissionGate
+                title="Customers"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="party.view"
@@ -1296,6 +1308,7 @@ function AppContent() {
             path="masters/vendors"
             element={
               <PermissionGate
+                title="Vendors"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="party.view"
@@ -1316,6 +1329,7 @@ function AppContent() {
             path="masters/customers/new"
             element={
               <PermissionGate
+                title="New customer"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="party.manage"
@@ -1335,6 +1349,7 @@ function AppContent() {
             path="masters/vendors/new"
             element={
               <PermissionGate
+                title="New vendor"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="party.manage"
@@ -1354,6 +1369,7 @@ function AppContent() {
             path="masters/parties/new"
             element={
               <PermissionGate
+                title="New party"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="party.manage"
@@ -1371,6 +1387,7 @@ function AppContent() {
             path="masters/parties/:id"
             element={
               <PermissionGate
+                title="Party details"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="party.view"
@@ -1388,6 +1405,7 @@ function AppContent() {
             path="masters/parties/:id/edit"
             element={
               <PermissionGate
+                title="Edit party"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="party.manage"
@@ -1405,6 +1423,7 @@ function AppContent() {
             path="masters/reference-data"
             element={
               <PermissionGate
+                title="Tax rates"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 anyOf={["master.view", "master.manage"]}
@@ -1437,6 +1456,7 @@ function AppContent() {
             path="admin/team"
             element={
               <PermissionGate
+                title="Team"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="members.view"
@@ -1456,6 +1476,7 @@ function AppContent() {
             path="admin/financial-years"
             element={
               <PermissionGate
+                title="Financial years"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 anyOf={["financial_year.view", "financial_year.manage"]}
@@ -1474,6 +1495,7 @@ function AppContent() {
             path="admin/company-settings"
             element={
               <PermissionGate
+                title="Company settings"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 anyOf={["company.view", "company.manage"]}
@@ -1495,6 +1517,7 @@ function AppContent() {
               path="accounting"
               element={
                 <PermissionGate
+                  title="Payments"
                   permissions={effectivePermissions}
                   permissionsAvailable={permissionState === "ready"}
                   required="accounting.view"
@@ -1510,6 +1533,7 @@ function AppContent() {
             path="members"
             element={
               <PermissionGate
+                title="Company members"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="members.view"
@@ -1522,6 +1546,7 @@ function AppContent() {
             path="audit"
             element={
               <PermissionGate
+                title="Audit trail"
                 permissions={effectivePermissions}
                 permissionsAvailable={permissionState === "ready"}
                 required="audit.view"

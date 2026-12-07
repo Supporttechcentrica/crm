@@ -431,6 +431,7 @@ describe("ui foundations", () => {
   it("shows a permission denial when access is missing", () => {
     render(
       <PermissionGate
+        title="Audit trail"
         permissions={["company.view"]}
         permissionsAvailable={true}
         required="audit.view"
