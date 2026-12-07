@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import { validateEnv } from "../config/env";
 
 describe("environment validation", () => {
-  it("uses the configured API default and validates feature flags in development", () => {
-    expect(validateEnv({}, false)).toEqual({
-      VITE_API_BASE_URL: "https://recreate-veal-bullish.ngrok-free.dev/api/v1",
+  it("requires a URL or explicit mock mode in development", () => {
+    expect(() => validateEnv({}, false)).toThrow(
+      "Set VITE_USE_MOCK_API=true or provide VITE_API_BASE_URL",
+    );
+    expect(validateEnv({ VITE_USE_MOCK_API: "true" }, false)).toMatchObject({
+      VITE_API_BASE_URL: "/api/v1",
+      VITE_USE_MOCK_API: "true",
       VITE_ENABLE_PROTOTYPES: true,
     });
     expect(
@@ -22,8 +26,8 @@ describe("environment validation", () => {
   });
 
   it("accepts same-origin paths and absolute HTTPS URLs in production", () => {
-    expect(validateEnv({}, true).VITE_API_BASE_URL).toBe(
-      "https://recreate-veal-bullish.ngrok-free.dev/api/v1",
+    expect(() => validateEnv({}, true)).toThrow(
+      "VITE_API_BASE_URL is required for production builds.",
     );
     expect(
       validateEnv({ VITE_API_BASE_URL: "/api/v1" }, true).VITE_API_BASE_URL,

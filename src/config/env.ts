@@ -3,10 +3,12 @@ import { z } from "zod";
 type RawEnvironment = {
   VITE_API_BASE_URL?: string;
   VITE_ENABLE_PROTOTYPES?: string;
+  VITE_USE_MOCK_API?: string;
 };
 
 const envSchema = z.object({
   VITE_API_BASE_URL: z.string().min(1).optional(),
+  VITE_USE_MOCK_API: z.string().optional(),
   VITE_ENABLE_PROTOTYPES: z
     .string()
     .optional()
@@ -19,9 +21,17 @@ const envSchema = z.object({
 
 export function validateEnv(raw: RawEnvironment, isProduction: boolean) {
   const parsed = envSchema.parse(raw);
-  const configuredApiBaseUrl =
-    parsed.VITE_API_BASE_URL ??
-    "https://recreate-veal-bullish.ngrok-free.dev/api/v1";
+  if (!parsed.VITE_API_BASE_URL) {
+    if (isProduction) {
+      throw new Error("VITE_API_BASE_URL is required for production builds.");
+    }
+    if (parsed.VITE_USE_MOCK_API !== "true") {
+      throw new Error(
+        "Set VITE_USE_MOCK_API=true or provide VITE_API_BASE_URL in development and test.",
+      );
+    }
+  }
+  const configuredApiBaseUrl = parsed.VITE_API_BASE_URL ?? "/api/v1";
   const apiBaseUrl =
     configuredApiBaseUrl.length > 1
       ? configuredApiBaseUrl.replace(/\/+$/, "")
@@ -63,6 +73,7 @@ export const env = validateEnv(
   {
     VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
     VITE_ENABLE_PROTOTYPES: import.meta.env.VITE_ENABLE_PROTOTYPES,
+    VITE_USE_MOCK_API: import.meta.env.VITE_USE_MOCK_API,
   },
   import.meta.env.PROD,
 );
