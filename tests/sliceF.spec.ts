@@ -55,7 +55,7 @@ async function signIn(page: Page, expectedHeading = "Dashboard") {
   await mockAuthentication(page);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(
-    page.getByRole("heading", { name: expectedHeading }),
+    page.getByRole("heading", { name: expectedHeading, exact: true }),
   ).toBeVisible();
 }
 

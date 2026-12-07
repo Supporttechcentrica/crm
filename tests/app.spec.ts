@@ -71,7 +71,9 @@ async function signIn(page: Page) {
   await mockLogin(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Dashboard", exact: true }),
+  ).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(() => sessionStorage.getItem("finance-crm:token")),
@@ -111,28 +113,42 @@ test("login, company switch, prototypes, idle timeout, and session end", async (
   await page.clock.install({ time: new Date("2026-11-13T10:00:00Z") });
   await signIn(page);
   await expect(page.locator(".prototype-banner")).toContainText(
-    "sample data only",
+    "Mock data. Nothing is saved.",
   );
 
-  await page.locator(".company-switcher select").selectOption("C-101");
-  await expect(page.locator(".company-switcher select")).toHaveValue("C-101");
+  await page.getByRole("button", { name: /Switch company/ }).click();
+  await page
+    .getByRole("group", { name: "Companies" })
+    .getByRole("button", { name: /Example Company Two/ })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /Example Company Two.*Switch company/ }),
+  ).toBeVisible();
 
   await page.getByRole("link", { name: "Invoices", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
-  await expect(page.locator(".prototype-banner")).toHaveCount(0);
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "Mock data. Nothing is saved.",
+  );
   await page.getByRole("link", { name: "Record Payment", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Record Payment" }),
   ).toBeVisible();
-  await expect(page.getByRole("note")).toContainText("sample data only");
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "Mock data. Nothing is saved.",
+  );
   await page.getByRole("link", { name: "Insights" }).click();
   await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
-  await expect(page.getByRole("note")).toContainText("sample data only");
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "Mock data. Nothing is saved.",
+  );
 
   await page.clock.fastForward(30 * 60 * 1000);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toHaveCount(0);
-  await expect(page).toHaveURL(/returnTo=%2Fprototypes%2Fexecutive/);
+  await expect(
+    page.getByRole("heading", { name: "Dashboard", exact: true }),
+  ).toHaveCount(0);
+  await expect(page).toHaveURL(/returnTo=%2Finsights/);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Insights" })).toBeVisible();
 });
@@ -143,7 +159,9 @@ test("the invoice workspace uses live document types without prototype fields", 
   await signIn(page);
   await page.getByRole("link", { name: "Invoices", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
-  await expect(page.locator(".prototype-banner")).toHaveCount(0);
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "Mock data. Nothing is saved.",
+  );
 
   await page.goto("/invoices/new?type=sales_invoice");
   await expect(
@@ -168,7 +186,9 @@ test("receipt allocation creates an advance, blocks over-allocation, and confirm
   await expect(
     page.getByRole("heading", { name: "Record Payment" }),
   ).toBeVisible();
-  await expect(page.getByRole("note")).toContainText("sample data only");
+  await expect(page.locator(".prototype-banner")).toContainText(
+    "Mock data. Nothing is saved.",
+  );
   await expect(
     page.getByRole("group", { name: "Preview receipts state" }),
   ).toBeVisible();
@@ -323,7 +343,9 @@ test("a stale session token cannot render authenticated content after reload", a
   await page.reload();
 
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Dashboard", exact: true }),
+  ).toHaveCount(0);
   await expect(page).toHaveURL(/\/login\?returnTo=%2Fdashboard$/);
   expect(
     await page.evaluate(() => sessionStorage.getItem("finance-crm:token")),
@@ -343,6 +365,8 @@ test("signed-out invoice route returns after login; hostile returnTo falls back"
   await signOut(page);
   await page.goto("/login?returnTo=%2F%2Fevil.test");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Dashboard", exact: true }),
+  ).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard$/);
 });

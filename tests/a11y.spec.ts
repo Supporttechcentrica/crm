@@ -136,7 +136,7 @@ async function preparePage(page: Page, theme: Theme, authenticate: boolean) {
   if (authenticate) {
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(
-      page.getByRole("heading", { name: "Dashboard" }),
+      page.getByRole("heading", { name: "Dashboard", exact: true }),
     ).toBeVisible();
   }
 }
