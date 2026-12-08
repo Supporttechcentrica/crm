@@ -1,12 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  type FormEvent,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -47,10 +39,9 @@ import {
 } from "./shared/permissions";
 import { ApiError } from "./shared/api/httpClient";
 import { resolveReturnTo } from "./shared/lib/returnTo";
-import { ThemeControl } from "./shared/ThemeControl";
 import { PasswordChangePage } from "./features/auth/PasswordChangePage";
+import { LoginScreen } from "./features/auth/LoginScreen";
 import type { CompanyProfile } from "./features/admin/companySettingsDataSource";
-import { getApiErrorMessage } from "./shared/lib/userMessages";
 const PartyListPage = lazy(() =>
   import("./features/masters/PartyPages").then((module) => ({
     default: module.PartyListPage,
@@ -225,187 +216,6 @@ function getPermissionSource() {
   return import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true"
     ? new MockPermissionSource()
     : new ServerPermissionSource();
-}
-
-function LoginScreen({
-  onLogin,
-  notice,
-}: {
-  onLogin: (email: string, password: string) => Promise<void>;
-  notice?: string;
-}) {
-  const formRef = useRef<HTMLFormElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [passwordVisible, setPasswordVisible] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [apiError, setApiError] = useState<ApiError | null>(null);
-  const [retrySeconds, setRetrySeconds] = useState(0);
-
-  useEffect(() => {
-    if (retrySeconds <= 0) return;
-    const timer = window.setInterval(
-      () => setRetrySeconds((seconds) => Math.max(0, seconds - 1)),
-      1000,
-    );
-    return () => window.clearInterval(timer);
-  }, [retrySeconds]);
-
-  useEffect(() => {
-    document.title = "Sign in | Centrica One";
-    headingRef.current?.focus();
-  }, []);
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    setApiError(null);
-
-    try {
-      await onLogin(email, password);
-    } catch (caught: unknown) {
-      if (caught instanceof ApiError) {
-        if (caught.status === 429) {
-          setError("Request limit reached");
-          setRetrySeconds(caught.retryAfterSeconds ?? 60);
-        } else if (caught.status === 401) {
-          const message = "Email or password is incorrect.";
-          setError(
-            caught.requestId &&
-              !message.includes(`Request ID: ${caught.requestId}`)
-              ? `${message} Request ID: ${caught.requestId}`
-              : message,
-          );
-        } else if (caught.kind === "timeout" || caught.status === 0) {
-          setError(
-            caught.kind === "timeout"
-              ? "The request took too long. Please try again."
-              : "We couldn't connect to the service. Check your connection and try again.",
-          );
-        } else if (caught.status >= 500) {
-          setError(
-            "Sign-in is temporarily unavailable. Please try again shortly.",
-          );
-        } else {
-          const message = getApiErrorMessage(caught);
-          setError(
-            caught.requestId &&
-              !message.includes(`Request ID: ${caught.requestId}`)
-              ? `${message} Request ID: ${caught.requestId}`
-              : message,
-          );
-        }
-        setApiError(
-          caught.kind === "network" || caught.kind === "timeout"
-            ? caught
-            : null,
-        );
-      } else {
-        setError("Email or password is incorrect.");
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <main className="login-page">
-      <div className="login-theme-control">
-        <ThemeControl compact />
-      </div>
-      <section className="login-panel" aria-labelledby="signin-title">
-        <div className="brand-block">
-          <img
-            className="brand-logo"
-            src="/centrica-one-logo.png"
-            alt="Centrica One — Smart Billing. Smarter Finance."
-          />
-        </div>
-        <h1 id="signin-title" ref={headingRef} tabIndex={-1}>
-          Sign in
-        </h1>
-        <p className="muted">Sign in to your finance workspace.</p>
-        {notice ? (
-          <div role="status" className="error-box">
-            {notice}
-          </div>
-        ) : null}
-
-        <form ref={formRef} onSubmit={handleSubmit} className="login-form">
-          {error ? (
-            <div className="error-box" role="alert" aria-live="polite">
-              {error}
-            </div>
-          ) : null}
-          {apiError ? (
-            <ApiErrorBanner
-              error={apiError}
-              onRetry={() => formRef.current?.requestSubmit()}
-            />
-          ) : null}
-          {retrySeconds > 0 ? (
-            <p role="timer" aria-live="polite">
-              Retry in {retrySeconds} seconds
-            </p>
-          ) : null}
-
-          <label>
-            <span>Email</span>
-            <input
-              type="email"
-              name="email"
-              autoComplete="username"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-
-          <label>
-            <span>Password</span>
-            <div className="password-wrap">
-              <input
-                type={passwordVisible ? "text" : "password"}
-                name="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-              <button
-                type="button"
-                className="inline-toggle"
-                onClick={() => setPasswordVisible((current) => !current)}
-              >
-                {passwordVisible ? "Hide" : "Show"}
-              </button>
-            </div>
-          </label>
-
-          <button
-            type="submit"
-            className="primary-button"
-            disabled={busy || retrySeconds > 0}
-          >
-            {busy ? (
-              <>
-                <span className="spinner" aria-hidden="true" />
-                Signing in…
-              </>
-            ) : (
-              "Continue"
-            )}
-          </button>
-        </form>
-
-        <div className="login-footer">
-          <span>Authorised users only. Activity is logged.</span>
-          <span>Contact your administrator to reset your password.</span>
-        </div>
-      </section>
-    </main>
-  );
 }
 
 function AuditPage() {
