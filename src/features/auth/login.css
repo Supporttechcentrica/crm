@@ -390,6 +390,8 @@
   padding: 18px 20px 0;
   border-radius: 18px;
   overflow: hidden;
+  animation: lg-float-main 7s ease-in-out infinite alternate;
+  will-change: transform;
 }
 .lg-card-top {
   display: flex;
@@ -460,6 +462,20 @@
   gap: 12px;
   padding: 14px 18px;
   border-radius: 16px;
+  animation: lg-float-gst 5.5s ease-in-out -2s infinite alternate;
+  will-change: transform;
+}
+
+@keyframes lg-float-main {
+  to {
+    transform: translate3d(0, -10px, 0) rotate(0.5deg);
+  }
+}
+
+@keyframes lg-float-gst {
+  to {
+    transform: translate3d(0, -8px, 0) rotate(-0.5deg);
+  }
 }
 .lg-badge {
   display: grid;
@@ -753,12 +769,90 @@
   }
 }
 
+@media (min-width: 1024px) and (min-height: 640px) {
+  .lg-root {
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+
+  .lg-stage {
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    padding-block: clamp(20px, 4vh, 48px);
+  }
+
+  .lg-story {
+    align-self: center;
+    padding-top: 0;
+  }
+
+  .lg-kicker {
+    margin-top: clamp(8px, 1.8vh, 40px);
+  }
+
+  .lg-headline {
+    margin-top: clamp(8px, 1.8vh, 22px);
+    font-size: clamp(34px, min(5vw, 6.4vh), 58px);
+  }
+
+  .lg-lede {
+    margin-top: clamp(6px, 1.8vh, 20px);
+    font-size: clamp(13px, 2.1vh, 16px);
+  }
+
+  .lg-points {
+    margin-top: clamp(8px, 2.2vh, 28px);
+    gap: clamp(6px, 1.5vh, 14px);
+  }
+
+  .lg-cards {
+    height: clamp(214px, 27vh, 270px);
+    margin-top: clamp(12px, 2vh, 44px);
+  }
+
+  .lg-card-gst {
+    width: clamp(172px, calc(100% - 350px), 205px);
+    left: clamp(315px, calc(100% - 205px), 350px);
+    gap: clamp(8px, 1vw, 12px);
+    padding: clamp(10px, 1.4vw, 14px);
+  }
+
+  .lg-mini-title {
+    font-size: clamp(12px, 1.8vh, 13.5px);
+  }
+
+  .lg-panel {
+    padding-block: clamp(18px, 3vh, 36px);
+  }
+
+  .lg-form {
+    gap: clamp(12px, 2.5vh, 20px);
+    margin-top: clamp(14px, 2.5vh, 28px);
+  }
+
+  .lg-foot {
+    margin-top: clamp(12px, 2vh, 26px);
+    padding-top: clamp(10px, 2vh, 20px);
+  }
+
+  .lg-legal {
+    margin-top: clamp(8px, 1.8vh, 20px);
+  }
+}
+
 /* ---------- Accessibility ---------- */
 @media (prefers-reduced-motion: reduce) {
   .lg-root * {
     transition: none !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+
+  .lg-card-main,
+  .lg-card-gst {
+    animation: none !important;
   }
 }
 @media (forced-colors: active) {
