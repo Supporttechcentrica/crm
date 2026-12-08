@@ -1021,13 +1021,33 @@ function SvgIcon({ path, size = 16 }: SvgIconProps) {
   );
 }
 
+function InvoiceEyeIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M2 12c2.8-3.8 6.3-6 10-6s7.2 2.2 10 6c-2.8 3.8-6.3 6-10 6s-7.2-2.2-10-6z" />
+      <circle cx="12" cy="12" r="5.1" />
+      <circle cx="12" cy="12" r="2.3" />
+    </svg>
+  );
+}
+
 const listIconPaths = {
   search: "M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-4.3-4.3",
   filter: "M3 5h18l-7 8v6l-4 2v-8z",
   chevron: "M6 9l6 6 6-6",
   check: "M5 12l5 5 9-10",
   columns: "M4 4h16v16H4zM9.5 4v16M14.5 4v16",
-  view: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z",
   payment:
     "M4 7h15a2 2 0 012 2v10H5a3 3 0 01-3-3V6a3 3 0 013-3h14v4M16 12h5M18.5 15h.01",
@@ -2280,7 +2300,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                           aria-label={`View details for ${row.document_number ?? row.number ?? "invoice"}`}
                           title="View details"
                         >
-                          <SvgIcon path={listIconPaths.view} size={20} />
+                          <InvoiceEyeIcon size={24} />
                         </Link>
                       ) : (
                         <InvoiceRowActionsMenu
@@ -2291,7 +2311,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                               className="invoice-action-icon is-view"
                               aria-hidden="true"
                             >
-                              <SvgIcon path={listIconPaths.view} size={16} />
+                              <InvoiceEyeIcon size={16} />
                             </span>
                             View details
                           </Link>
@@ -4072,11 +4092,10 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                     ) : null}
                   </div>
                 </div>
-                {document.party_id ? (
+                {document.party_id && can("payment.view", permissions) ? (
                   <Link
-                    className="secondary-button"
+                    className="sx-btn sx-btn-secondary sx-view-receipts"
                     to={`/money/receipts?party_id=${encodeURIComponent(document.party_id)}`}
-                    style={{ marginTop: "8px", display: "inline-block" }}
                   >
                     View receipts for this customer
                   </Link>
@@ -4130,7 +4149,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 {invoicePaidStatus ? (
                   <div>
                     <dt>Payment status</dt>
-                    <dd className="status-chip">
+                    <dd
+                      className={`status-chip invoice-payment-status ${invoicePaidStatus.toLowerCase().replaceAll(" ", "-")}`}
+                    >
                       {invoicePaidStatus === "Paid"
                         ? "✓"
                         : invoicePaidStatus === "Partially paid"

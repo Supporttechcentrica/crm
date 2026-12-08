@@ -708,20 +708,18 @@ describe("sales screens", () => {
     expect(
       within(table).getByRole("columnheader", { name: "Paid amount" }),
     ).toBeVisible();
-    for (const [number, paymentStatus] of [
-      ["INV-UNPAID", "Unpaid"],
-      ["INV-PARTIAL", "Partially paid"],
-      ["INV-PAID", "Paid"],
-      ["INV-UNAVAILABLE", "Unavailable"],
-      ["SO-001", "Not applicable"],
+    for (const [number, paymentStatus, statusClass] of [
+      ["INV-UNPAID", "Unpaid", "unpaid"],
+      ["INV-PARTIAL", "Partially paid", "partially-paid"],
+      ["INV-PAID", "Paid", "paid"],
+      ["INV-UNAVAILABLE", "Unavailable", "unavailable"],
+      ["SO-001", "Not applicable", "not-applicable"],
     ]) {
       const row = within(table).getByRole("row", { name: new RegExp(number) });
       expect(within(row).getByText("Issued")).toBeVisible();
       const status = within(row).getByText(paymentStatus);
       expect(status).toBeVisible();
-      if (paymentStatus === "Unpaid") {
-        expect(status).toHaveClass("invoice-payment-status", "unpaid");
-      }
+      expect(status).toHaveClass("invoice-payment-status", statusClass);
     }
 
     for (const [number, paidAmount] of [
@@ -1862,7 +1860,8 @@ describe("sales screens", () => {
       name: "View details for SI-CANCELLED",
     });
     expect(viewLink).toHaveClass("invoice-cancelled-view-trigger");
-    expect(viewLink.querySelector("svg")).toBeInTheDocument();
+    expect(viewLink.querySelector("svg path")).toBeInTheDocument();
+    expect(viewLink.querySelectorAll("svg circle")).toHaveLength(2);
     expect(
       within(cancelledRow).queryByLabelText("More actions for SI-CANCELLED"),
     ).not.toBeInTheDocument();
@@ -3091,6 +3090,10 @@ it("updates open invoice payment amounts and status from refreshed details", asy
   const paymentStatus = screen.getByText("Payment status", {
     selector: "dt",
   }).nextElementSibling;
+  expect(paymentStatus).toHaveClass("invoice-payment-status", "unpaid");
+  expect(
+    screen.queryByRole("link", { name: "View receipts for this customer" }),
+  ).not.toBeInTheDocument();
   const paid = screen.getByText("Paid", { selector: "dt" }).nextElementSibling;
   const balance = screen.getByText("Balance", {
     selector: "dt",
@@ -3114,6 +3117,7 @@ it("updates open invoice payment amounts and status from refreshed details", asy
     );
   });
   expect(paymentStatus).toHaveTextContent("Partially paid");
+  expect(paymentStatus).toHaveClass("invoice-payment-status", "partially-paid");
   expect(paid).toHaveTextContent("₹ 500.00");
   expect(balance).toHaveTextContent("₹ 680.00");
 
@@ -3133,8 +3137,47 @@ it("updates open invoice payment amounts and status from refreshed details", asy
     );
   });
   expect(paymentStatus).toHaveTextContent("Paid");
+  expect(paymentStatus).toHaveClass("invoice-payment-status", "paid");
   expect(paid).toHaveTextContent("₹ 1,180.00");
   expect(balance).toHaveTextContent("₹ 0.00");
+});
+
+it("links to customer receipts when payment access is allowed", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    party_id: "party/customer 1",
+  });
+  renderDetail(["sales.view", "payment.view"]);
+
+  const receiptsLink = await screen.findByRole("link", {
+    name: "View receipts for this customer",
+  });
+  expect(receiptsLink).toHaveClass("sx-btn", "sx-btn-secondary");
+  expect(receiptsLink).toHaveAttribute(
+    "href",
+    "/money/receipts?party_id=party%2Fcustomer%201",
+  );
+});
+
+it("uses the supplied eye icon for invoice list view details", async () => {
+  mocks.list.mockResolvedValueOnce({
+    data: [issuedDocument],
+    next_cursor: null,
+    prev_cursor: null,
+  });
+  renderSales("/invoices", null);
+
+  const row = await screen.findByRole("row", {
+    name: /SI-2026-27-000001/,
+  });
+  fireEvent.mouseEnter(
+    within(row).getByRole("button", {
+      name: "More actions for SI-2026-27-000001",
+    }),
+  );
+  const viewDetails = await screen.findByRole("link", { name: "View details" });
+  expect(viewDetails.querySelector("svg path")).toBeInTheDocument();
+  expect(viewDetails.querySelectorAll("svg circle")).toHaveLength(2);
 });
 
 it("shows email and WhatsApp output actions only for issued documents", async () => {

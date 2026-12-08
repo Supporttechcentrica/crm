@@ -382,6 +382,12 @@
   text-decoration: none;
 }
 
+.invoice-cancelled-view-trigger svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+}
+
 .invoice-cancelled-view-trigger:hover {
   background: var(--color-success-tint);
 }
