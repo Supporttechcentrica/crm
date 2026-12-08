@@ -79,7 +79,7 @@
   margin-top: 12px;
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--app-font);
 }
 @media (max-width: 640px) {
   .account-toolbar {

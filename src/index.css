@@ -1,7 +1,7 @@
 :root {
   color-scheme: light;
-  font-family:
-    "Inter Variable", Inter, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --app-font: Calibri, "Segoe UI", Arial, sans-serif;
+  font-family: var(--app-font);
   font-size: 14px;
   line-height: 1.5;
   font-weight: 400;
@@ -971,7 +971,7 @@ button:disabled {
 .company-gstin {
   overflow: hidden;
   color: var(--color-muted);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--app-font);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1460,7 +1460,7 @@ button:disabled {
 }
 
 .token-swatch strong {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--app-font);
   font-size: 12px;
 }
 

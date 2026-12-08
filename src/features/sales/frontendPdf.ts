@@ -1377,7 +1377,7 @@ export function buildJournalVoucherPdfHtml(
   <style>
     @page { size: A4; margin: 15mm 15mm 20mm; }
     * { box-sizing: border-box; }
-    body { margin: 0; color: #101828; font: 10px/1.5 Arial, sans-serif; }
+    body { margin: 0; color: #101828; font: 10px/1.5 Calibri, "Segoe UI", Arial, sans-serif; }
     .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; padding-bottom: 12px; border-bottom: 2px solid #e4e7ec; }
     .seller { flex: 1 1 60%; min-width: 0; line-height: 1.4; }
     .logo { display: block; max-width: 170px; max-height: 48px; object-fit: contain; margin-bottom: 8px; }
@@ -1637,7 +1637,7 @@ export function buildReceiptPdfHtml(
   <style>
     @page { size: A4; margin: 15mm 15mm 20mm; }
     * { box-sizing: border-box; }
-    body { margin: 0; color: #101828; font: 11px/1.45 Arial, sans-serif; }
+    body { margin: 0; color: #101828; font: 11px/1.45 Calibri, "Segoe UI", Arial, sans-serif; }
     .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; border-bottom: 2px solid #2939b8; padding-bottom: 16px; }
     .seller { flex: 1 1 60%; min-width: 0; line-height: 1.5; }
     .logo { display: block; max-width: 170px; max-height: 48px; object-fit: contain; margin-bottom: 8px; }

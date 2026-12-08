@@ -282,7 +282,7 @@
 
 .invoice-number-link {
   color: var(--color-accent-strong);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--app-font);
   font-size: 12px;
   font-weight: 700;
   text-decoration: underline;
@@ -297,7 +297,7 @@
 .invoice-customer-gstin {
   margin-top: 3px;
   color: var(--color-muted);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--app-font);
   font-size: 10px;
 }
 
@@ -846,7 +846,7 @@
 }
 
 .invoice-monospace {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--app-font);
 }
 
 .invoice-muted {
