@@ -779,6 +779,9 @@ describe("sales screens", () => {
       const invoiceRow = await screen.findByRole("row", {
         name: new RegExp(invoice.document_number ?? "Draft"),
       });
+      expect(
+        invoiceRow.querySelector(".invoice-avatar"),
+      ).not.toBeInTheDocument();
       fireEvent.mouseEnter(
         within(invoiceRow).getByLabelText(
           `More actions for ${invoice.document_number ?? invoice.number ?? "draft"}`,
@@ -906,7 +909,10 @@ describe("sales screens", () => {
       await screen.findByRole("button", { name: "Cancel invoice" }),
     );
     const dialog = screen.getByRole("dialog", { name: "Cancel this invoice?" });
-    expect(dialog).toHaveTextContent("number will not be reused");
+    expect(dialog).toHaveTextContent("number cannot be reused");
+    expect(within(dialog).getByText(/invoice SI-2026-27-000001/)).toHaveClass(
+      "sx-cancellation-target",
+    );
     expect(
       within(dialog).getByRole("button", { name: "Confirm cancellation" }),
     ).toHaveClass("sx-btn-danger");
@@ -1833,6 +1839,10 @@ describe("sales screens", () => {
     renderSales("/invoices?view=cancelled", null);
 
     expect(await screen.findByText("SI-CANCELLED")).toBeVisible();
+    const cancelledRow = screen.getByRole("row", { name: /SI-CANCELLED/ });
+    expect(
+      cancelledRow.querySelector(".invoice-avatar"),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("SQ-CANCELLED")).not.toBeInTheDocument();
     expect(
       screen.queryByText("SI-2026-27-000001", { exact: true }),
@@ -1847,6 +1857,18 @@ describe("sales screens", () => {
         status: "cancelled",
       }),
       expect.any(AbortSignal),
+    );
+    const viewLink = within(cancelledRow).getByRole("link", {
+      name: "View details for SI-CANCELLED",
+    });
+    expect(viewLink).toHaveClass("invoice-cancelled-view-trigger");
+    expect(viewLink.querySelector("svg")).toBeInTheDocument();
+    expect(
+      within(cancelledRow).queryByLabelText("More actions for SI-CANCELLED"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(viewLink);
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/invoices/cancelled-invoice",
     );
   });
 
@@ -3702,8 +3724,7 @@ it.each(["sales_invoice", "sales_quote", "sales_order"])(
     const dialog = screen.getByRole("dialog", {
       name: isInvoice ? "Cancel this invoice?" : "Cancel this document?",
     });
-    expect(dialog).toHaveTextContent("number will not be reused");
-    expect(dialog).toHaveTextContent("locked against editing and re-issuing");
+    expect(dialog).toHaveTextContent("number cannot be reused");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Confirm cancellation" }),
     );

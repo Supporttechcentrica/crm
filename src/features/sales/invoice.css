@@ -372,6 +372,25 @@
   fill: currentColor;
 }
 
+.invoice-cancelled-view-trigger {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--color-success);
+  text-decoration: none;
+}
+
+.invoice-cancelled-view-trigger:hover {
+  background: var(--color-success-tint);
+}
+
+.invoice-cancelled-view-trigger:focus-visible {
+  outline: 2px solid var(--color-success);
+  outline-offset: 2px;
+}
+
 .invoice-row-menu-popover {
   position: fixed;
   z-index: 1100;

@@ -84,6 +84,9 @@
   color: var(--sx-muted);
   font-size: 13px;
 }
+.sx-cancellation-target {
+  font-weight: 600;
+}
 
 /* ---------- Dark theme (shadows only; colours come from app tokens) ---------- */
 :root[data-theme="dark"] .sales-page.sx {
@@ -2014,23 +2017,7 @@
 }
 
 .invoice-list-page .invoice-customer-cell {
-  display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 10px;
-}
-
-.invoice-list-page .invoice-avatar {
-  display: inline-grid;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--color-accent-strong);
-  background: var(--color-accent-tint);
-  font-size: 11px;
-  font-weight: 700;
 }
 
 .invoice-list-page .invoice-customer-text {

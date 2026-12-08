@@ -547,11 +547,24 @@ function cancellationTarget(document: SalesDocument): string {
   return number ? `${label} ${number}` : `this ${label}`;
 }
 
-function cancellationConfirmationMessage(document: SalesDocument): string {
+function CancellationConfirmationMessage({
+  document,
+}: {
+  document: SalesDocument;
+}) {
   const party = document.party?.display_name
     ? ` for ${document.party.display_name}`
     : "";
-  return `This permanently cancels ${cancellationTarget(document)}${party}. Its assigned number will not be reused, and it will be locked against editing and re-issuing.`;
+  return (
+    <>
+      This permanently cancels{" "}
+      <strong className="sx-cancellation-target">
+        {cancellationTarget(document)}
+        {party}
+      </strong>
+      . Its number cannot be reused.
+    </>
+  );
 }
 
 function SalesConfirmationDialog({
@@ -635,17 +648,15 @@ function cancellationFailureMessage(
   currentDocument?: SalesDocument,
   verificationError?: unknown,
 ): string {
-  let guidance = "The cancellation request could not be completed.";
+  let guidance = "";
   if (requestError instanceof ApiError) {
     if (requestError.status === 403) {
-      guidance =
-        "You do not have permission to cancel this document. Contact your administrator if you believe this is incorrect.";
+      guidance = "You do not have permission to cancel this document.";
     } else if (requestError.status === 409) {
       guidance =
-        "The document state or accounting period does not allow cancellation. Review the latest document and period status before retrying.";
+        "Cancellation is blocked by the document or accounting period.";
     } else if (requestError.status === 422) {
-      guidance =
-        "The cancellation request did not meet the server's validation rules. Review the document details before retrying.";
+      guidance = "Cancellation did not meet validation rules.";
     } else if (requestError.status === 429) {
       guidance = `Cancellation is temporarily rate-limited.${requestError.retryAfterSeconds === undefined ? "" : ` Try again in ${requestError.retryAfterSeconds} seconds.`}`;
     } else if (
@@ -653,18 +664,18 @@ function cancellationFailureMessage(
       requestError.kind === "timeout" ||
       requestError.kind === "parse"
     ) {
-      guidance =
-        "The cancellation response could not be confirmed. The server status has been checked below.";
+      guidance = "The cancellation response could not be confirmed.";
     }
   }
 
   const requestDetails = errorText(requestError);
+  const prefix = guidance ? `${guidance} ` : "";
   if (currentDocument) {
     const status =
       currentDocument.status[0].toUpperCase() + currentDocument.status.slice(1);
-    return `${guidance} ${requestDetails} Latest server status: ${status}. Cancellation was not completed.`;
+    return `${prefix}${requestDetails} Latest server status: ${status}.`;
   }
-  return `${guidance} ${requestDetails} The latest status could not be verified${verificationError ? `: ${errorText(verificationError)}` : ""}. Do not retry until the server status is confirmed.`;
+  return `${prefix}${requestDetails} Latest status could not be verified${verificationError ? `: ${errorText(verificationError)}` : ""}. Check status before retrying.`;
 }
 
 async function cancelAndReconcile(
@@ -1607,9 +1618,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         setCancelStatusCheckNeeded(attempt.status === "unverified");
       }
     } catch (caught) {
-      setCancelError(
-        `Cancellation could not be completed. ${errorText(caught)}`,
-      );
+      setCancelError(errorText(caught));
     } finally {
       setCancelBusy(false);
     }
@@ -1632,13 +1641,11 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       } else {
         const status =
           current.status[0].toUpperCase() + current.status.slice(1);
-        setCancelError(
-          `The server reports ${cancellationTarget(current)} is ${status}. Cancellation was not completed. Review the latest document status before trying again.`,
-        );
+        setCancelError(`Current status: ${status}.`);
       }
     } catch (caught) {
       setCancelError(
-        `Status verification failed. ${errorText(caught)} The latest status is still unknown; check it again before retrying cancellation.`,
+        `Status check failed: ${errorText(caught)} Current status is unknown. Check before retrying.`,
       );
       setCancelStatusCheckNeeded(true);
     } finally {
@@ -2029,7 +2036,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         ) : null}
         {cancelError && !cancelDialogOpen ? (
           <p className="invoice-action-error" role="alert">
-            <strong>Cancellation was not completed.</strong> {cancelError}
+            <strong>Cancellation failed.</strong> {cancelError}
             {cancelStatusCheckNeeded ? (
               <>
                 {" "}
@@ -2189,9 +2196,6 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                     </td>
                     <td>
                       <div className="invoice-customer-cell">
-                        <span className="invoice-avatar" aria-hidden="true">
-                          {initials(customerName)}
-                        </span>
                         <span className="invoice-customer-text">
                           <strong className="invoice-customer-name">
                             {customerName}
@@ -2269,159 +2273,176 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       </td>
                     ) : null}
                     <td>
-                      <InvoiceRowActionsMenu
-                        label={`More actions for ${row.document_number ?? row.number ?? "draft"}`}
-                      >
-                        <Link to={detailPath}>
-                          <span
-                            className="invoice-action-icon is-view"
-                            aria-hidden="true"
-                          >
-                            <SvgIcon path={listIconPaths.view} size={16} />
-                          </span>
-                          View details
+                      {isCancelledInvoicesPage ? (
+                        <Link
+                          className="invoice-cancelled-view-trigger"
+                          to={detailPath}
+                          aria-label={`View details for ${row.document_number ?? row.number ?? "invoice"}`}
+                          title="View details"
+                        >
+                          <SvgIcon path={listIconPaths.view} size={20} />
                         </Link>
-                        {manage && canEditSalesDocument(row) ? (
-                          <Link
-                            to={`/invoices/${encodeURIComponent(row.id)}/edit`}
-                          >
+                      ) : (
+                        <InvoiceRowActionsMenu
+                          label={`More actions for ${row.document_number ?? row.number ?? "draft"}`}
+                        >
+                          <Link to={detailPath}>
                             <span
-                              className="invoice-action-icon"
+                              className="invoice-action-icon is-view"
                               aria-hidden="true"
                             >
-                              <SvgIcon path={listIconPaths.edit} size={16} />
+                              <SvgIcon path={listIconPaths.view} size={16} />
                             </span>
-                            {row.document_type === "sales_invoice"
-                              ? "Edit invoice"
-                              : "Edit draft"}
+                            View details
                           </Link>
-                        ) : null}
-                        {row.document_type === "sales_invoice" &&
-                        row.status === "issued" &&
-                        receiptBalance !== undefined &&
-                        compareMoney(receiptBalance, "0") > 0 &&
-                        canManagePayments ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReceiptDocument({
-                                ...row,
-                                balance: receiptBalance,
-                              })
-                            }
-                          >
-                            <span
-                              className="invoice-action-icon is-payment"
-                              aria-hidden="true"
+                          {manage && canEditSalesDocument(row) ? (
+                            <Link
+                              to={`/invoices/${encodeURIComponent(row.id)}/edit`}
                             >
-                              <SvgIcon path={listIconPaths.payment} size={16} />
-                            </span>
-                            Record payment
-                          </button>
-                        ) : null}
-                        {row.document_type === "sales_invoice" &&
-                        row.status === "issued" &&
-                        canManageOutput ? (
-                          <button
-                            type="button"
-                            onClick={() => setEmailDocument(row)}
-                          >
-                            <span
-                              className="invoice-action-icon is-email"
-                              aria-hidden="true"
-                            >
-                              <SvgIcon path={listIconPaths.email} size={16} />
-                            </span>
-                            Email invoice
-                          </button>
-                        ) : null}
-                        {manage &&
-                        row.document_type === "sales_invoice" &&
-                        row.status === "issued" &&
-                        paidStatus === "Unpaid" ? (
-                          <button
-                            type="button"
-                            disabled={
-                              cancelStatusCheckNeeded &&
-                              invoiceToCancel?.id !== row.id
-                            }
-                            onClick={() => {
-                              const resolvingStatus =
-                                cancelStatusCheckNeeded &&
-                                invoiceToCancel?.id === row.id;
-                              if (!resolvingStatus) {
-                                setCancelError("");
-                                setCancelNotice("");
-                                setCancelStatusCheckNeeded(false);
-                                setInvoiceToCancel(row);
+                              <span
+                                className="invoice-action-icon"
+                                aria-hidden="true"
+                              >
+                                <SvgIcon path={listIconPaths.edit} size={16} />
+                              </span>
+                              {row.document_type === "sales_invoice"
+                                ? "Edit invoice"
+                                : "Edit draft"}
+                            </Link>
+                          ) : null}
+                          {row.document_type === "sales_invoice" &&
+                          row.status === "issued" &&
+                          receiptBalance !== undefined &&
+                          compareMoney(receiptBalance, "0") > 0 &&
+                          canManagePayments ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReceiptDocument({
+                                  ...row,
+                                  balance: receiptBalance,
+                                })
                               }
-                              setCancelDialogOpen(true);
-                            }}
-                          >
-                            <span
-                              className="invoice-action-icon"
-                              aria-hidden="true"
                             >
-                              <SvgIcon path="M6 6l12 12M18 6L6 18" size={16} />
-                            </span>
-                            Cancel invoice
-                          </button>
-                        ) : null}
-                        {row.document_type === "sales_invoice" &&
-                        row.status === "issued" &&
-                        canViewOutput ? (
-                          <button
-                            type="button"
-                            disabled={sharingDocumentId !== null}
-                            onClick={() => void shareInvoiceViaWhatsApp(row)}
-                          >
-                            <span
-                              className="invoice-action-icon is-whatsapp"
-                              aria-hidden="true"
+                              <span
+                                className="invoice-action-icon is-payment"
+                                aria-hidden="true"
+                              >
+                                <SvgIcon
+                                  path={listIconPaths.payment}
+                                  size={16}
+                                />
+                              </span>
+                              Record payment
+                            </button>
+                          ) : null}
+                          {row.document_type === "sales_invoice" &&
+                          row.status === "issued" &&
+                          canManageOutput ? (
+                            <button
+                              type="button"
+                              onClick={() => setEmailDocument(row)}
                             >
-                              <SvgIcon
-                                path={listIconPaths.whatsapp}
-                                size={16}
-                              />
-                            </span>
-                            {sharingDocumentId === row.id
-                              ? "Opening WhatsApp…"
-                              : "Share via WhatsApp"}
-                          </button>
-                        ) : null}
-                        {shareError?.documentId === row.id ? (
-                          <p className="invoice-row-share-error" role="alert">
-                            Could not share invoice: {shareError.message}
-                          </p>
-                        ) : null}
-                        {manage &&
-                        row.status === "draft" &&
-                        row.document_type === "sales_invoice" ? (
-                          <button
-                            type="button"
-                            disabled={
-                              issuingDocumentId !== null ||
-                              pendingApproval ||
-                              unexpectedAdminApproval
-                            }
-                            onClick={() => void issueDraft(row)}
-                          >
-                            <span
-                              className="invoice-action-icon is-issue"
-                              aria-hidden="true"
+                              <span
+                                className="invoice-action-icon is-email"
+                                aria-hidden="true"
+                              >
+                                <SvgIcon path={listIconPaths.email} size={16} />
+                              </span>
+                              Email invoice
+                            </button>
+                          ) : null}
+                          {manage &&
+                          row.document_type === "sales_invoice" &&
+                          row.status === "issued" &&
+                          paidStatus === "Unpaid" ? (
+                            <button
+                              type="button"
+                              disabled={
+                                cancelStatusCheckNeeded &&
+                                invoiceToCancel?.id !== row.id
+                              }
+                              onClick={() => {
+                                const resolvingStatus =
+                                  cancelStatusCheckNeeded &&
+                                  invoiceToCancel?.id === row.id;
+                                if (!resolvingStatus) {
+                                  setCancelError("");
+                                  setCancelNotice("");
+                                  setCancelStatusCheckNeeded(false);
+                                  setInvoiceToCancel(row);
+                                }
+                                setCancelDialogOpen(true);
+                              }}
                             >
-                              <SvgIcon path={listIconPaths.issue} size={16} />
-                            </span>
-                            {unexpectedAdminApproval
-                              ? "Issue unavailable"
-                              : pendingApproval
-                                ? "Pending approval"
-                                : issuingDocumentId === row.id
-                                  ? "Submitting…"
-                                  : "Issue invoice"}
-                          </button>
-                        ) : null}
-                      </InvoiceRowActionsMenu>
+                              <span
+                                className="invoice-action-icon"
+                                aria-hidden="true"
+                              >
+                                <SvgIcon
+                                  path="M6 6l12 12M18 6L6 18"
+                                  size={16}
+                                />
+                              </span>
+                              Cancel invoice
+                            </button>
+                          ) : null}
+                          {row.document_type === "sales_invoice" &&
+                          row.status === "issued" &&
+                          canViewOutput ? (
+                            <button
+                              type="button"
+                              disabled={sharingDocumentId !== null}
+                              onClick={() => void shareInvoiceViaWhatsApp(row)}
+                            >
+                              <span
+                                className="invoice-action-icon is-whatsapp"
+                                aria-hidden="true"
+                              >
+                                <SvgIcon
+                                  path={listIconPaths.whatsapp}
+                                  size={16}
+                                />
+                              </span>
+                              {sharingDocumentId === row.id
+                                ? "Opening WhatsApp…"
+                                : "Share via WhatsApp"}
+                            </button>
+                          ) : null}
+                          {shareError?.documentId === row.id ? (
+                            <p className="invoice-row-share-error" role="alert">
+                              Could not share invoice: {shareError.message}
+                            </p>
+                          ) : null}
+                          {manage &&
+                          row.status === "draft" &&
+                          row.document_type === "sales_invoice" ? (
+                            <button
+                              type="button"
+                              disabled={
+                                issuingDocumentId !== null ||
+                                pendingApproval ||
+                                unexpectedAdminApproval
+                              }
+                              onClick={() => void issueDraft(row)}
+                            >
+                              <span
+                                className="invoice-action-icon is-issue"
+                                aria-hidden="true"
+                              >
+                                <SvgIcon path={listIconPaths.issue} size={16} />
+                              </span>
+                              {unexpectedAdminApproval
+                                ? "Issue unavailable"
+                                : pendingApproval
+                                  ? "Pending approval"
+                                  : issuingDocumentId === row.id
+                                    ? "Submitting…"
+                                    : "Issue invoice"}
+                            </button>
+                          ) : null}
+                        </InvoiceRowActionsMenu>
+                      )}
                     </td>
                   </tr>
                 );
@@ -2554,14 +2575,14 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               <div>
                 <h2 id="cancel-invoice-title">Cancel this invoice?</h2>
                 <p className="sx-muted-text">
-                  {cancellationConfirmationMessage(invoiceToCancel)}
+                  <CancellationConfirmationMessage document={invoiceToCancel} />
                 </p>
               </div>
             </div>
             {cancelError ? (
               <div className="sx-modal-body">
                 <p role="alert" className="sx-alert is-danger">
-                  <strong>Cancellation was not completed.</strong>
+                  <strong>Cancellation failed.</strong>
                   <span>{cancelError}</span>
                 </p>
               </div>
@@ -3732,9 +3753,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         setCancelStatusCheckNeeded(attempt.status === "unverified");
       }
     } catch (caught) {
-      setCancelError(
-        `Cancellation could not be completed. ${errorText(caught)}`,
-      );
+      setCancelError(errorText(caught));
     } finally {
       setCancelBusy(false);
     }
@@ -3754,13 +3773,11 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       } else {
         const status =
           current.status[0].toUpperCase() + current.status.slice(1);
-        setCancelError(
-          `The server reports ${cancellationTarget(current)} is ${status}. Cancellation was not completed. Review the latest document status before trying again.`,
-        );
+        setCancelError(`Current status: ${status}.`);
       }
     } catch (caught) {
       setCancelError(
-        `Status verification failed. ${errorText(caught)} The latest status is still unknown; check it again before retrying cancellation.`,
+        `Status check failed: ${errorText(caught)} Current status is unknown. Check before retrying.`,
       );
       setCancelStatusCheckNeeded(true);
     } finally {
@@ -4012,7 +4029,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       ) : null}
       {!cancelOpen && cancelError ? (
         <div className="sx-alert is-danger" role="alert">
-          <strong>Cancellation was not completed.</strong>
+          <strong>Cancellation failed.</strong>
           <span>{cancelError}</span>
           {cancelStatusCheckNeeded ? (
             <button
@@ -4314,14 +4331,14 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                     : "Cancel this document?"}
                 </h2>
                 <p className="sx-muted-text">
-                  {cancellationConfirmationMessage(document)}
+                  <CancellationConfirmationMessage document={document} />
                 </p>
               </div>
             </div>
             {cancelError ? (
               <div className="sx-modal-body">
                 <p role="alert" className="sx-alert is-danger">
-                  <strong>Cancellation was not completed.</strong>
+                  <strong>Cancellation failed.</strong>
                   <span>{cancelError}</span>
                 </p>
               </div>
