@@ -44,6 +44,43 @@ describe("dashboard summary data source", () => {
     );
   });
 
+  it("normalizes customer_id from the separated customer table to party_id", async () => {
+    const summary = dashboardSummaryFixture();
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ...summary,
+          metrics: {
+            ...summary.metrics,
+            top_customers: {
+              available: true,
+              value: [
+                {
+                  customer_id: 15,
+                  name: "Acme Retail",
+                  outstanding_amount: "600.00",
+                  rank: 1,
+                },
+              ],
+            },
+          },
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getDashboardSummary("company-1");
+
+    expect(result.metrics.top_customers).toMatchObject({
+      available: true,
+      value: [{ party_id: "15" }],
+    });
+  });
+
   it("requests and validates live recent activity", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(

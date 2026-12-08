@@ -161,7 +161,7 @@ describe("RealPartyDataSource", () => {
     ).toBe("ZZ-TEST Party");
 
     const createInit = fetchMock.mock.calls[1][1];
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/parties");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/customers");
     expect(createInit?.method).toBe("POST");
     expect(createInit?.body).toBe(
       JSON.stringify({ type: "customer", display_name: "ZZ-TEST Party" }),
@@ -169,6 +169,83 @@ describe("RealPartyDataSource", () => {
     expect((createInit?.headers as Headers).get("Content-Type")).toBe(
       "application/json",
     );
+  });
+
+  it("uses the customer endpoint and parses Security Advance responses", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const advance = {
+      id: 1,
+      customer_id: 123,
+      description: "Lease deposit",
+      amount: "25000.00",
+      from_date: "2026-12-01",
+      till_date: "2027-11-30",
+    };
+    const customer = {
+      ...party,
+      id: 123,
+      security_advance: advance,
+    };
+    const fetchMock = vi
+      .fn<
+        (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+      >()
+      .mockResolvedValueOnce(jsonResponse(201, { data: customer }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: customer }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          data: { ...customer, security_advance: null },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { data: customer }));
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new RealPartyDataSource();
+    const input = {
+      description: "Lease deposit",
+      amount: "25000.00",
+      from_date: "2026-12-01",
+      till_date: "2027-11-30",
+    };
+
+    const created = await source.create("C-101", {
+      type: "customer",
+      display_name: "ZZ-TEST Party",
+      security_advance: input,
+    });
+    expect(created.id).toBe("123");
+    expect(created.security_advance).toEqual({
+      id: "1",
+      customer_id: "123",
+      ...input,
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/customers");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      type: "customer",
+      display_name: "ZZ-TEST Party",
+      security_advance: input,
+    });
+
+    await source.update("C-101", "123", { security_advance: input });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/customers/123");
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      security_advance: input,
+    });
+
+    const deleted = await source.update("C-101", "123", {
+      security_advance: null,
+    });
+    expect(deleted.security_advance).toBeNull();
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/v1/customers/123");
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body))).toEqual({
+      security_advance: null,
+    });
+
+    const loaded = await source.get("C-101", "123", undefined, "customer");
+    expect(loaded.security_advance).toEqual(created.security_advance);
+    expect(fetchMock.mock.calls[3]?.[0]).toBe("/api/v1/customers/123");
   });
 
   it("supports PATCH and PUT updates and restore", async () => {
@@ -573,5 +650,43 @@ describe("RealPartyDataSource", () => {
     await expect(
       source.update("C-101", "missing", { display_name: "Missing" }),
     ).rejects.toThrow("404");
+  });
+
+  it("creates, updates and removes mock Security Advance records", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    resetPartyMockData();
+    const source = new MockPartyDataSource();
+    const input = {
+      description: "Lease deposit",
+      amount: "25000.00",
+      from_date: "2026-12-01",
+      till_date: "2027-11-30",
+    };
+    const created = await source.create("C-101", {
+      type: "customer",
+      display_name: "ZZ-TEST Customer",
+      security_advance: input,
+    });
+    expect(created.security_advance).toMatchObject({
+      customer_id: created.id,
+      ...input,
+    });
+
+    const updated = await source.update("C-101", created.id, {
+      security_advance: { ...input, description: "Updated deposit" },
+    });
+    expect(updated.security_advance).toMatchObject({
+      id: created.security_advance?.id,
+      customer_id: created.id,
+      ...input,
+      description: "Updated deposit",
+    });
+    expect(
+      (
+        await source.update("C-101", created.id, {
+          security_advance: null,
+        })
+      ).security_advance,
+    ).toBeNull();
   });
 });

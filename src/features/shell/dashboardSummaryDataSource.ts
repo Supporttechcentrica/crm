@@ -78,15 +78,25 @@ const collectionsTrendRowSchema = z
   })
   .passthrough();
 
-const topCustomerSchema = z
+const customerIdSchema = z.union([z.string(), z.number()]).transform(String);
+const topCustomerFieldsSchema = z
   .object({
-    party_id: z.union([z.string(), z.number()]).transform(String),
     name: z.string(),
     outstanding_amount: moneySchema,
     rank: countSchema,
     invoice_count: countSchema.optional(),
   })
   .passthrough();
+
+const topCustomerSchema = z.union([
+  topCustomerFieldsSchema.extend({ party_id: customerIdSchema }),
+  topCustomerFieldsSchema
+    .extend({ customer_id: customerIdSchema })
+    .transform(({ customer_id, ...customer }) => ({
+      ...customer,
+      party_id: customer_id,
+    })),
+]);
 
 const cashFlowValueSchema = z
   .object({

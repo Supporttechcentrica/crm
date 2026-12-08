@@ -20,6 +20,15 @@ export const addressSchema = z.object({
   country: z.string().default("IN"),
 });
 
+export const securityAdvanceSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  customer_id: z.union([z.string(), z.number()]).transform(String),
+  description: z.string(),
+  amount: z.string(),
+  from_date: z.string(),
+  till_date: z.string(),
+});
+
 export const partySchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   type: z.enum(["customer", "vendor", "both"]),
@@ -41,6 +50,7 @@ export const partySchema = z.object({
   state_code: z.string().nullable().optional(),
   is_active: z.boolean(),
   addresses: z.array(addressSchema).optional().default([]),
+  security_advance: securityAdvanceSchema.nullable().optional(),
 });
 
 export const partyEnvelopeSchema = z.object({

@@ -94,8 +94,9 @@ export class MockPartyDataSource implements PartyDataSource {
   }
 
   async create(_companyId: string, input: PartyMutationInput): Promise<Party> {
+    const id = `mock-party-${parties.length + 1}`;
     const party: Party = {
-      id: `mock-party-${parties.length + 1}`,
+      id,
       type: input.type,
       customer_number:
         input.type !== "vendor"
@@ -113,6 +114,17 @@ export class MockPartyDataSource implements PartyDataSource {
       state_code: input.state_code ?? null,
       is_active: input.is_active ?? true,
       addresses: [],
+      ...(input.type === "customer"
+        ? {
+            security_advance: input.security_advance
+              ? {
+                  ...input.security_advance,
+                  id: `mock-security-advance-${parties.length + 1}`,
+                  customer_id: id,
+                }
+              : null,
+          }
+        : {}),
     };
     parties = [party, ...parties];
     return party;
@@ -125,7 +137,21 @@ export class MockPartyDataSource implements PartyDataSource {
   ): Promise<Party> {
     const index = parties.findIndex((party) => party.id === id);
     if (index < 0) throw new Error("404");
-    parties[index] = { ...parties[index], ...input };
+    const current = parties[index];
+    const { security_advance, ...partyInput } = input;
+    const updated: Party = { ...current, ...partyInput };
+    if (security_advance === null) {
+      updated.security_advance = null;
+    } else if (security_advance) {
+      updated.security_advance = {
+        ...security_advance,
+        id:
+          current.security_advance?.id ??
+          `mock-security-advance-${parties.length + 1}`,
+        customer_id: id,
+      };
+    }
+    parties[index] = updated;
     return parties[index];
   }
 

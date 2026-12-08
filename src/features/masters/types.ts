@@ -11,6 +11,17 @@ export type PartyAddress = {
   country?: string;
 };
 
+export type SecurityAdvance = {
+  id: string;
+  customer_id: string;
+  description: string;
+  amount: string;
+  from_date: string;
+  till_date: string;
+};
+
+export type SecurityAdvanceInput = Omit<SecurityAdvance, "id" | "customer_id">;
+
 export type Party = {
   id: string;
   type: PartyType;
@@ -24,6 +35,7 @@ export type Party = {
   state_code?: string | null;
   is_active: boolean;
   addresses: PartyAddress[];
+  security_advance?: SecurityAdvance | null;
 };
 
 export type Variant = {

@@ -2822,6 +2822,9 @@
   border-radius: 10px;
   box-shadow: none;
 }
+.party-detail-split > .detail-grid {
+  padding: 0;
+}
 .party-contact-summary-title,
 .party-detail-split > .party-detail-section > h2 {
   margin: 0;
@@ -2896,39 +2899,55 @@
   font-size: 12.5px;
 }
 .party-security-advance-card {
-  padding: 16px;
+  display: grid;
+  gap: 16px;
+  padding: 20px 24px;
   border-radius: 10px;
   box-shadow: none;
 }
 .party-security-advance-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
+  margin-bottom: 0;
+}
+.party-security-advance-heading > div {
+  min-width: 0;
 }
 .party-security-advance-heading h2 {
   font-size: 15px;
   font-weight: 650;
+  line-height: 1.35;
 }
 .party-security-advance-heading p {
   margin-top: 3px;
   color: var(--color-muted);
   font-size: 12.5px;
 }
-.party-security-advance-notice {
-  margin: 12px 0;
-  padding: 9px 12px;
-  border-left: 3px solid var(--color-warning);
-  border-radius: 0 7px 7px 0;
-  color: var(--color-muted);
-  background: color-mix(in srgb, var(--color-warning) 7%, var(--color-surface));
-  font-size: 12px;
-  line-height: 1.5;
+.party-security-advance-card > .error-box {
+  margin: 0;
+}
+.party-security-advance-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px dashed var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-muted);
+}
+.party-security-advance-empty .party-detail-note {
+  margin: 0;
+}
+.party-security-advance-empty .primary-button {
+  flex: 0 0 auto;
 }
 .party-security-advance-details {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
   margin: 0;
 }
 .party-security-advance-details > div {
@@ -2961,7 +2980,7 @@
 }
 .party-security-advance-form {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 .party-security-advance-edit-fields {
   display: grid;
@@ -2992,6 +3011,11 @@
   border-color: var(--color-accent);
   outline: 2px solid color-mix(in srgb, var(--color-accent) 24%, transparent);
   outline-offset: 1px;
+}
+.party-security-advance-field-error {
+  color: var(--color-danger);
+  font-size: 11px;
+  font-weight: 500;
 }
 .party-security-advance-form .party-security-advance-actions {
   justify-content: flex-end;
@@ -3079,6 +3103,14 @@
   }
   .party-security-advance-heading {
     flex-direction: column;
+    align-items: stretch;
+  }
+  .party-security-advance-empty {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .party-security-advance-card {
+    padding: 16px;
   }
   .party-security-advance-details,
   .party-security-advance-edit-fields {

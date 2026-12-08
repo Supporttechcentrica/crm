@@ -912,7 +912,14 @@ describe("Party page edge states", () => {
 
     sourceMocks.get.mockResolvedValueOnce(party);
     render(
-      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/masters/parties/party-1",
+            state: { partyRole: "customer" },
+          },
+        ]}
+      >
         <Routes>
           <Route
             path="/masters/parties/:id"
@@ -926,6 +933,7 @@ describe("Party page edge states", () => {
     expect(
       await screen.findByRole("heading", { name: "ZZ-TEST Party" }),
     ).toBeVisible();
+    expect(sourceMocks.get.mock.calls[0]?.[3]).toBe("customer");
     expect(
       screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
@@ -1446,8 +1454,23 @@ describe("Party page edge states", () => {
     expect(await screen.findByText(/Party conflict/)).toBeVisible();
   });
 
-  it("supports adding, editing and deleting a temporary customer security advance", async () => {
+  it("adds, edits and deletes a customer security advance through the data source", async () => {
     const user = userEvent.setup();
+    const advance = {
+      id: "advance-1",
+      customer_id: "party-1",
+      description: "Lease deposit",
+      amount: "25000.00",
+      from_date: "2026-12-01",
+      till_date: "2027-11-30",
+    };
+    sourceMocks.update
+      .mockResolvedValueOnce({ ...party, security_advance: advance })
+      .mockResolvedValueOnce({
+        ...party,
+        security_advance: { ...advance, description: "Updated deposit" },
+      })
+      .mockResolvedValueOnce({ ...party, security_advance: null });
     render(
       <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
         <Routes>
@@ -1479,6 +1502,14 @@ describe("Party page edge states", () => {
     );
     expect(screen.getByText("Lease deposit")).toBeVisible();
     expect(screen.getByText("25000.00")).toBeVisible();
+    expect(sourceMocks.update).toHaveBeenNthCalledWith(1, "C-101", "party-1", {
+      security_advance: {
+        description: "Lease deposit",
+        amount: "25000.00",
+        from_date: "2026-12-01",
+        till_date: "2027-11-30",
+      },
+    });
 
     await user.click(
       screen.getByRole("button", { name: "Edit Security Advance" }),
@@ -1489,6 +1520,14 @@ describe("Party page edge states", () => {
       screen.getByRole("button", { name: "Save Security Advance" }),
     );
     expect(screen.getByText("Updated deposit")).toBeVisible();
+    expect(sourceMocks.update).toHaveBeenNthCalledWith(2, "C-101", "party-1", {
+      security_advance: {
+        description: "Updated deposit",
+        amount: "25000.00",
+        from_date: "2026-12-01",
+        till_date: "2027-11-30",
+      },
+    });
 
     await user.click(
       screen.getByRole("button", { name: "Delete Security Advance" }),
@@ -1506,6 +1545,9 @@ describe("Party page edge states", () => {
       ).getByRole("button", { name: "Delete Security Advance" }),
     );
     expect(screen.queryByText("Updated deposit")).not.toBeInTheDocument();
+    expect(sourceMocks.update).toHaveBeenNthCalledWith(3, "C-101", "party-1", {
+      security_advance: null,
+    });
     expect(
       screen.getByRole("button", { name: "Add Security Advance" }),
     ).toBeVisible();
@@ -1651,9 +1693,14 @@ describe("Party page edge states", () => {
       expect.objectContaining({
         type: "customer",
         display_name: "Security Advance Customer",
+        security_advance: {
+          description: "Lease deposit",
+          amount: "25000.00",
+          from_date: "2026-12-01",
+          till_date: "2027-11-30",
+        },
       }),
     );
-    expect(createPayload).not.toHaveProperty("security_advance");
     view.unmount();
 
     render(
@@ -1668,6 +1715,63 @@ describe("Party page edge states", () => {
     expect(
       screen.queryByRole("checkbox", { name: /security advance/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it.each(["0.00", "-1.00", "1.234"])(
+    "rejects Security Advance amount %s",
+    async (amount) => {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={["/masters/customers/new"]}>
+          <PartyFormPage
+            permissions={["party.view", "party.manage"]}
+            companyId="C-101"
+            defaultType="customer"
+          />
+        </MemoryRouter>,
+      );
+      await user.click(
+        screen.getByRole("checkbox", { name: /security advance/i }),
+      );
+      await user.type(screen.getByLabelText("Amount"), amount);
+      await user.type(screen.getByLabelText(/Display name/), "Customer");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(
+        await screen.findByText(
+          "security_advance.amount: Enter a positive amount with up to 2 decimal places.",
+        ),
+      ).toBeVisible();
+      expect(sourceMocks.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a Security Advance Till Date earlier than its From Date", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/masters/customers/new"]}>
+        <PartyFormPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          defaultType="customer"
+        />
+      </MemoryRouter>,
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: /security advance/i }),
+    );
+    await user.type(screen.getByLabelText("Amount"), "1.00");
+    await user.type(screen.getByLabelText("From Date"), "2026-12-02");
+    await user.type(screen.getByLabelText("Till Date"), "2026-12-01");
+    await user.type(screen.getByLabelText(/Display name/), "Customer");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(
+        "security_advance.till_date: Till Date must be on or after From Date.",
+      ),
+    ).toBeVisible();
+    expect(sourceMocks.create).not.toHaveBeenCalled();
   });
 
   it("handles edit load error and detail API error", async () => {

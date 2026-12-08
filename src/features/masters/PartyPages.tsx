@@ -45,11 +45,20 @@ import {
   formatIndianRupees,
   subtractMoney,
 } from "../../shared/lib/money";
-import type { Party, PartyAddress, PartyType } from "./types";
+import type {
+  Party,
+  PartyAddress,
+  PartyType,
+  SecurityAdvanceInput,
+} from "./types";
 import "./masters.css";
 
 type Props = { permissions: Permission[]; companyId: string };
 type PartyKind = "customer" | "vendor";
+type SecurityAdvanceValidationErrors = Partial<
+  Record<keyof SecurityAdvanceInput, string>
+>;
+const positiveSecurityAdvanceAmount = /^(?=.*[1-9])\d+(?:\.\d{1,2})?$/;
 const partySortOptions: Array<{ value: PartySort; label: string }> = [
   { value: "latest", label: "Latest" },
   { value: "oldest", label: "Oldest" },
@@ -71,6 +80,31 @@ function typeLabel(type: PartyType) {
     : type === "customer"
       ? "Customer"
       : "Vendor";
+}
+
+function partyRoleFromLocation(state: unknown): PartyKind | undefined {
+  if (
+    state &&
+    typeof state === "object" &&
+    "partyRole" in state &&
+    (state.partyRole === "customer" || state.partyRole === "vendor")
+  ) {
+    return state.partyRole;
+  }
+  return undefined;
+}
+
+function validateSecurityAdvance(
+  input: SecurityAdvanceInput,
+): SecurityAdvanceValidationErrors {
+  const errors: SecurityAdvanceValidationErrors = {};
+  if (!positiveSecurityAdvanceAmount.test(input.amount)) {
+    errors.amount = "Enter a positive amount with up to 2 decimal places.";
+  }
+  if (input.from_date && input.till_date && input.till_date < input.from_date) {
+    errors.till_date = "Till Date must be on or after From Date.";
+  }
+  return errors;
 }
 
 function partyInitials(name: string) {
@@ -109,9 +143,14 @@ function usePartyNotice() {
     }
 
     consumedLocationKey.current = location.key;
+    const preservedState =
+      "partyRole" in state &&
+      (state.partyRole === "customer" || state.partyRole === "vendor")
+        ? { partyRole: state.partyRole }
+        : null;
     navigate(`${location.pathname}${location.search}${location.hash}`, {
       replace: true,
-      state: null,
+      state: preservedState,
     });
   }, [
     location.hash,
@@ -1235,6 +1274,9 @@ export function PartyListPage({
                             <Link
                               className="party-row-edit"
                               to={`/masters/parties/${party.id}/edit`}
+                              state={
+                                partyType ? { partyRole: partyType } : undefined
+                              }
                               aria-label={`Edit ${party.display_name}`}
                             >
                               Edit
@@ -1362,8 +1404,10 @@ export function PartyFormPage({
   onCreated?: (party: Party) => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const manage = can("party.manage", permissions);
+  const requestedPartyRole = partyRoleFromLocation(location.state);
   const [states, setStates] = useState<StateOption[]>([]);
   const [type, setType] = useState<PartyType>(defaultType ?? "customer");
   const [displayName, setDisplayName] = useState("");
@@ -1395,7 +1439,12 @@ export function PartyFormPage({
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const editRequestKey = JSON.stringify([companyId, id ?? null, loadAttempt]);
+  const editRequestKey = JSON.stringify([
+    companyId,
+    id ?? null,
+    loadAttempt,
+    requestedPartyRole ?? null,
+  ]);
   const [loadedPartyKey, setLoadedPartyKey] = useState("");
   const [loadFailure, setLoadFailure] = useState<{
     key: string;
@@ -1434,7 +1483,9 @@ export function PartyFormPage({
       .catch(() => undefined);
     if (id) {
       void getPartyDataSource()
-        .then((source) => source.get(companyId, id))
+        .then((source) =>
+          source.get(companyId, id, undefined, requestedPartyRole),
+        )
         .then((party) => {
           if (!active) return;
           setType(party.type);
@@ -1475,7 +1526,7 @@ export function PartyFormPage({
     return () => {
       active = false;
     };
-  }, [companyId, editRequestKey, id]);
+  }, [companyId, editRequestKey, id, requestedPartyRole]);
 
   useEffect(() => {
     if (displayName.length < 2) return;
@@ -1605,9 +1656,29 @@ export function PartyFormPage({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
     setError("");
     setFieldErrors({});
+    const securityAdvance =
+      isCustomerCreate && securityAdvanceEnabled
+        ? {
+            description: securityAdvanceDescription,
+            amount: securityAdvanceAmount,
+            from_date: securityAdvanceFromDate,
+            till_date: securityAdvanceTillDate,
+          }
+        : null;
+    if (securityAdvance) {
+      const validationErrors = validateSecurityAdvance(securityAdvance);
+      if (Object.keys(validationErrors).length > 0) {
+        const errors: Record<string, string[]> = {};
+        for (const [field, message] of Object.entries(validationErrors)) {
+          if (message) errors[`security_advance.${field}`] = [message];
+        }
+        setFieldErrors(errors);
+        return;
+      }
+    }
+    setBusy(true);
     try {
       const source = await getPartyDataSource();
       const input = {
@@ -1644,6 +1715,7 @@ export function PartyFormPage({
                 country: "IN",
               }
             : null,
+        ...(securityAdvance ? { security_advance: securityAdvance } : {}),
       };
       if (id) await source.update(companyId, id, input);
       else {
@@ -1664,7 +1736,10 @@ export function PartyFormPage({
             ? `/masters/${defaultType}s`
             : "/masters/parties",
         {
-          state: { partyNotice: `${noticeType} ${noticeVerb} successfully.` },
+          state: {
+            partyNotice: `${noticeType} ${noticeVerb} successfully.`,
+            ...(id && type !== "both" ? { partyRole: type } : {}),
+          },
         },
       );
     } catch (caught) {
@@ -2123,24 +2198,30 @@ export function PartyFormPage({
   );
 }
 
-type CustomerSecurityAdvanceDraft = {
-  description: string;
-  amount: string;
-  fromDate: string;
-  tillDate: string;
-};
-
-function emptyCustomerSecurityAdvance(): CustomerSecurityAdvanceDraft {
-  return { description: "", amount: "", fromDate: "", tillDate: "" };
+function emptyCustomerSecurityAdvance(): SecurityAdvanceInput {
+  return { description: "", amount: "", from_date: "", till_date: "" };
 }
 
-function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
-  const [record, setRecord] = useState<CustomerSecurityAdvanceDraft | null>(
-    null,
-  );
+function CustomerSecurityAdvanceCard({
+  canManage,
+  securityAdvance,
+  busy,
+  error,
+  fieldErrors,
+  onSave,
+}: {
+  canManage: boolean;
+  securityAdvance: Party["security_advance"];
+  busy: boolean;
+  error: string;
+  fieldErrors: Record<string, string[]>;
+  onSave: (input: SecurityAdvanceInput | null) => Promise<boolean>;
+}) {
   const [draft, setDraft] = useState(emptyCustomerSecurityAdvance);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [validationErrors, setValidationErrors] =
+    useState<SecurityAdvanceValidationErrors>({});
 
   useEffect(() => {
     if (!confirmDelete) return;
@@ -2153,22 +2234,45 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
 
   const startAdd = () => {
     setDraft(emptyCustomerSecurityAdvance());
+    setValidationErrors({});
     setEditing(true);
   };
   const startEdit = () => {
-    if (!record) return;
-    setDraft(record);
+    if (!securityAdvance) return;
+    setDraft({
+      description: securityAdvance.description,
+      amount: securityAdvance.amount,
+      from_date: securityAdvance.from_date,
+      till_date: securityAdvance.till_date,
+    });
+    setValidationErrors({});
     setEditing(true);
   };
   const cancelEdit = () => {
-    setDraft(record ?? emptyCustomerSecurityAdvance());
+    setDraft(
+      securityAdvance
+        ? {
+            description: securityAdvance.description,
+            amount: securityAdvance.amount,
+            from_date: securityAdvance.from_date,
+            till_date: securityAdvance.till_date,
+          }
+        : emptyCustomerSecurityAdvance(),
+    );
+    setValidationErrors({});
     setEditing(false);
   };
-  const save = (event: FormEvent) => {
+  const save = async (event: FormEvent) => {
     event.preventDefault();
-    setRecord(draft);
-    setEditing(false);
+    const errors = validateSecurityAdvance(draft);
+    setValidationErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    if (await onSave(draft)) setEditing(false);
   };
+  const fieldError = (field: keyof SecurityAdvanceInput) =>
+    validationErrors[field] ??
+    fieldErrors[`security_advance.${field}`]?.join(" ") ??
+    fieldErrors[field]?.join(" ");
 
   return (
     <section
@@ -2178,13 +2282,13 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
       <div className="party-detail-section-heading party-security-advance-heading">
         <div>
           <h2 id="party-security-advance-card-title">Security Advance</h2>
-          <p>Manage this customer's security advance details.</p>
         </div>
-        {canManage && !editing && record ? (
+        {canManage && !editing && securityAdvance ? (
           <div className="party-security-advance-actions">
             <button
               type="button"
               className="secondary-button"
+              disabled={busy}
               onClick={startEdit}
             >
               Edit Security Advance
@@ -2192,6 +2296,7 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
             <button
               type="button"
               className="danger-button"
+              disabled={busy}
               onClick={() => setConfirmDelete(true)}
             >
               Delete Security Advance
@@ -2199,33 +2304,55 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
           </div>
         ) : null}
       </div>
-      <p className="party-security-advance-notice" role="note">
-        Temporary preview only. This record is not connected to the backend and
-        will be lost when you leave or reload this page.
-      </p>
-      {record ? (
+      {error && !confirmDelete ? (
+        <div className="error-box" role="alert">
+          <p>{error}</p>
+        </div>
+      ) : null}
+      {!confirmDelete && Object.keys(fieldErrors).length > 0 ? (
+        <div className="error-box" role="alert">
+          <strong>Review the Security Advance fields</strong>
+          <ul>
+            {Object.entries(fieldErrors).flatMap(([field, messages]) =>
+              messages.map((message) => (
+                <li key={`${field}-${message}`}>
+                  {field}: {message}
+                </li>
+              )),
+            )}
+          </ul>
+        </div>
+      ) : null}
+      {securityAdvance ? (
         <dl className="party-security-advance-details">
           <div>
             <dt>Description</dt>
-            <dd>{record.description || "—"}</dd>
+            <dd>{securityAdvance.description || "—"}</dd>
           </div>
           <div>
             <dt>Amount</dt>
-            <dd>{record.amount || "—"}</dd>
+            <dd>{securityAdvance.amount || "—"}</dd>
           </div>
           <div>
             <dt>From Date</dt>
-            <dd>{record.fromDate || "—"}</dd>
+            <dd>{securityAdvance.from_date || "—"}</dd>
           </div>
           <div>
             <dt>Till Date</dt>
-            <dd>{record.tillDate || "—"}</dd>
+            <dd>{securityAdvance.till_date || "—"}</dd>
           </div>
         </dl>
       ) : !editing ? (
-        <p className="party-detail-note">
-          No Security Advance has been added in this page session.
-        </p>
+        <div className="party-security-advance-empty">
+          <p className="party-detail-note">
+            No Security Advance is recorded for this customer.
+          </p>
+          {canManage ? (
+            <button type="button" className="primary-button" onClick={startAdd}>
+              Add Security Advance
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {editing ? (
         <form
@@ -2238,6 +2365,7 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
               <span>Description</span>
               <input
                 value={draft.description}
+                aria-invalid={Boolean(fieldError("description"))}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   setDraft((current) => ({
@@ -2246,67 +2374,111 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
                   }));
                 }}
               />
+              {fieldError("description") ? (
+                <small
+                  className="party-security-advance-field-error"
+                  role="alert"
+                >
+                  {fieldError("description")}
+                </small>
+              ) : null}
             </label>
             <label>
               <span>Amount</span>
               <input
                 inputMode="decimal"
                 value={draft.amount}
+                aria-invalid={Boolean(fieldError("amount"))}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   setDraft((current) => ({
                     ...current,
                     amount: value,
                   }));
+                  setValidationErrors((current) => ({
+                    ...current,
+                    amount: undefined,
+                  }));
                 }}
               />
+              {fieldError("amount") ? (
+                <small
+                  className="party-security-advance-field-error"
+                  role="alert"
+                >
+                  {fieldError("amount")}
+                </small>
+              ) : null}
             </label>
             <label>
               <span>From Date</span>
               <input
                 type="date"
-                value={draft.fromDate}
+                value={draft.from_date}
+                aria-invalid={Boolean(fieldError("from_date"))}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   setDraft((current) => ({
                     ...current,
-                    fromDate: value,
+                    from_date: value,
+                  }));
+                  setValidationErrors((current) => ({
+                    ...current,
+                    from_date: undefined,
                   }));
                 }}
               />
+              {fieldError("from_date") ? (
+                <small
+                  className="party-security-advance-field-error"
+                  role="alert"
+                >
+                  {fieldError("from_date")}
+                </small>
+              ) : null}
             </label>
             <label>
               <span>Till Date</span>
               <input
                 type="date"
-                value={draft.tillDate}
+                value={draft.till_date}
+                aria-invalid={Boolean(fieldError("till_date"))}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   setDraft((current) => ({
                     ...current,
-                    tillDate: value,
+                    till_date: value,
+                  }));
+                  setValidationErrors((current) => ({
+                    ...current,
+                    till_date: undefined,
                   }));
                 }}
               />
+              {fieldError("till_date") ? (
+                <small
+                  className="party-security-advance-field-error"
+                  role="alert"
+                >
+                  {fieldError("till_date")}
+                </small>
+              ) : null}
             </label>
           </div>
           <div className="party-security-advance-actions">
             <button
               type="button"
               className="secondary-button"
+              disabled={busy}
               onClick={cancelEdit}
             >
               Cancel
             </button>
-            <button type="submit" className="primary-button">
-              Save Security Advance
+            <button type="submit" className="primary-button" disabled={busy}>
+              {busy ? "Saving…" : "Save Security Advance"}
             </button>
           </div>
         </form>
-      ) : canManage && !record ? (
-        <button type="button" className="primary-button" onClick={startAdd}>
-          Add Security Advance
-        </button>
       ) : null}
       {confirmDelete ? (
         <div className="system-dialog-backdrop" role="presentation">
@@ -2319,14 +2491,17 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
             <h2 id="security-advance-delete-title">
               Delete this Security Advance?
             </h2>
-            <p>
-              This removes the temporary entry from this page only. It will not
-              change the customer record on the backend.
-            </p>
+            <p>This removes the Security Advance from the customer record.</p>
+            {error ? (
+              <p className="party-detail-note is-error" role="alert">
+                {error}
+              </p>
+            ) : null}
             <div className="system-dialog-actions">
               <button
                 type="button"
                 className="secondary-button"
+                disabled={busy}
                 onClick={() => setConfirmDelete(false)}
               >
                 Cancel
@@ -2334,13 +2509,14 @@ function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
               <button
                 type="button"
                 className="danger-button"
-                onClick={() => {
-                  setRecord(null);
-                  setDraft(emptyCustomerSecurityAdvance());
-                  setConfirmDelete(false);
-                }}
+                disabled={busy}
+                onClick={() =>
+                  void onSave(null).then((saved) => {
+                    if (saved) setConfirmDelete(false);
+                  })
+                }
               >
-                Delete Security Advance
+                {busy ? "Deleting…" : "Delete Security Advance"}
               </button>
             </div>
           </section>
@@ -2374,21 +2550,24 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
   const [statusBusy, setStatusBusy] = useState(false);
   const [statusError, setStatusError] = useState("");
   const [statusNotice, setStatusNotice] = useState("");
+  const [securityAdvanceBusy, setSecurityAdvanceBusy] = useState(false);
+  const [securityAdvanceError, setSecurityAdvanceError] = useState("");
+  const [securityAdvanceFieldErrors, setSecurityAdvanceFieldErrors] = useState<
+    Record<string, string[]>
+  >({});
   const [deleteConfirmRole, setDeleteConfirmRole] = useState<PartyKind | null>(
     null,
   );
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const routePartyRole =
-    location.state &&
-    typeof location.state === "object" &&
-    "partyRole" in location.state &&
-    (location.state.partyRole === "customer" ||
-      location.state.partyRole === "vendor")
-      ? location.state.partyRole
-      : null;
+  const routePartyRole = partyRoleFromLocation(location.state) ?? null;
   const permissionsKey = permissions.join("\u0000");
-  const requestKey = JSON.stringify([companyId, id ?? null, permissionsKey]);
+  const requestKey = JSON.stringify([
+    companyId,
+    id ?? null,
+    permissionsKey,
+    routePartyRole,
+  ]);
   const loading = Boolean(id) && loadedKey !== requestKey;
   const refreshPartyActivity = useCallback(async () => {
     if (!party) return;
@@ -2462,7 +2641,14 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
     }
 
     void getPartyDataSource()
-      .then((source) => source.get(companyId, id, controller.signal))
+      .then((source) =>
+        source.get(
+          companyId,
+          id,
+          controller.signal,
+          routePartyRole ?? undefined,
+        ),
+      )
       .then((value) => {
         if (!active) return;
         if (value.id !== id) {
@@ -2543,7 +2729,7 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
       activityRefreshController.current?.abort();
       pendingSummaryRefreshController.current?.abort();
     };
-  }, [companyId, id, permissions, requestKey]);
+  }, [companyId, id, permissions, requestKey, routePartyRole]);
 
   useEffect(() => {
     if (!confirm && !deleteConfirmRole) return;
@@ -2650,6 +2836,35 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
     }
   };
 
+  const saveSecurityAdvance = async (
+    input: SecurityAdvanceInput | null,
+  ): Promise<boolean> => {
+    setSecurityAdvanceBusy(true);
+    setSecurityAdvanceError("");
+    setSecurityAdvanceFieldErrors({});
+    try {
+      const source = await getPartyDataSource();
+      const updatedParty = await source.update(companyId, party.id, {
+        security_advance: input,
+      });
+      setParty(updatedParty);
+      setStatusNotice(
+        input
+          ? "Security Advance saved successfully."
+          : "Security Advance deleted successfully.",
+      );
+      return true;
+    } catch (caught) {
+      setSecurityAdvanceError(partyError(caught));
+      if (caught instanceof ApiError) {
+        setSecurityAdvanceFieldErrors(caught.errors);
+      }
+      return false;
+    } finally {
+      setSecurityAdvanceBusy(false);
+    }
+  };
+
   return (
     <section className="masters-page party-detail-page">
       {notice ? (
@@ -2702,7 +2917,12 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             <button
               type="button"
               className="secondary-button"
-              onClick={() => navigate(`/masters/parties/${party.id}/edit`)}
+              onClick={() =>
+                navigate(`/masters/parties/${party.id}/edit`, {
+                  state:
+                    party.type === "both" ? null : { partyRole: party.type },
+                })
+              }
             >
               Edit
             </button>
@@ -2795,7 +3015,14 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         </p>
       ) : null}
       {party.type === "customer" ? (
-        <CustomerSecurityAdvanceCard canManage={manage} />
+        <CustomerSecurityAdvanceCard
+          canManage={manage}
+          securityAdvance={party.security_advance ?? null}
+          busy={securityAdvanceBusy}
+          error={securityAdvanceError}
+          fieldErrors={securityAdvanceFieldErrors}
+          onSave={saveSecurityAdvance}
+        />
       ) : null}
       <section
         className="party-detail-section"

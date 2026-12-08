@@ -5,7 +5,7 @@ import {
   partyPaginatorSchema,
   partySchema,
 } from "../../shared/api/masterSchemas.mjs";
-import type { Party } from "./types";
+import type { Party, PartyType, SecurityAdvanceInput } from "./types";
 
 export type PartyListParams = {
   q?: string;
@@ -38,6 +38,7 @@ export type PartyMutationInput = {
   is_active?: boolean;
   billing_address?: Record<string, unknown> | null;
   shipping_address?: Record<string, unknown> | null;
+  security_advance?: SecurityAdvanceInput | null;
 };
 
 export interface PartyDataSource {
@@ -46,7 +47,12 @@ export interface PartyDataSource {
     params: PartyListParams,
     signal?: AbortSignal,
   ): Promise<PartyListResult>;
-  get(companyId: string, id: string, signal?: AbortSignal): Promise<Party>;
+  get(
+    companyId: string,
+    id: string,
+    signal?: AbortSignal,
+    type?: PartyType,
+  ): Promise<Party>;
   create(companyId: string, input: PartyMutationInput): Promise<Party>;
   update(
     companyId: string,
@@ -94,20 +100,29 @@ export class RealPartyDataSource implements PartyDataSource {
     return parsed.data as PartyListResult;
   }
 
-  async get(companyId: string, id: string, signal?: AbortSignal) {
-    const response = await apiRequest<unknown>(
-      `/api/v1/parties/${encodeURIComponent(id)}`,
-      {
-        scope: "company",
-        companyId,
-        signal,
-      },
-    );
+  async get(
+    companyId: string,
+    id: string,
+    signal?: AbortSignal,
+    type?: PartyType,
+  ) {
+    const typeQuery = type ? `?type=${encodeURIComponent(type)}` : "";
+    const endpoint =
+      type === "customer"
+        ? `/api/v1/customers/${encodeURIComponent(id)}`
+        : `/api/v1/parties/${encodeURIComponent(id)}${typeQuery}`;
+    const response = await apiRequest<unknown>(endpoint, {
+      scope: "company",
+      companyId,
+      signal,
+    });
     return partyPayload(response);
   }
 
   async create(companyId: string, input: PartyMutationInput) {
-    const response = await apiRequest<unknown>("/api/v1/parties", {
+    const endpoint =
+      input.type === "customer" ? "/api/v1/customers" : "/api/v1/parties";
+    const response = await apiRequest<unknown>(endpoint, {
       scope: "company",
       companyId,
       method: "POST",
@@ -123,16 +138,21 @@ export class RealPartyDataSource implements PartyDataSource {
     input: Partial<PartyMutationInput>,
     method: "PATCH" | "PUT" = "PATCH",
   ) {
-    const response = await apiRequest<unknown>(
-      `/api/v1/parties/${encodeURIComponent(id)}`,
-      {
-        scope: "company",
-        companyId,
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      },
+    const includesSecurityAdvance = Object.prototype.hasOwnProperty.call(
+      input,
+      "security_advance",
     );
+    const endpoint =
+      input.type === "customer" || includesSecurityAdvance
+        ? `/api/v1/customers/${encodeURIComponent(id)}`
+        : `/api/v1/parties/${encodeURIComponent(id)}`;
+    const response = await apiRequest<unknown>(endpoint, {
+      scope: "company",
+      companyId,
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
     return partyPayload(response);
   }
 
