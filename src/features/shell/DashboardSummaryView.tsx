@@ -1406,7 +1406,7 @@ function NeedsAttentionView({
       canNavigate: canViewInvoices,
     },
     {
-      label: "Cancelled invoices",
+      label: "Cancelled Invoices",
       hint: "Invoices no longer active",
       value:
         cancelledInvoiceCount === undefined
@@ -1414,7 +1414,7 @@ function NeedsAttentionView({
           : String(cancelledInvoiceCount),
       tone: "red",
       icon: "list",
-      to: "/invoices?status=cancelled",
+      to: "/invoices?view=cancelled",
       canNavigate: canViewInvoices,
     },
     ...(needsTaxReviewCount === undefined
@@ -2483,7 +2483,7 @@ function DashboardPageContent({
       count: statusCounts?.cancelled,
       sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.cancelled, statusTotal) : "—"}% of total`,
       dot: "blue",
-      to: "/invoices?status=cancelled",
+      to: "/invoices?view=cancelled",
     },
   ];
 

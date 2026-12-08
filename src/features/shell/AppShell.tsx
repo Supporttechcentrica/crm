@@ -5,7 +5,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { useTheme } from "../../shared/theme";
@@ -52,6 +52,12 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         label: "Invoices",
         to: "/invoices",
         icon: "invoice",
+        permission: "sales.view",
+      },
+      {
+        label: "Cancelled Invoices",
+        to: "/invoices?view=cancelled",
+        icon: "cancelledInvoice",
         permission: "sales.view",
       },
     ],
@@ -178,6 +184,12 @@ function NavIcon({ name }: { name: string }) {
       <svg {...svgProps}>
         <path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
         <path d="M14 3.5v4h4M8 12h8M8 16h8" />
+      </svg>
+    ),
+    cancelledInvoice: (
+      <svg {...svgProps}>
+        <path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
+        <path d="M14 3.5v4h4m-9 5 5 5m0-5-5 5" />
       </svg>
     ),
     receipt: (
@@ -467,8 +479,19 @@ export function AppShell({
   const closeDrawer = () => setDrawerPath(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const navLinkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
+  const invoiceViewParams = new URLSearchParams(location.search);
+  const isCancelledInvoicesPage =
+    location.pathname === "/invoices" &&
+    (invoiceViewParams.get("view") === "cancelled" ||
+      invoiceViewParams.get("status") === "cancelled");
   const page =
-    pageDetails[location.pathname] ??
+    (isCancelledInvoicesPage
+      ? {
+          title: "Cancelled Invoices",
+          description: "Review invoices that have been cancelled.",
+          group: "Sales",
+        }
+      : pageDetails[location.pathname]) ??
     (location.pathname.startsWith("/money/receipts/")
       ? {
           title: location.pathname.endsWith("/new")
@@ -514,7 +537,8 @@ export function AppShell({
                     "We could not find this page in the finance workspace.",
                   group: "Workspace",
                 });
-  const invoiceListPage = location.pathname === "/invoices";
+  const invoiceListPage =
+    location.pathname === "/invoices" && !isCancelledInvoicesPage;
   const invoiceBuilderPage =
     location.pathname === "/invoices/new" ||
     (location.pathname.startsWith("/invoices/") &&
@@ -662,6 +686,48 @@ export function AppShell({
                 ) : null}
                 {group.items.map((item) => {
                   const index = navIndex++;
+                  const isInvoiceNavigationItem =
+                    item.to === "/invoices" ||
+                    item.to === "/invoices?view=cancelled";
+                  const isActive =
+                    item.to === "/invoices?view=cancelled"
+                      ? isCancelledInvoicesPage
+                      : location.pathname === "/invoices" &&
+                        !isCancelledInvoicesPage;
+                  const linkContents = (
+                    <>
+                      <span className="nav-icon" aria-hidden="true">
+                        <NavIcon name={item.icon} />
+                      </span>
+                      {!iconOnly ? (
+                        <span className="nav-link-label">{item.label}</span>
+                      ) : null}
+                      {!iconOnly && item.prototype ? (
+                        <span className="prototype-badge" aria-hidden="true">
+                          Prototype
+                        </span>
+                      ) : null}
+                    </>
+                  );
+                  if (isInvoiceNavigationItem) {
+                    return (
+                      <Link
+                        key={item.to}
+                        to={item.to}
+                        aria-current={isActive ? "page" : undefined}
+                        aria-label={iconOnly ? item.label : undefined}
+                        title={iconOnly ? item.label : undefined}
+                        className={isActive ? "nav-link active" : "nav-link"}
+                        ref={(element) => {
+                          navLinkRefs.current[index] = element;
+                        }}
+                        onKeyDown={(event) => onNavKeyDown(event, index)}
+                        onClick={closeDrawer}
+                      >
+                        {linkContents}
+                      </Link>
+                    );
+                  }
                   return (
                     <NavLink
                       key={item.to}
@@ -677,17 +743,7 @@ export function AppShell({
                       onKeyDown={(event) => onNavKeyDown(event, index)}
                       onClick={closeDrawer}
                     >
-                      <span className="nav-icon" aria-hidden="true">
-                        <NavIcon name={item.icon} />
-                      </span>
-                      {!iconOnly ? (
-                        <span className="nav-link-label">{item.label}</span>
-                      ) : null}
-                      {!iconOnly && item.prototype ? (
-                        <span className="prototype-badge" aria-hidden="true">
-                          Prototype
-                        </span>
-                      ) : null}
+                      {linkContents}
                     </NavLink>
                   );
                 })}

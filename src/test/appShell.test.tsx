@@ -63,6 +63,31 @@ describe("ui foundations", () => {
     expect(invoicesLink.querySelector(".nav-icon svg")).toBeInTheDocument();
   });
 
+  it("highlights Cancelled Invoices for its dedicated invoice view", () => {
+    render(
+      <MemoryRouter initialEntries={["/invoices?view=cancelled"]}>
+        <AppShell
+          userName="Finance Admin"
+          onLogout={vi.fn()}
+          permissions={["sales.view"]}
+        />
+      </MemoryRouter>,
+    );
+
+    const invoicesLink = screen.getByRole("link", { name: "Invoices" });
+    const cancelledInvoicesLink = screen.getByRole("link", {
+      name: "Cancelled Invoices",
+    });
+    expect(invoicesLink).not.toHaveAttribute("aria-current", "page");
+    expect(cancelledInvoicesLink).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("heading", { name: "Cancelled Invoices" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Create Invoice" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("moves focus from the loading heading to the loaded page heading", async () => {
     const renderInvoiceShell = (heading: string) => (
       <MemoryRouter initialEntries={["/invoices/new"]}>
@@ -365,6 +390,9 @@ describe("ui foundations", () => {
     const dashboardLink = screen.getByRole("link", { name: /^Dashboard$/ });
     expect(dashboardLink).not.toHaveAttribute("aria-label");
     const invoiceLink = screen.getByRole("link", { name: /^Invoices$/ });
+    const cancelledInvoicesLink = screen.getByRole("link", {
+      name: /^Cancelled Invoices$/,
+    });
     const receiptsLink = screen.getByRole("link", {
       name: /^Record Payment$/,
     });
@@ -377,6 +405,8 @@ describe("ui foundations", () => {
     fireEvent.keyDown(dashboardLink, { key: "ArrowRight" });
     expect(invoiceLink).toHaveFocus();
     fireEvent.keyDown(invoiceLink, { key: "ArrowDown" });
+    expect(cancelledInvoicesLink).toHaveFocus();
+    fireEvent.keyDown(cancelledInvoicesLink, { key: "ArrowDown" });
     expect(receiptsLink).toHaveFocus();
     fireEvent.keyDown(dashboardLink, { key: "ArrowLeft" });
     expect(vendorsLink).toHaveFocus();

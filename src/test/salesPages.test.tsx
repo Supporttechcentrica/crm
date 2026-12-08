@@ -911,8 +911,8 @@ describe("sales screens", () => {
     ).toHaveAttribute("role", "status");
     expect(mocks.cancel).toHaveBeenCalledWith("C-1", issuedDocument.id);
     expect(
-      await screen.findByText("Cancelled", { selector: ".invoice-status" }),
-    ).toBeVisible();
+      screen.queryByRole("row", { name: /SI-2026-27-000001/ }),
+    ).not.toBeInTheDocument();
     expect(mocks.list).toHaveBeenCalledTimes(1);
   });
 
@@ -1764,7 +1764,7 @@ describe("sales screens", () => {
     expect(screen.getByLabelText("Financial year")).toHaveValue("fy-2");
   });
 
-  it("shows available document statuses", async () => {
+  it("keeps Cancelled Invoices off the main invoice list", async () => {
     mocks.list.mockResolvedValue({
       data: [
         {
@@ -1792,7 +1792,47 @@ describe("sales screens", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText("Draft")).toBeVisible();
-    expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Cancelled")).not.toBeInTheDocument();
+    expect(screen.queryByText("CN-1", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("lists only Cancelled Invoices on the Cancelled Invoices page", async () => {
+    const cancelledInvoice: SalesDocument = {
+      ...issuedDocument,
+      id: "cancelled-invoice",
+      status: "cancelled",
+      document_number: "SI-CANCELLED",
+    };
+    const cancelledQuote: SalesDocument = {
+      ...cancelledInvoice,
+      id: "cancelled-quote",
+      document_type: "sales_quote",
+      document_number: "SQ-CANCELLED",
+    };
+    mocks.list.mockResolvedValueOnce({
+      data: [cancelledInvoice, cancelledQuote, issuedDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+
+    renderSales("/invoices?view=cancelled", null);
+
+    expect(await screen.findByText("SI-CANCELLED")).toBeVisible();
+    expect(screen.queryByText("SQ-CANCELLED")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("SI-2026-27-000001", { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "Cancelled" }),
+    ).not.toBeInTheDocument();
+    expect(mocks.list).toHaveBeenCalledWith(
+      "C-1",
+      expect.objectContaining({
+        document_type: "sales_invoice",
+        status: "cancelled",
+      }),
+      expect.any(AbortSignal),
+    );
   });
 
   it("renders issued detail output and server-snapshot line values", async () => {

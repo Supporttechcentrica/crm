@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -742,7 +743,6 @@ type InvoiceTab =
   | "paid"
   | "overdue"
   | "upcoming"
-  | "cancelled"
   | "partially-paid"
   | "unpaid"
   | "refunded"
@@ -753,7 +753,6 @@ const invoiceTabs: Array<{ value: InvoiceTab; label: string }> = [
   { value: "paid", label: "Paid" },
   { value: "overdue", label: "Overdue" },
   { value: "upcoming", label: "Upcoming" },
-  { value: "cancelled", label: "Cancelled" },
   { value: "partially-paid", label: "Partially Paid" },
   { value: "unpaid", label: "Unpaid" },
   { value: "refunded", label: "Refunded" },
@@ -828,8 +827,6 @@ function matchesInvoiceTab(
       return isOverdueInvoice(row, today);
     case "upcoming":
       return isUpcomingInvoice(row, today);
-    case "cancelled":
-      return row.status === "cancelled";
     case "draft":
       return row.status === "draft";
     case "refunded":
@@ -1172,20 +1169,30 @@ function InvoiceReceiptDrawer({
 }
 
 export function SalesListPage({ permissions, companyId, role }: Props) {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const requestedType = searchParams.get("document_type") ?? "sales_invoice";
+  const isCancelledInvoicesPage =
+    location.pathname === "/invoices" &&
+    (searchParams.get("view") === "cancelled" ||
+      searchParams.get("status") === "cancelled");
+  const requestedType = isCancelledInvoicesPage
+    ? "sales_invoice"
+    : (searchParams.get("document_type") ?? "sales_invoice");
   const typeParam = typeTabs.some((tab) => tab.value === requestedType)
     ? requestedType
     : historyOnlyDocumentTypes.includes(requestedType)
       ? "all"
       : "sales_invoice";
-  const statusParam = searchParams.get("status") ?? "all";
+  const statusParam = isCancelledInvoicesPage
+    ? "cancelled"
+    : (searchParams.get("status") ?? "all");
   const requestedAttention = searchParams.get("attention");
   const attentionFilter =
-    requestedAttention === "pending-approval" ||
-    requestedAttention === "no-due-date" ||
-    requestedAttention === "overdue"
+    !isCancelledInvoicesPage &&
+    (requestedAttention === "pending-approval" ||
+      requestedAttention === "no-due-date" ||
+      requestedAttention === "overdue")
       ? requestedAttention
       : "";
   const partyParam = searchParams.get("party_id") ?? "";
@@ -1265,6 +1272,15 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   ]);
   const loading = settledRequestKey !== requestKey;
   const visibleRows = rows.filter((row) => {
+    if (isCancelledInvoicesPage) {
+      if (row.document_type !== "sales_invoice" || row.status !== "cancelled")
+        return false;
+    } else if (
+      row.document_type === "sales_invoice" &&
+      row.status === "cancelled"
+    ) {
+      return false;
+    }
     if (attentionFilter === "pending-approval")
       return row.status === "draft" && row.approval_status === "pending";
     if (attentionFilter === "no-due-date")
@@ -1386,8 +1402,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     (fromDate !== "" ? 1 : 0) +
     (toDate !== "" ? 1 : 0);
   const hasFilters =
-    typeParam !== "all" ||
-    statusParam !== "all" ||
+    (!isCancelledInvoicesPage && typeParam !== "all") ||
+    (!isCancelledInvoicesPage && statusParam !== "all") ||
     partyParam !== "" ||
     fromDate !== "" ||
     toDate !== "" ||
@@ -1575,7 +1591,14 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const searchTerm = search.trim().toLowerCase();
   const shownRows = sortInvoices(
     visibleRows.filter((row) => {
-      if (!matchesInvoiceTab(row, activeTab, today)) return false;
+      if (
+        !matchesInvoiceTab(
+          row,
+          isCancelledInvoicesPage ? "all" : activeTab,
+          today,
+        )
+      )
+        return false;
       if (!searchTerm) return true;
       return [
         row.document_number,
@@ -1660,7 +1683,10 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   ];
 
   return (
-    <section className="page-content invoice-list-page" aria-label="Invoices">
+    <section
+      className="page-content invoice-list-page"
+      aria-label={isCancelledInvoicesPage ? "Cancelled Invoices" : "Invoices"}
+    >
       <MockModeBanner />
 
       {showInvoiceOverview ? (
@@ -1719,20 +1745,22 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         </section>
       ) : null}
 
-      <div className="invoice-tabs" role="tablist" aria-label="Invoice views">
-        {invoiceTabs.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.value}
-            className={activeTab === tab.value ? "is-active" : ""}
-            onClick={() => setActiveTab(tab.value)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {!isCancelledInvoicesPage ? (
+        <div className="invoice-tabs" role="tablist" aria-label="Invoice views">
+          {invoiceTabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.value}
+              className={activeTab === tab.value ? "is-active" : ""}
+              onClick={() => setActiveTab(tab.value)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="invoice-controls" ref={controlsRef}>
         <label className="invoice-search-box">
@@ -1841,22 +1869,24 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           className="invoice-toolbar"
           aria-label="Invoice filters"
         >
-          <label className="invoice-form-field">
-            <span>Document type</span>
-            <select
-              aria-label="Document type"
-              value={typeParam}
-              onChange={(event) =>
-                setFilter("document_type", event.target.value)
-              }
-            >
-              {typeTabs.map((tab) => (
-                <option key={tab.value} value={tab.value}>
-                  {tab.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!isCancelledInvoicesPage ? (
+            <label className="invoice-form-field">
+              <span>Document type</span>
+              <select
+                aria-label="Document type"
+                value={typeParam}
+                onChange={(event) =>
+                  setFilter("document_type", event.target.value)
+                }
+              >
+                {typeTabs.map((tab) => (
+                  <option key={tab.value} value={tab.value}>
+                    {tab.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="invoice-form-field">
             <span>From date</span>
             <input
@@ -1984,16 +2014,22 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             □
           </span>
           <h2>
-            {attentionFilter
-              ? "No matching invoices on this page"
-              : "No matching documents"}
+            {isCancelledInvoicesPage
+              ? "No Cancelled Invoices"
+              : attentionFilter
+                ? "No matching invoices on this page"
+                : "No matching documents"}
           </h2>
           <p>
-            {attentionFilter && nextCursor
-              ? "Use Next to check the next page of invoices."
-              : hasFilters
-                ? "Try changing the filters or clear them to see more documents."
-                : "Create your first invoice to see it here."}
+            {isCancelledInvoicesPage
+              ? hasFilters
+                ? "Try changing the filters or clear them to see more Cancelled Invoices."
+                : "Cancelled Invoices will appear here."
+              : attentionFilter && nextCursor
+                ? "Use Next to check the next page of invoices."
+                : hasFilters
+                  ? "Try changing the filters or clear them to see more documents."
+                  : "Create your first invoice to see it here."}
           </p>
           {hasFilters ? (
             <button
@@ -2004,7 +2040,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               Clear filters
             </button>
           ) : null}
-          {manage ? (
+          {manage && !isCancelledInvoicesPage ? (
             <button
               type="button"
               className="primary-button"

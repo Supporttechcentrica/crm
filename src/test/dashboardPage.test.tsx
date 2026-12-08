@@ -363,9 +363,9 @@ describe("dashboard page", () => {
       within(attention).getByRole("link", { name: /Draft invoices/ }),
     ).toHaveAttribute("href", "/invoices?status=draft");
     const cancelledLink = within(attention).getByRole("link", {
-      name: /Cancelled invoices/,
+      name: /Cancelled Invoices/,
     });
-    expect(cancelledLink).toHaveAttribute("href", "/invoices?status=cancelled");
+    expect(cancelledLink).toHaveAttribute("href", "/invoices?view=cancelled");
     await waitFor(() => expect(cancelledLink).toHaveTextContent("0"));
   });
 
