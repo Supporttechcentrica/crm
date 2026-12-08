@@ -551,7 +551,72 @@ function cancellationConfirmationMessage(document: SalesDocument): string {
   const party = document.party?.display_name
     ? ` for ${document.party.display_name}`
     : "";
-  return `You are about to cancel ${cancellationTarget(document)}${party}. This is a permanent action. Its assigned number will not be reused, and the document will be locked against editing and re-issuing.`;
+  return `This permanently cancels ${cancellationTarget(document)}${party}. Its assigned number will not be reused, and it will be locked against editing and re-issuing.`;
+}
+
+function SalesConfirmationDialog({
+  title,
+  description,
+  cancelLabel,
+  confirmLabel,
+  busyLabel,
+  destructive,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  description: string;
+  cancelLabel: string;
+  confirmLabel: string;
+  busyLabel: string;
+  destructive?: boolean;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="sx-modal-backdrop" role="presentation">
+      <div
+        className={`sx-modal${destructive ? " sx-modal--destructive" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sales-confirmation-title"
+        aria-describedby="sales-confirmation-description"
+      >
+        <div className="sx-modal-head">
+          <span className="sx-modal-icon">
+            <Icon name={destructive ? "alert" : "info"} />
+          </span>
+          <div>
+            <h2 id="sales-confirmation-title">{title}</h2>
+            <p id="sales-confirmation-description" className="sx-muted-text">
+              {description}
+            </p>
+          </div>
+        </div>
+        <div className="sx-modal-actions">
+          <button
+            type="button"
+            className="sx-btn sx-btn-secondary"
+            disabled={busy}
+            autoFocus
+            onClick={onCancel}
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className={`sx-btn ${destructive ? "sx-btn-danger" : "sx-btn-primary"}`}
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {busy ? busyLabel : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function cancellationSuccessMessage(
@@ -1228,6 +1293,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [issuingDocumentId, setIssuingDocumentId] = useState<string | null>(
     null,
   );
+  const [invoiceToIssue, setInvoiceToIssue] = useState<SalesDocument | null>(
+    null,
+  );
   const [issueNotice, setIssueNotice] = useState("");
   const [issueError, setIssueError] = useState("");
   const [invoiceToCancel, setInvoiceToCancel] = useState<SalesDocument | null>(
@@ -1448,7 +1516,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       setSharingDocumentId(null);
     }
   };
-  const issueDraft = async (row: SalesDocument) => {
+  const issueDraft = (row: SalesDocument) => {
     if (
       issuingDocumentId ||
       row.status !== "draft" ||
@@ -1456,12 +1524,11 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       row.document_type !== "sales_invoice"
     )
       return;
-    if (
-      !window.confirm(
-        "Issuing assigns a document number on the server, posts accounting entries and locks the document. Corrections use credit notes.",
-      )
-    )
-      return;
+    setInvoiceToIssue(row);
+  };
+  const confirmIssueDraft = async () => {
+    const row = invoiceToIssue;
+    if (!row || issuingDocumentId) return;
     setIssuingDocumentId(row.id);
     setIssueNotice("");
     setIssueError("");
@@ -1489,6 +1556,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       setIssueError(errorText(caught));
     } finally {
       setIssuingDocumentId(null);
+      setInvoiceToIssue(null);
     }
   };
   const applyInvoiceUpdate = (updated: SalesDocument) => {
@@ -2459,10 +2527,22 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           }}
         />
       ) : null}
+      {invoiceToIssue ? (
+        <SalesConfirmationDialog
+          title="Issue this invoice?"
+          description="Issuing assigns a permanent number, posts accounting entries, and locks this invoice. The number cannot be reused; corrections require a credit note."
+          cancelLabel="Keep draft"
+          confirmLabel="Issue invoice"
+          busyLabel="Issuing…"
+          busy={issuingDocumentId === invoiceToIssue.id}
+          onCancel={() => setInvoiceToIssue(null)}
+          onConfirm={() => void confirmIssueDraft()}
+        />
+      ) : null}
       {invoiceToCancel && cancelDialogOpen ? (
         <div className="sx-modal-backdrop" role="presentation">
           <div
-            className="sx-modal"
+            className="sx-modal sx-cancel-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cancel-invoice-title"
@@ -2478,14 +2558,14 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                 </p>
               </div>
             </div>
-            <div className="sx-modal-body">
-              {cancelError ? (
+            {cancelError ? (
+              <div className="sx-modal-body">
                 <p role="alert" className="sx-alert is-danger">
                   <strong>Cancellation was not completed.</strong>
                   <span>{cancelError}</span>
                 </p>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
             <div className="sx-modal-actions">
               <button
                 type="button"
@@ -2510,7 +2590,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               ) : null}
               <button
                 type="button"
-                className="sx-btn sx-btn-danger-ghost"
+                className="sx-btn sx-btn-danger"
                 disabled={
                   cancelBusy ||
                   cancelStatusCheckNeeded ||
@@ -3388,6 +3468,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const [issueBusy, setIssueBusy] = useState(false);
   const [issueError, setIssueError] = useState("");
   const [issueNotice, setIssueNotice] = useState("");
+  const [issueConfirmationOpen, setIssueConfirmationOpen] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const [downloadNotice, setDownloadNotice] = useState("");
   const [downloadBusy, setDownloadBusy] = useState(false);
@@ -3541,7 +3622,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
     }
   };
 
-  const issueDraft = async () => {
+  const issueDraft = () => {
     if (
       !id ||
       !canManage ||
@@ -3554,10 +3635,17 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       setIssueNotice("This invoice is pending approval.");
       return;
     }
+    setIssueConfirmationOpen(true);
+  };
+
+  const confirmIssueDraft = async () => {
     if (
-      !window.confirm(
-        "Issuing assigns a document number on the server, posts accounting entries and locks the document. Corrections use credit notes.",
-      )
+      !id ||
+      !canManage ||
+      issueBusy ||
+      document.status !== "draft" ||
+      document.document_type === "delivery_challan" ||
+      document.approval_status === "pending"
     )
       return;
     setIssueBusy(true);
@@ -3584,6 +3672,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       setIssueError(errorText(caught));
     } finally {
       setIssueBusy(false);
+      setIssueConfirmationOpen(false);
     }
   };
 
@@ -4182,10 +4271,34 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           onCreated={(created) => navigate(`/invoices/${created.id}/edit`)}
         />
       ) : null}
+      {issueConfirmationOpen ? (
+        <SalesConfirmationDialog
+          title={
+            document.document_type === "sales_invoice"
+              ? "Issue this invoice?"
+              : "Issue this document?"
+          }
+          description={
+            document.document_type === "sales_invoice"
+              ? "Issuing assigns a permanent number, posts accounting entries, and locks this invoice. The number cannot be reused; corrections require a credit note."
+              : "Issuing assigns a permanent number, posts accounting entries, and locks this document. The number cannot be reused."
+          }
+          cancelLabel="Keep draft"
+          confirmLabel={
+            document.document_type === "sales_invoice"
+              ? "Issue invoice"
+              : "Issue document"
+          }
+          busyLabel="Issuing…"
+          busy={issueBusy}
+          onCancel={() => setIssueConfirmationOpen(false)}
+          onConfirm={() => void confirmIssueDraft()}
+        />
+      ) : null}
       {cancelOpen ? (
         <div className="sx-modal-backdrop" role="presentation">
           <div
-            className="sx-modal"
+            className="sx-modal sx-cancel-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cancel-sales-title"
@@ -4205,14 +4318,14 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 </p>
               </div>
             </div>
-            <div className="sx-modal-body">
-              {cancelError ? (
+            {cancelError ? (
+              <div className="sx-modal-body">
                 <p role="alert" className="sx-alert is-danger">
                   <strong>Cancellation was not completed.</strong>
                   <span>{cancelError}</span>
                 </p>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
             <div className="sx-modal-actions">
               <button
                 type="button"
@@ -4238,7 +4351,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               ) : null}
               <button
                 type="button"
-                className="sx-btn sx-btn-danger-ghost"
+                className="sx-btn sx-btn-danger"
                 disabled={
                   cancelBusy ||
                   cancelStatusCheckNeeded ||
@@ -4454,6 +4567,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [issueConfirmationOpen, setIssueConfirmationOpen] = useState(false);
+  const [deleteDraftConfirmationOpen, setDeleteDraftConfirmationOpen] =
+    useState(false);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [createAction, setCreateAction] = useState<{
@@ -5182,14 +5298,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     }
   };
 
-  const issue = async () => {
+  const issue = () => {
     if (!id || busy) return;
-    if (
-      !window.confirm(
-        "Issuing assigns a document number on the server, posts accounting entries and locks the document. Corrections use credit notes.",
-      )
-    )
-      return;
+    setIssueConfirmationOpen(true);
+  };
+
+  const confirmIssue = async () => {
+    if (!id || busy) return;
     setBusy(true);
     try {
       const source = await getSalesDataSource();
@@ -5209,12 +5324,17 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       setError(errorText(caught));
     } finally {
       setBusy(false);
+      setIssueConfirmationOpen(false);
     }
   };
 
-  const deleteDraft = async () => {
+  const deleteDraft = () => {
     if (!id || busy) return;
-    if (!window.confirm("Delete this draft?")) return;
+    setDeleteDraftConfirmationOpen(true);
+  };
+
+  const confirmDeleteDraft = async () => {
+    if (!id || busy) return;
     setBusy(true);
     try {
       await (await getSalesDataSource()).deleteDraft(companyId, id);
@@ -5223,6 +5343,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       setError(errorText(caught));
     } finally {
       setBusy(false);
+      setDeleteDraftConfirmationOpen(false);
     }
   };
 
@@ -6781,6 +6902,43 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           </div>
         </div>
       </form>
+      {issueConfirmationOpen ? (
+        <SalesConfirmationDialog
+          title={
+            documentType === "sales_invoice"
+              ? "Issue this invoice?"
+              : "Issue this document?"
+          }
+          description={
+            documentType === "sales_invoice"
+              ? "Issuing assigns a permanent number, posts accounting entries, and locks this invoice. The number cannot be reused; corrections require a credit note."
+              : "Issuing assigns a permanent number, posts accounting entries, and locks this document. The number cannot be reused."
+          }
+          cancelLabel="Keep draft"
+          confirmLabel={
+            documentType === "sales_invoice"
+              ? "Issue invoice"
+              : "Issue document"
+          }
+          busyLabel="Issuing…"
+          busy={busy}
+          onCancel={() => setIssueConfirmationOpen(false)}
+          onConfirm={() => void confirmIssue()}
+        />
+      ) : null}
+      {deleteDraftConfirmationOpen ? (
+        <SalesConfirmationDialog
+          title="Delete this draft?"
+          description="This draft will be permanently deleted. This action cannot be undone."
+          cancelLabel="Keep draft"
+          confirmLabel="Delete draft"
+          busyLabel="Deleting…"
+          destructive
+          busy={busy}
+          onCancel={() => setDeleteDraftConfirmationOpen(false)}
+          onConfirm={() => void confirmDeleteDraft()}
+        />
+      ) : null}
       {customerDrawerOpen ? (
         <PartyCreateDrawer
           companyId={companyId}

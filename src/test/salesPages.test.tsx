@@ -320,6 +320,13 @@ function renderBuilder(
   return renderSales(initialEntry, null, companyId, permissions);
 }
 
+function confirmInvoiceIssue() {
+  const dialog = screen.getByRole("dialog", { name: "Issue this invoice?" });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Issue invoice" }),
+  );
+}
+
 async function fillInvoiceLineDetails() {
   await screen.findByLabelText("Item name");
   await fillInvoiceDueDate();
@@ -900,6 +907,9 @@ describe("sales screens", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Cancel this invoice?" });
     expect(dialog).toHaveTextContent("number will not be reused");
+    expect(
+      within(dialog).getByRole("button", { name: "Confirm cancellation" }),
+    ).toHaveClass("sx-btn-danger");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Confirm cancellation" }),
     );
@@ -1296,6 +1306,7 @@ describe("sales screens", () => {
     await screen.findByRole("link", { name: "Open draft details" });
     fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
     fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+    confirmInvoiceIssue();
 
     await waitFor(() =>
       expect(mocks.issue).toHaveBeenCalledWith("C-1", draftDocument.id),
@@ -1327,6 +1338,7 @@ describe("sales screens", () => {
       fireEvent.click(
         await screen.findByRole("button", { name: "Issue invoice" }),
       );
+      confirmInvoiceIssue();
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "The server routed an owner/admin issue request for approval. The invoice remains a draft; the backend must issue owner/admin requests directly.",
@@ -1364,6 +1376,7 @@ describe("sales screens", () => {
     await screen.findByRole("link", { name: "Open draft details" });
     fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
     fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+    confirmInvoiceIssue();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The server routed an owner/admin issue request for approval.",
@@ -1501,6 +1514,7 @@ describe("sales screens", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Issue invoice" }),
     );
+    confirmInvoiceIssue();
 
     await waitFor(() =>
       expect(mocks.issue).toHaveBeenCalledWith("C-1", draftDocument.id),
@@ -1538,6 +1552,7 @@ describe("sales screens", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Issue invoice" }),
     );
+    confirmInvoiceIssue();
 
     expect(
       await screen.findByText("Invoice issued successfully."),
@@ -2778,18 +2793,22 @@ describe("sales screens", () => {
     },
   );
 
-  it("confirms issue and delete draft actions", async () => {
+  it("confirms issue in-app before issuing a draft", async () => {
     mocks.get.mockResolvedValue(draftDocument);
     renderBuilder("/invoices/doc-1/edit");
     expect(await screen.findByRole("button", { name: "Issue" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Issue" }));
-    expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringContaining("Issuing assigns a document number"),
+    const dialog = screen.getByRole("dialog", {
+      name: "Issue this invoice?",
+    });
+    expect(dialog).toHaveTextContent(
+      "Issuing assigns a permanent number, posts accounting entries, and locks this invoice.",
     );
+    expect(window.confirm).not.toHaveBeenCalled();
+    confirmInvoiceIssue();
     await waitFor(() =>
       expect(mocks.issue).toHaveBeenCalledWith("C-1", "doc-1"),
     );
-    expect(window.confirm).toHaveBeenCalledTimes(1);
   });
 
   it("uses the financial-year ID when a year has no display name", async () => {
@@ -2824,18 +2843,37 @@ describe("sales screens", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Delete draft" }),
     );
-    expect(window.confirm).toHaveBeenCalledWith("Delete this draft?");
+    const dialog = screen.getByRole("dialog", { name: "Delete this draft?" });
+    expect(dialog).toHaveTextContent(
+      "This draft will be permanently deleted. This action cannot be undone.",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Delete draft" }),
+    ).toHaveClass("sx-btn-danger");
+    expect(window.confirm).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" }),
+    );
     await waitFor(() =>
       expect(mocks.deleteDraft).toHaveBeenCalledWith("C-1", "doc-1"),
     );
   });
 
-  it("cancels issue/delete when confirmation is declined", async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it("keeps the draft when either confirmation is dismissed", async () => {
     mocks.get.mockResolvedValue(draftDocument);
     renderBuilder("/invoices/doc-1/edit");
     fireEvent.click(await screen.findByRole("button", { name: "Issue" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "Issue this invoice?" }),
+      ).getByRole("button", { name: "Keep draft" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Delete draft" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete this draft?" }),
+      ).getByRole("button", { name: "Keep draft" }),
+    );
     expect(mocks.issue).not.toHaveBeenCalled();
     expect(mocks.deleteDraft).not.toHaveBeenCalled();
   });

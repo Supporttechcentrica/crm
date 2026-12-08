@@ -188,6 +188,13 @@
 .sx-btn-primary:hover:not(:disabled) {
   filter: brightness(0.94);
 }
+.sx-btn-danger {
+  color: var(--sx-surface);
+  background: var(--sx-danger);
+}
+.sx-btn-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
 .sx-btn-secondary {
   color: var(--sx-ink);
   background: var(--sx-surface);
@@ -1130,6 +1137,11 @@
   border-radius: 12px;
   background: var(--sx-accent-soft);
   color: var(--sx-accent);
+}
+.sx-cancel-dialog .sx-modal-icon,
+.sx-modal--destructive .sx-modal-icon {
+  background: var(--sx-danger-soft);
+  color: var(--sx-danger);
 }
 .sx-modal-body {
   display: grid;
