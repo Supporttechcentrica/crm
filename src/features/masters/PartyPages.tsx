@@ -1370,6 +1370,12 @@ export function PartyFormPage({
   const [legalName, setLegalName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [securityAdvanceEnabled, setSecurityAdvanceEnabled] = useState(false);
+  const [securityAdvanceDescription, setSecurityAdvanceDescription] =
+    useState("");
+  const [securityAdvanceAmount, setSecurityAdvanceAmount] = useState("");
+  const [securityAdvanceFromDate, setSecurityAdvanceFromDate] = useState("");
+  const [securityAdvanceTillDate, setSecurityAdvanceTillDate] = useState("");
   const [gstin, setGstin] = useState("");
   const [fetchingGstDetails, setFetchingGstDetails] = useState(false);
   const [gstFetchError, setGstFetchError] = useState("");
@@ -1410,6 +1416,7 @@ export function PartyFormPage({
     recordType === "party"
       ? "Party"
       : recordType[0].toUpperCase() + recordType.slice(1);
+  const isCustomerCreate = !id && defaultType === "customer";
 
   useEffect(
     () => () => {
@@ -2014,6 +2021,83 @@ export function PartyFormPage({
             </div>
           </div>
         </section>
+        {isCustomerCreate ? (
+          <>
+            <label className="party-security-advance-toggle">
+              <input
+                type="checkbox"
+                checked={securityAdvanceEnabled}
+                onChange={(event) =>
+                  setSecurityAdvanceEnabled(event.currentTarget.checked)
+                }
+              />
+              <span className="party-security-advance-toggle-copy">
+                <strong>Security Advance</strong>
+                <small>Add a security advance for this customer.</small>
+              </span>
+              <span className="party-security-advance-badge">Optional</span>
+            </label>
+            {securityAdvanceEnabled ? (
+              <section
+                className="party-form-section party-security-advance-section"
+                aria-labelledby="party-security-advance-heading"
+              >
+                <header className="party-section-heading">
+                  <span className="party-section-number" aria-hidden="true">
+                    04
+                  </span>
+                  <div>
+                    <h2 id="party-security-advance-heading">
+                      Security Advance
+                    </h2>
+                    <p>Enter the advance description, amount, and term.</p>
+                  </div>
+                </header>
+                <div className="form-grid party-fields-grid party-security-advance-fields">
+                  <label className="is-wide">
+                    <span>Description</span>
+                    <input
+                      value={securityAdvanceDescription}
+                      onChange={(event) =>
+                        setSecurityAdvanceDescription(event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Amount</span>
+                    <input
+                      inputMode="decimal"
+                      value={securityAdvanceAmount}
+                      onChange={(event) =>
+                        setSecurityAdvanceAmount(event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>From Date</span>
+                    <input
+                      type="date"
+                      value={securityAdvanceFromDate}
+                      onChange={(event) =>
+                        setSecurityAdvanceFromDate(event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Till Date</span>
+                    <input
+                      type="date"
+                      value={securityAdvanceTillDate}
+                      onChange={(event) =>
+                        setSecurityAdvanceTillDate(event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                </div>
+              </section>
+            ) : null}
+          </>
+        ) : null}
         <div className="form-actions party-form-actions">
           <button
             type="button"
@@ -2035,6 +2119,233 @@ export function PartyFormPage({
           </button>
         </div>
       </form>
+    </section>
+  );
+}
+
+type CustomerSecurityAdvanceDraft = {
+  description: string;
+  amount: string;
+  fromDate: string;
+  tillDate: string;
+};
+
+function emptyCustomerSecurityAdvance(): CustomerSecurityAdvanceDraft {
+  return { description: "", amount: "", fromDate: "", tillDate: "" };
+}
+
+function CustomerSecurityAdvanceCard({ canManage }: { canManage: boolean }) {
+  const [record, setRecord] = useState<CustomerSecurityAdvanceDraft | null>(
+    null,
+  );
+  const [draft, setDraft] = useState(emptyCustomerSecurityAdvance);
+  const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setConfirmDelete(false);
+    };
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => document.removeEventListener("keydown", dismissOnEscape);
+  }, [confirmDelete]);
+
+  const startAdd = () => {
+    setDraft(emptyCustomerSecurityAdvance());
+    setEditing(true);
+  };
+  const startEdit = () => {
+    if (!record) return;
+    setDraft(record);
+    setEditing(true);
+  };
+  const cancelEdit = () => {
+    setDraft(record ?? emptyCustomerSecurityAdvance());
+    setEditing(false);
+  };
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    setRecord(draft);
+    setEditing(false);
+  };
+
+  return (
+    <section
+      className="panel party-detail-section party-security-advance-card"
+      aria-labelledby="party-security-advance-card-title"
+    >
+      <div className="party-detail-section-heading party-security-advance-heading">
+        <div>
+          <h2 id="party-security-advance-card-title">Security Advance</h2>
+          <p>Manage this customer's security advance details.</p>
+        </div>
+        {canManage && !editing && record ? (
+          <div className="party-security-advance-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={startEdit}
+            >
+              Edit Security Advance
+            </button>
+            <button
+              type="button"
+              className="danger-button"
+              onClick={() => setConfirmDelete(true)}
+            >
+              Delete Security Advance
+            </button>
+          </div>
+        ) : null}
+      </div>
+      <p className="party-security-advance-notice" role="note">
+        Temporary preview only. This record is not connected to the backend and
+        will be lost when you leave or reload this page.
+      </p>
+      {record ? (
+        <dl className="party-security-advance-details">
+          <div>
+            <dt>Description</dt>
+            <dd>{record.description || "—"}</dd>
+          </div>
+          <div>
+            <dt>Amount</dt>
+            <dd>{record.amount || "—"}</dd>
+          </div>
+          <div>
+            <dt>From Date</dt>
+            <dd>{record.fromDate || "—"}</dd>
+          </div>
+          <div>
+            <dt>Till Date</dt>
+            <dd>{record.tillDate || "—"}</dd>
+          </div>
+        </dl>
+      ) : !editing ? (
+        <p className="party-detail-note">
+          No Security Advance has been added in this page session.
+        </p>
+      ) : null}
+      {editing ? (
+        <form
+          className="party-security-advance-form"
+          onSubmit={save}
+          aria-label="Security Advance details"
+        >
+          <div className="party-security-advance-edit-fields">
+            <label className="is-wide">
+              <span>Description</span>
+              <input
+                value={draft.description}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setDraft((current) => ({
+                    ...current,
+                    description: value,
+                  }));
+                }}
+              />
+            </label>
+            <label>
+              <span>Amount</span>
+              <input
+                inputMode="decimal"
+                value={draft.amount}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setDraft((current) => ({
+                    ...current,
+                    amount: value,
+                  }));
+                }}
+              />
+            </label>
+            <label>
+              <span>From Date</span>
+              <input
+                type="date"
+                value={draft.fromDate}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setDraft((current) => ({
+                    ...current,
+                    fromDate: value,
+                  }));
+                }}
+              />
+            </label>
+            <label>
+              <span>Till Date</span>
+              <input
+                type="date"
+                value={draft.tillDate}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setDraft((current) => ({
+                    ...current,
+                    tillDate: value,
+                  }));
+                }}
+              />
+            </label>
+          </div>
+          <div className="party-security-advance-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={cancelEdit}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="primary-button">
+              Save Security Advance
+            </button>
+          </div>
+        </form>
+      ) : canManage && !record ? (
+        <button type="button" className="primary-button" onClick={startAdd}>
+          Add Security Advance
+        </button>
+      ) : null}
+      {confirmDelete ? (
+        <div className="system-dialog-backdrop" role="presentation">
+          <section
+            className="system-idle-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="security-advance-delete-title"
+          >
+            <h2 id="security-advance-delete-title">
+              Delete this Security Advance?
+            </h2>
+            <p>
+              This removes the temporary entry from this page only. It will not
+              change the customer record on the backend.
+            </p>
+            <div className="system-dialog-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setConfirmDelete(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                onClick={() => {
+                  setRecord(null);
+                  setDraft(emptyCustomerSecurityAdvance());
+                  setConfirmDelete(false);
+                }}
+              >
+                Delete Security Advance
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -2482,6 +2793,9 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
         <p className="party-detail-note" role="status">
           {stateError}
         </p>
+      ) : null}
+      {party.type === "customer" ? (
+        <CustomerSecurityAdvanceCard canManage={manage} />
       ) : null}
       <section
         className="party-detail-section"

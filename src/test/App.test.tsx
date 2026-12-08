@@ -125,6 +125,21 @@ describe("application flows", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
   });
 
+  it("renders the supplied dark-mode logo asset for both login brand placements", () => {
+    render(<App />);
+    const darkLogos =
+      document.querySelectorAll<HTMLImageElement>(".lg-logo-dark");
+    expect(darkLogos).toHaveLength(2);
+    for (const logo of darkLogos) {
+      expect(logo).toHaveAttribute("src", "/centrica-one-logo-dark.png");
+    }
+    expect(
+      screen.getByRole("img", {
+        name: "Centrica One — Smart Billing. Smarter Finance.",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("rejects an authenticated response without a token", async () => {
     authMocks.login.mockResolvedValue({
       companies: authenticated.companies,

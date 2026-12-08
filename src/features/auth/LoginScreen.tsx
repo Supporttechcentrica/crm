@@ -116,6 +116,27 @@ function Icon({
   }
 }
 
+function LoginBrandLogo({ label }: { label: string }) {
+  return (
+    <span className="lg-logo-variants" role="img" aria-label={label}>
+      <img
+        className="lg-logo lg-logo-light"
+        src="/centrica-one-logo.png"
+        alt=""
+        aria-hidden="true"
+        height={40}
+      />
+      <img
+        className="lg-logo lg-logo-dark"
+        src="/centrica-one-logo-dark.png"
+        alt=""
+        aria-hidden="true"
+        height={40}
+      />
+    </span>
+  );
+}
+
 export function LoginScreen({ onLogin, notice }: LoginScreenProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -200,12 +221,7 @@ export function LoginScreen({ onLogin, notice }: LoginScreenProps) {
         {/* Brand story (hidden below 1024px) */}
         <section className="lg-story" aria-label="About Centrica One">
           <div className="lg-brand">
-            <img
-              className="lg-logo"
-              src="/centrica-one-logo.png"
-              alt="Centrica One — Smart Billing. Smarter Finance."
-              height={40}
-            />
+            <LoginBrandLogo label="Centrica One — Smart Billing. Smarter Finance." />
           </div>
 
           <p className="lg-kicker">Billing, accounting and GST</p>
@@ -301,12 +317,7 @@ export function LoginScreen({ onLogin, notice }: LoginScreenProps) {
         <section className="lg-panel-wrap" aria-labelledby="signin-title">
           <div className="lg-panel">
             <div className="lg-brand lg-brand-sm">
-              <img
-                className="lg-logo"
-                src="/centrica-one-logo.png"
-                alt="Centrica One"
-                height={32}
-              />
+              <LoginBrandLogo label="Centrica One" />
             </div>
 
             <p className="lg-eyebrow">Secure sign in</p>

@@ -468,6 +468,8 @@ export function AppShell({
 }: AppShellProps) {
   const location = useLocation();
   const { resolved: theme, setChoice } = useTheme();
+  const brandLogoSrc =
+    theme === "dark" ? "/centrica-one-logo-dark.png" : "/centrica-one-logo.png";
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   // The drawer is open only for the path it was opened on, so navigating
@@ -656,7 +658,7 @@ export function AppShell({
             }
           >
             {!iconOnly ? (
-              <img className="brand-logo" src="/centrica-one-logo.png" alt="" />
+              <img className="brand-logo" src={brandLogoSrc} alt="" />
             ) : (
               <span className="brand-mark" aria-hidden="true">
                 <img src="/centrica-sidebar-symbol.png" alt="" />
@@ -797,11 +799,7 @@ export function AppShell({
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
           </button>
-          <img
-            className="mobile-bar-logo"
-            src="/centrica-one-logo.png"
-            alt=""
-          />
+          <img className="mobile-bar-logo" src={brandLogoSrc} alt="" />
         </div>
         <AppTopbar
           trail={[

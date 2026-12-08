@@ -135,9 +135,12 @@
 }
 
 .shell-v2 .brand-logo {
-  width: auto;
-  max-width: 100%;
+  width: 200px;
   height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   object-fit: contain;
 }
 
@@ -500,7 +503,7 @@
   }
 
   .shell-v2 .mobile-bar-logo {
-    width: auto;
+    width: 152px;
     height: 28px;
     object-fit: contain;
   }

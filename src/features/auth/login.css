@@ -294,9 +294,16 @@
 }
 .lg-logo {
   display: block;
+  width: 220px;
   height: 40px;
-  width: auto;
-  max-width: 220px;
+  object-fit: contain;
+}
+.lg-logo-variants {
+  display: inline-flex;
+  align-items: center;
+}
+.lg-logo-dark {
+  display: none;
 }
 .lg-brand-sm {
   display: none;
@@ -304,6 +311,23 @@
 }
 .lg-brand-sm .lg-logo {
   height: 32px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(.light) .lg-logo-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]):not(.light) .lg-logo-dark {
+    display: block;
+  }
+}
+:root[data-theme="dark"] .lg-logo-light,
+:root.dark .lg-logo-light {
+  display: none;
+}
+:root[data-theme="dark"] .lg-logo-dark,
+:root.dark .lg-logo-dark {
+  display: block;
 }
 
 .lg-kicker {

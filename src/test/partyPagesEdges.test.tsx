@@ -1446,6 +1446,100 @@ describe("Party page edge states", () => {
     expect(await screen.findByText(/Party conflict/)).toBeVisible();
   });
 
+  it("supports adding, editing and deleting a temporary customer security advance", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "party.manage"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "ZZ-TEST Party" }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Add Security Advance" }),
+    );
+    await user.type(screen.getByLabelText("Description"), "Lease deposit");
+    await user.type(screen.getByLabelText("Amount"), "25000.00");
+    await user.type(screen.getByLabelText("From Date"), "2026-12-01");
+    await user.type(screen.getByLabelText("Till Date"), "2027-11-30");
+    await user.click(
+      screen.getByRole("button", { name: "Save Security Advance" }),
+    );
+    expect(screen.getByText("Lease deposit")).toBeVisible();
+    expect(screen.getByText("25000.00")).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", { name: "Edit Security Advance" }),
+    );
+    await user.clear(screen.getByLabelText("Description"));
+    await user.type(screen.getByLabelText("Description"), "Updated deposit");
+    await user.click(
+      screen.getByRole("button", { name: "Save Security Advance" }),
+    );
+    expect(screen.getByText("Updated deposit")).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", { name: "Delete Security Advance" }),
+    );
+    expect(
+      screen.getByRole("dialog", {
+        name: "Delete this Security Advance?",
+      }),
+    ).toBeVisible();
+    await user.click(
+      within(
+        screen.getByRole("dialog", {
+          name: "Delete this Security Advance?",
+        }),
+      ).getByRole("button", { name: "Delete Security Advance" }),
+    );
+    expect(screen.queryByText("Updated deposit")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add Security Advance" }),
+    ).toBeVisible();
+  });
+
+  it.each(["vendor", "both"] as const)(
+    "does not show customer security advance controls for %s records",
+    async (type) => {
+      sourceMocks.get.mockResolvedValueOnce({ ...party, type });
+      render(
+        <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+          <Routes>
+            <Route
+              path="/masters/parties/:id"
+              element={
+                <PartyDetailPage
+                  permissions={["party.view", "party.manage"]}
+                  companyId="C-101"
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(
+        await screen.findByRole("heading", { name: "ZZ-TEST Party" }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("heading", { name: "Security Advance" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("shows a network create error and keeps form values", async () => {
     const user = userEvent.setup();
     sourceMocks.create.mockRejectedValueOnce(new Error("Network unavailable."));
@@ -1506,6 +1600,74 @@ describe("Party page edge states", () => {
     );
     await user.click(screen.getByRole("button", { name: "Save party" }));
     expect(sourceMocks.create).toHaveBeenCalled();
+  });
+
+  it("shows optional security advance fields only when creating a customer", async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <MemoryRouter initialEntries={["/masters/customers/new"]}>
+        <PartyFormPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          defaultType="customer"
+        />
+      </MemoryRouter>,
+    );
+
+    const securityAdvanceToggle = screen.getByRole("checkbox", {
+      name: /security advance/i,
+    });
+    expect(securityAdvanceToggle).not.toBeChecked();
+    expect(
+      screen.queryByRole("heading", { name: "Security Advance" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(securityAdvanceToggle);
+    expect(
+      screen.getByRole("heading", { name: "Security Advance" }),
+    ).toBeVisible();
+    await user.type(screen.getByLabelText("Description"), "Lease deposit");
+    await user.type(screen.getByLabelText("Amount"), "25000.00");
+    await user.type(screen.getByLabelText("From Date"), "2026-12-01");
+    await user.type(screen.getByLabelText("Till Date"), "2027-11-30");
+
+    await user.click(securityAdvanceToggle);
+    expect(
+      screen.queryByRole("heading", { name: "Security Advance" }),
+    ).not.toBeInTheDocument();
+    await user.click(securityAdvanceToggle);
+    expect(screen.getByLabelText("Description")).toHaveValue("Lease deposit");
+    expect(screen.getByLabelText("Amount")).toHaveValue("25000.00");
+    expect(screen.getByLabelText("From Date")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("Till Date")).toHaveValue("2027-11-30");
+
+    await user.type(
+      screen.getByLabelText(/Display name/),
+      "Security Advance Customer",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const createPayload = sourceMocks.create.mock.calls[0][1];
+    expect(createPayload).toEqual(
+      expect.objectContaining({
+        type: "customer",
+        display_name: "Security Advance Customer",
+      }),
+    );
+    expect(createPayload).not.toHaveProperty("security_advance");
+    view.unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/masters/vendors/new"]}>
+        <PartyFormPage
+          permissions={["party.view", "party.manage"]}
+          companyId="C-101"
+          defaultType="vendor"
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.queryByRole("checkbox", { name: /security advance/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("handles edit load error and detail API error", async () => {
