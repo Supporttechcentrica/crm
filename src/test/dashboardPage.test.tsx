@@ -266,12 +266,21 @@ describe("dashboard page", () => {
     });
     expect(paid).toHaveTextContent("1");
     expect(paid).toHaveTextContent("25% of total");
-    for (const label of ["Pending", "Overdue", "Cancelled"]) {
+    expect(paid).toHaveAttribute(
+      "href",
+      "/invoices?status=issued&payment_status=paid",
+    );
+    for (const [label, destination] of [
+      ["Pending", "/invoices?status=issued&payment_status=pending"],
+      ["Overdue", "/invoices?status=issued&payment_status=overdue"],
+      ["Cancelled", "/invoices?view=cancelled"],
+    ]) {
       const card = within(invoiceOverview).getByRole("link", {
         name: new RegExp(label),
       });
       expect(card).toHaveTextContent("1");
       expect(card).toHaveTextContent("25% of total");
+      expect(card).toHaveAttribute("href", destination);
     }
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("cursor=page-2"),

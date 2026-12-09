@@ -1139,6 +1139,83 @@ describe("sales screens", () => {
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
   });
 
+  it.each([
+    [
+      "paid",
+      "Paid",
+      ["INV-PAID"],
+      ["INV-UNPAID", "INV-PARTIAL", "INV-OVERDUE"],
+    ],
+    [
+      "pending",
+      "Pending",
+      ["INV-UNPAID", "INV-PARTIAL"],
+      ["INV-PAID", "INV-OVERDUE"],
+    ],
+    [
+      "overdue",
+      "Overdue",
+      ["INV-OVERDUE"],
+      ["INV-PAID", "INV-UNPAID", "INV-PARTIAL"],
+    ],
+  ] as const)(
+    "opens the %s invoice view from its payment status",
+    async (paymentStatus, tabLabel, visibleInvoices, hiddenInvoices) => {
+      mocks.list.mockResolvedValueOnce({
+        data: [
+          {
+            ...unpaidIssuedInvoice,
+            document_number: "INV-UNPAID",
+          },
+          {
+            ...unpaidIssuedInvoice,
+            id: "partial",
+            document_number: "INV-PARTIAL",
+            paid_amount: "500.00",
+            balance: "680.00",
+          },
+          {
+            ...unpaidIssuedInvoice,
+            id: "paid",
+            document_number: "INV-PAID",
+            paid_amount: "1180.00",
+            balance: "0.00",
+          },
+          {
+            ...unpaidIssuedInvoice,
+            id: "overdue",
+            document_number: "INV-OVERDUE",
+            due_date: "2000-01-01",
+          },
+        ],
+        next_cursor: null,
+        prev_cursor: null,
+      });
+
+      renderBuilder(`/invoices?status=issued&payment_status=${paymentStatus}`);
+
+      const table = await screen.findByRole("table");
+      expect(screen.getByRole("tab", { name: tabLabel })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      for (const invoiceNumber of visibleInvoices) {
+        expect(
+          within(table).getByRole("row", {
+            name: new RegExp(invoiceNumber),
+          }),
+        ).toBeVisible();
+      }
+      for (const invoiceNumber of hiddenInvoices) {
+        expect(
+          within(table).queryByRole("row", {
+            name: new RegExp(invoiceNumber),
+          }),
+        ).not.toBeInTheDocument();
+      }
+    },
+  );
+
   it("limits the missing due date view to issued invoices without a due date", async () => {
     const noDueDateDocument: SalesDocument = {
       ...issuedDocument,

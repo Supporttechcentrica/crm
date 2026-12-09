@@ -817,6 +817,7 @@ function sumKnownMoney(values: Array<string | undefined>): string | undefined {
 type InvoiceTab =
   | "all"
   | "paid"
+  | "pending"
   | "overdue"
   | "upcoming"
   | "partially-paid"
@@ -827,6 +828,7 @@ type InvoiceTab =
 const invoiceTabs: Array<{ value: InvoiceTab; label: string }> = [
   { value: "all", label: "All" },
   { value: "paid", label: "Paid" },
+  { value: "pending", label: "Pending" },
   { value: "overdue", label: "Overdue" },
   { value: "upcoming", label: "Upcoming" },
   { value: "partially-paid", label: "Partially Paid" },
@@ -834,6 +836,14 @@ const invoiceTabs: Array<{ value: InvoiceTab; label: string }> = [
   { value: "refunded", label: "Refunded" },
   { value: "draft", label: "Draft" },
 ];
+
+function invoiceTabFromPaymentStatus(
+  value: string | null,
+): InvoiceTab | undefined {
+  return value === "paid" || value === "pending" || value === "overdue"
+    ? value
+    : undefined;
+}
 
 type InvoiceSortKey =
   "latest" | "oldest" | "amount-high" | "amount-low" | "due-soon";
@@ -892,6 +902,12 @@ function matchesInvoiceTab(
       return true;
     case "paid":
       return row.status === "issued" && invoicePaymentStatus(row) === "Paid";
+    case "pending":
+      return (
+        row.status === "issued" &&
+        !isOverdueInvoice(row, today) &&
+        ["Partially paid", "Unpaid"].includes(invoicePaymentStatus(row))
+      );
     case "partially-paid":
       return (
         row.status === "issued" &&
@@ -1283,6 +1299,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const statusParam = isCancelledInvoicesPage
     ? "cancelled"
     : (searchParams.get("status") ?? "all");
+  const requestedPaymentTab = invoiceTabFromPaymentStatus(
+    searchParams.get("payment_status"),
+  );
   const requestedAttention = searchParams.get("attention");
   const attentionFilter =
     !isCancelledInvoicesPage &&
@@ -1300,7 +1319,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [previousCursors, setPreviousCursors] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(25);
-  const [activeTab, setActiveTab] = useState<InvoiceTab>("all");
+  const [selectedTab, setSelectedTab] = useState<InvoiceTab>("all");
+  const activeTab = requestedPaymentTab ?? selectedTab;
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<InvoiceSortKey>("latest");
   const [hiddenColumns, setHiddenColumns] = useState<Set<InvoiceColumn>>(
@@ -1489,10 +1509,25 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     if (value === "" || (value === "all" && key !== "document_type"))
       next.delete(key);
     else next.set(key, value);
-    if (key === "status" || key === "document_type") next.delete("attention");
+    if (key === "status" || key === "document_type") {
+      next.delete("attention");
+      if (next.has("payment_status")) {
+        next.delete("payment_status");
+        setSelectedTab("all");
+      }
+    }
     setSearchParams(next);
     setCursor("");
     setPreviousCursors([]);
+  };
+
+  const selectInvoiceTab = (tab: InvoiceTab) => {
+    setSelectedTab(tab);
+    if (searchParams.has("payment_status")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("payment_status");
+      setSearchParams(next);
+    }
   };
 
   const panelFilterCount =
@@ -1518,9 +1553,10 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       "from_date",
       "to_date",
       "attention",
+      "payment_status",
     ].forEach((key) => next.delete(key));
     setSearchParams(next);
-    setActiveTab("all");
+    setSelectedTab("all");
     setSearch("");
     setCursor("");
     setPreviousCursors([]);
@@ -1849,7 +1885,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               role="tab"
               aria-selected={activeTab === tab.value}
               className={activeTab === tab.value ? "is-active" : ""}
-              onClick={() => setActiveTab(tab.value)}
+              onClick={() => selectInvoiceTab(tab.value)}
             >
               {tab.label}
             </button>
