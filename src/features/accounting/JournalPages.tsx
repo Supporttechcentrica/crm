@@ -313,8 +313,14 @@ function retryNotice(retry: RetryState) {
 }
 
 function requestIdText(requestId?: string, message = "") {
-  if (!requestId || message.includes(`Request ID: ${requestId}`)) return null;
-  return <small className="jv-request-id">Request ID: {requestId}</small>;
+  if (
+    !requestId ||
+    message.includes(`Request ID: ${requestId}`) ||
+    message.includes(`Reference: ${requestId}`)
+  ) {
+    return null;
+  }
+  return <small className="jv-request-id">Reference: {requestId}</small>;
 }
 
 function normalizedAccountName(value: string): string {
@@ -433,9 +439,9 @@ function JournalNameSearch({
         <input
           id={inputId}
           type="search"
-          aria-label="Search journal vouchers by name"
+          aria-label="Search journals"
           value={query}
-          placeholder="Search voucher name…"
+          placeholder="Search journals…"
           autoComplete="off"
           onChange={(event) =>
             setSearchState({
@@ -448,7 +454,7 @@ function JournalNameSearch({
           <button
             type="button"
             className="topbar-invoice-search-clear"
-            aria-label="Clear voucher name search"
+            aria-label="Clear journal search"
             onClick={() => setSearchState({ initialValue, query: "" })}
           >
             ×
@@ -616,9 +622,9 @@ export function JournalListPage({ companyId, permissions }: Props) {
 
   if (!canView) {
     return (
-      <section className="journal-vouchers">
+      <section className="journal-vouchers jv-list-page">
         <div className="jv-alert is-warning" role="alert">
-          You do not have permission to view journal vouchers.
+          You cannot view journal vouchers.
         </div>
       </section>
     );
@@ -626,7 +632,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
 
   if (sourceError) {
     return (
-      <section className="journal-vouchers">
+      <section className="journal-vouchers jv-list-page">
         <div className="jv-alert is-error" role="alert">
           {sourceError}
         </div>
@@ -635,11 +641,11 @@ export function JournalListPage({ companyId, permissions }: Props) {
   }
 
   return (
-    <section className="journal-vouchers">
+    <section className="journal-vouchers jv-list-page">
       {canManage ? (
         <div className="page-header-actions">
           <Link className="primary-button" to="/accounting/journals/new">
-            <span aria-hidden="true">＋</span> Create Voucher
+            <span aria-hidden="true">＋</span> New voucher
           </Link>
         </div>
       ) : null}
@@ -893,7 +899,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
                         className="primary-button"
                         to="/accounting/journals/new"
                       >
-                        Create Voucher
+                        New voucher
                       </Link>
                     ) : null}
                   </div>

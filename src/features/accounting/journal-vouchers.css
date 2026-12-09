@@ -705,12 +705,12 @@
 /* ---------- LIST TABLE: dense, flat rows ---------- */
 
 .jv-list-table {
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .jv-list-table thead th {
-  padding: 4px 10px;
-  font-size: 12px;
+  padding: 8px 12px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.05em;
 }
@@ -747,7 +747,8 @@
 }
 
 .jv-list-table tbody td {
-  padding: 6px 10px;
+  padding: 8px 12px;
+  font-size: 13px;
 }
 
 .jv-clickable-row {
@@ -1054,6 +1055,28 @@
   border: 1px solid transparent;
   border-radius: 10px;
   font-size: 0.875rem;
+}
+
+.jv-list-page .jv-alert {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.jv-list-page .jv-alert p {
+  font-size: 12px;
+}
+
+.jv-list-page .jv-alert button {
+  justify-self: center;
+  font-size: 12px;
+}
+
+.jv-list-page .jv-request-id,
+.jv-list-page .jv-retry-note {
+  font-size: 11px;
 }
 
 .jv-alert p {

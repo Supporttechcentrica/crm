@@ -1958,42 +1958,6 @@
   box-shadow: var(--il-shadow);
 }
 
-.invoice-list-page .invoice-table th,
-.invoice-list-page .invoice-table td {
-  padding: 14px 16px;
-}
-
-.invoice-list-page .invoice-table-scroll.is-compact .invoice-table th,
-.invoice-list-page .invoice-table-scroll.is-compact .invoice-table td {
-  padding: 4px 10px;
-}
-
-.invoice-list-page .invoice-table thead th {
-  padding-block: 11px;
-  border-bottom-color: var(--color-border-strong);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-
-.invoice-list-page .invoice-table td {
-  font-size: 13px;
-}
-
-.invoice-list-page .invoice-table tbody tr {
-  transition: background-color 120ms ease;
-}
-
-.invoice-list-page .invoice-table tbody tr:hover,
-.invoice-list-page .invoice-table tbody tr:focus-within {
-  background: color-mix(
-    in srgb,
-    var(--color-accent-strong) 5%,
-    var(--color-surface)
-  );
-}
-
 .invoice-list-page .invoice-number-link {
   font-size: 13px;
   text-decoration: none;
@@ -2219,6 +2183,79 @@
 .invoice-list-page .invoice-state-panel .primary-button,
 .invoice-list-page .invoice-state-panel .secondary-button {
   min-height: 38px;
+}
+
+.invoice-list-page [role="alert"],
+.invoice-list-page .invoice-action-notice,
+.invoice-list-page .invoice-action-error,
+.invoice-list-page .sx-alert,
+.sx [role="alert"],
+.sx .sx-alert {
+  font-size: 12px;
+  text-align: center;
+}
+
+.invoice-list-page [role="alert"] button,
+.invoice-list-page .sx-alert .sx-btn,
+.sx [role="alert"] button,
+.sx .sx-alert .sx-btn {
+  display: block;
+  margin: 8px auto 0;
+  font-size: 12px;
+}
+
+.invoice-list-page .sx-alert-meta,
+.sx .sx-alert-meta {
+  font-size: 11px;
+}
+
+.invoice-list-page .invoice-state-panel[role="alert"] {
+  justify-items: center;
+  text-align: center;
+  font-size: 12px;
+}
+
+.invoice-list-page .invoice-state-panel[role="alert"] h2 {
+  font-size: 15px;
+}
+
+.invoice-list-page .invoice-state-panel[role="alert"] p {
+  font-size: 12px;
+}
+
+.invoice-list-page .sx-modal,
+.sx .sx-modal {
+  font-size: 12px;
+}
+
+.invoice-list-page .sx-modal-head,
+.sx .sx-modal-head {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.invoice-list-page .sx-modal-head h2,
+.sx .sx-modal-head h2 {
+  font-size: 15px;
+}
+
+.invoice-list-page .sx-modal-head p,
+.invoice-list-page .sx-modal-body > p,
+.sx .sx-modal-head p,
+.sx .sx-modal-body > p {
+  font-size: 12px;
+  text-align: center;
+}
+
+.invoice-list-page .sx-modal-actions,
+.sx .sx-modal-actions {
+  justify-content: center;
+}
+
+.invoice-list-page .sx-modal-actions .sx-btn,
+.sx .sx-modal-actions .sx-btn {
+  font-size: 12px;
 }
 
 /* ---- Pagination ---- */

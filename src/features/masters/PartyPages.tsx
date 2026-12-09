@@ -52,6 +52,7 @@ import type {
   SecurityAdvanceInput,
 } from "./types";
 import "./masters.css";
+import "../../shared/styles/financeTables.css";
 
 type Props = { permissions: Permission[]; companyId: string };
 type PartyKind = "customer" | "vendor";
@@ -76,7 +77,7 @@ function statusLabel(active: boolean) {
 
 function typeLabel(type: PartyType) {
   return type === "both"
-    ? "Customer and vendor"
+    ? "Customer and Vendor"
     : type === "customer"
       ? "Customer"
       : "Vendor";
@@ -114,6 +115,42 @@ function partyInitials(name: string) {
     parts[0].charAt(0) +
     (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")
   ).toUpperCase();
+}
+
+function PartyActionIcon({ name }: { name: "view" | "edit" | "delete" }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {name === "view" ? (
+        <>
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </>
+      ) : name === "edit" ? (
+        <>
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+        </>
+      ) : (
+        <>
+          <path d="M3 6h18" />
+          <path d="M8 6V4h8v2" />
+          <path d="m19 6-1 14H6L5 6" />
+          <path d="M10 11v5M14 11v5" />
+        </>
+      )}
+    </svg>
+  );
 }
 
 function usePartyNotice() {
@@ -889,8 +926,10 @@ export function PartyListPage({
         <div>
           <span className="party-list-eyebrow">
             {partyType
-              ? `${partyType === "customer" ? "Customer" : "Vendor"} master`
-              : "Party master"}
+              ? partyType === "customer"
+                ? "Customers"
+                : "Vendors"
+              : "Customers and vendors"}
           </span>
           <strong>
             {loading
@@ -909,7 +948,9 @@ export function PartyListPage({
             }
           >
             <span aria-hidden="true">+</span>
-            {partyType ? `New ${partyType}` : "New party"}
+            {partyType
+              ? `New ${partyType === "customer" ? "Customer" : "Vendor"}`
+              : "New Party"}
           </button>
         ) : null}
       </div>
@@ -931,6 +972,7 @@ export function PartyListPage({
               <path d="m16 16 4 4" />
             </svg>
             <input
+              className="finance-control"
               aria-label="Search by display name"
               value={search}
               onChange={(event) => {
@@ -977,7 +1019,7 @@ export function PartyListPage({
                 onClick={() => setSortMenuOpen((open) => !open)}
               >
                 <span>
-                  Sort By :{" "}
+                  Sort By:{" "}
                   <strong>
                     {partySortOptions.find((option) => option.value === sortKey)
                       ?.label ?? "Latest"}
@@ -1026,6 +1068,7 @@ export function PartyListPage({
           <label>
             <span>Status</span>
             <select
+              className="finance-control"
               value={status}
               onChange={(event) => setFilter("status", event.target.value)}
             >
@@ -1035,8 +1078,9 @@ export function PartyListPage({
             </select>
           </label>
           <label>
-            <span>Per page</span>
+            <span>Rows per page</span>
             <select
+              className="finance-control"
               value={perPage}
               onChange={(event) => {
                 setPerPage(Number(event.target.value));
@@ -1099,7 +1143,11 @@ export function PartyListPage({
         ) : null}
         {!loading && error ? (
           <div className="empty-state" role="alert">
-            <h2>Parties could not be loaded</h2>
+            <h2>
+              {partyType
+                ? `Could not load ${partyType}s`
+                : "Could not load customers and vendors"}
+            </h2>
             <p>{error}</p>
             <button
               type="button"
@@ -1113,8 +1161,8 @@ export function PartyListPage({
           </div>
         ) : null}
         {!loading && !error && rows.length === 0 ? (
-          <div className="empty-state">
-            <h2>No {partyType ? `${partyType}s` : "parties"} found</h2>
+          <div className="empty-state finance-empty-state">
+            <h2>No data found</h2>
             <p>
               {partyType
                 ? `Add a ${partyType} when you need to keep its tax and contact details.`
@@ -1134,9 +1182,9 @@ export function PartyListPage({
                 <span>{total} total</span>
               </div>
             </div>
-            <div className="table-scroll">
+            <div className="table-scroll finance-table-scroll">
               <table
-                className={`masters-table party-masters-table party-records-table${partyType ? " party-role-records-table" : ""}`}
+                className={`masters-table party-masters-table party-records-table finance-table${partyType ? " party-role-records-table" : ""}`}
               >
                 <thead>
                   <tr>
@@ -1145,14 +1193,14 @@ export function PartyListPage({
                         {partyType === "customer" ? "Customer ID" : "Vendor ID"}
                       </th>
                     ) : null}
-                    <th>Display name</th>
+                    <th>Display Name</th>
                     {!partyType ? <th>Type</th> : null}
                     <th>GSTIN</th>
                     <th>State</th>
                     <th>Email</th>
                     <th>Phone</th>
-                    <th>Status</th>
-                    <th>
+                    <th className="column-status">Status</th>
+                    <th className="column-actions">
                       <span className="sr-only">Actions</span>
                     </th>
                   </tr>
@@ -1179,9 +1227,6 @@ export function PartyListPage({
                       ) : null}
                       <td>
                         <div className="party-name-cell">
-                          <span className="party-avatar" aria-hidden="true">
-                            {partyInitials(party.display_name)}
-                          </span>
                           <span className="party-name-text">
                             <Link
                               to={`/masters/parties/${party.id}`}
@@ -1249,9 +1294,9 @@ export function PartyListPage({
                       </td>
                       <td>{party.email ?? "—"}</td>
                       <td className="mono">{party.phone ?? "—"}</td>
-                      <td>
+                      <td className="column-status">
                         <span
-                          className={`master-status ${party.is_active ? "is-active" : "is-archived"}`}
+                          className={`master-status finance-status ${party.is_active ? "is-active" : "is-archived"}`}
                         >
                           <span aria-hidden="true">
                             {party.is_active ? "✓" : "—"}
@@ -1259,40 +1304,44 @@ export function PartyListPage({
                           {statusLabel(party.is_active)}
                         </span>
                       </td>
-                      <td>
-                        <div className="party-row-actions">
+                      <td className="column-actions">
+                        <div className="party-row-actions finance-row-actions">
                           <Link
-                            className="secondary-button"
+                            className="secondary-button party-row-action party-row-view finance-action-button finance-action-view"
                             to={`/masters/parties/${party.id}`}
                             state={
                               partyType ? { partyRole: partyType } : undefined
                             }
+                            aria-label={`View ${party.display_name}`}
+                            title="View"
                           >
-                            View
+                            <PartyActionIcon name="view" />
                           </Link>
                           {manage ? (
                             <Link
-                              className="party-row-edit"
+                              className="party-row-edit party-row-action finance-action-button finance-action-edit"
                               to={`/masters/parties/${party.id}/edit`}
                               state={
                                 partyType ? { partyRole: partyType } : undefined
                               }
                               aria-label={`Edit ${party.display_name}`}
+                              title="Edit"
                             >
-                              Edit
+                              <PartyActionIcon name="edit" />
                             </Link>
                           ) : null}
                           {manage && partyType ? (
                             <button
                               type="button"
-                              className="party-row-delete"
+                              className="party-row-delete party-row-action finance-action-button finance-action-delete"
                               aria-label={`Delete ${party.display_name}`}
+                              title="Delete"
                               onClick={() => {
                                 setDeleteError("");
                                 setDeleteTarget(party);
                               }}
                             >
-                              Delete
+                              <PartyActionIcon name="delete" />
                             </button>
                           ) : null}
                         </div>
@@ -1305,7 +1354,10 @@ export function PartyListPage({
           </div>
         ) : null}
         {!loading && !error ? (
-          <nav className="pagination" aria-label="Party pagination">
+          <nav
+            className="pagination finance-pagination"
+            aria-label="Party pagination"
+          >
             <p>
               Showing {total === 0 ? 0 : (page - 1) * perPage + 1}-
               {Math.min(page * perPage, total)} of {total}
@@ -1356,7 +1408,7 @@ export function PartyListPage({
             <p>
               {deleteTarget.type === "both"
                 ? `This removes the ${partyType} role from this record.`
-                : `This archives this ${partyType} record.`}
+                : `This moves the ${partyType} out of the active list.`}
             </p>
             {deleteError ? (
               <p className="party-detail-note is-error" role="alert">
@@ -1756,7 +1808,7 @@ export function PartyFormPage({
     >
       <MockModeBanner />
       {error || Object.keys(fieldErrors).length > 0 ? (
-        <div className="error-box" role="alert">
+        <div className="error-box finance-form-error" role="alert">
           {error ? <p>{error}</p> : null}
           {Object.keys(fieldErrors).length > 0 ? (
             <>
@@ -1774,26 +1826,32 @@ export function PartyFormPage({
           ) : null}
         </div>
       ) : null}
-      <form className="panel master-form party-form" onSubmit={submit}>
+      <form
+        className="panel master-form party-form finance-form"
+        onSubmit={submit}
+      >
         <div className="party-form-intro">
           <div>
             <span className="party-form-kicker">
               {id
-                ? `Edit ${type === "both" ? "party" : type}`
+                ? `Edit ${type === "both" ? "Party" : type === "customer" ? "Customer" : "Vendor"}`
                 : defaultType
-                  ? `New ${defaultType}`
-                  : "New party"}
+                  ? `New ${defaultType === "customer" ? "Customer" : "Vendor"}`
+                  : "New Party"}
             </span>
             <h2>
               {id
-                ? displayName || "Party details"
+                ? displayName || "Party Details"
                 : defaultType === "vendor"
-                  ? "Vendor information"
-                  : "Customer information"}
+                  ? "Vendor Information"
+                  : "Customer Information"}
             </h2>
           </div>
           <span className="party-required-note">
-            <strong aria-hidden="true">*</strong> Required fields
+            <strong className="required-mark" aria-hidden="true">
+              *
+            </strong>{" "}
+            Required Fields
           </span>
         </div>
         <section
@@ -1805,7 +1863,7 @@ export function PartyFormPage({
               01
             </span>
             <div>
-              <h2 id="party-tax-heading">Tax registration</h2>
+              <h2 id="party-tax-heading">Tax Registration</h2>
               <p>GSTIN and the state linked to this registration.</p>
             </div>
           </header>
@@ -1852,7 +1910,7 @@ export function PartyFormPage({
                 >
                   {fetchingGstDetails
                     ? "Fetching GST details…"
-                    : "Fetch GST details"}
+                    : "Fetch GST Details"}
                 </button>
               ) : null}
             </div>
@@ -1882,7 +1940,10 @@ export function PartyFormPage({
             </p>
           ) : null}
           {gstFetchError ? (
-            <div className="error-box party-gst-error" role="alert">
+            <div
+              className="error-box party-gst-error finance-form-error"
+              role="alert"
+            >
               <p>{gstFetchError}</p>
               <button
                 type="button"
@@ -1890,7 +1951,7 @@ export function PartyFormPage({
                 disabled={fetchingGstDetails}
                 onClick={() => void fetchGstRegistration(true)}
               >
-                Retry GST lookup
+                Retry GST Lookup
               </button>
             </div>
           ) : null}
@@ -1908,7 +1969,7 @@ export function PartyFormPage({
               02
             </span>
             <div>
-              <h2 id="party-profile-heading">Basic details</h2>
+              <h2 id="party-profile-heading">Basic Details</h2>
               <p>Who they are and how to reach them.</p>
             </div>
           </header>
@@ -1922,13 +1983,16 @@ export function PartyFormPage({
                 >
                   <option value="customer">Customer</option>
                   <option value="vendor">Vendor</option>
-                  <option value="both">Customer and vendor</option>
+                  <option value="both">Customer and Vendor</option>
                 </select>
               </label>
             ) : null}
             <label>
               <span>
-                Display name <strong aria-hidden="true">*</strong>
+                Display name{" "}
+                <strong className="required-mark" aria-hidden="true">
+                  *
+                </strong>
               </span>
               <input
                 required
@@ -1998,7 +2062,7 @@ export function PartyFormPage({
           <div className="party-address-columns">
             <div className="party-address-block">
               <div className="party-address-block-head">
-                <h3>Billing address</h3>
+                <h3>Billing Address</h3>
               </div>
               <div className="party-address-fields">
                 <label className="is-wide">
@@ -2043,7 +2107,7 @@ export function PartyFormPage({
             </div>
             <div className="party-address-block">
               <div className="party-address-block-head">
-                <h3>Shipping address</h3>
+                <h3>Shipping Address</h3>
                 <label className="party-same-toggle">
                   <input
                     type="checkbox"
@@ -2190,7 +2254,7 @@ export function PartyFormPage({
               ? "Saving…"
               : !id && defaultType
                 ? "Save"
-                : `Save ${id ? (type === "both" ? "party" : type) : "party"}`}
+                : `Save ${id ? (type === "both" ? "Party" : type === "customer" ? "Customer" : "Vendor") : "Party"}`}
           </button>
         </div>
       </form>
@@ -2990,9 +3054,9 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
                 >
                   <h3>
                     {address.type === "billing"
-                      ? "Billing address"
+                      ? "Billing Address"
                       : address.type === "shipping"
-                        ? "Shipping address"
+                        ? "Shipping Address"
                         : "Address"}
                   </h3>
                   {address.name ? <p>{address.name}</p> : null}

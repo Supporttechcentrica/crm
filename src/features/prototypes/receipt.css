@@ -244,22 +244,22 @@
   border-radius: var(--radius-control);
 }
 
-.receipt-table {
+.receipt-table:not(.finance-table) {
   width: 100%;
   min-width: 850px;
   border-collapse: separate;
   border-spacing: 0;
 }
 
-.receipt-table th,
-.receipt-table td {
+.receipt-table:not(.finance-table) th,
+.receipt-table:not(.finance-table) td {
   padding: 9px 10px;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: top;
 }
 
-.receipt-table thead th {
+.receipt-table:not(.finance-table) thead th {
   position: sticky;
   z-index: 1;
   top: 0;
@@ -271,16 +271,16 @@
   text-transform: uppercase;
 }
 
-.receipt-table tbody tr:last-child td {
+.receipt-table:not(.finance-table) tbody tr:last-child td {
   border-bottom: 0;
 }
 
-.receipt-table tbody tr:hover,
-.receipt-table tbody tr:focus-within {
+.receipt-table:not(.finance-table) tbody tr:hover,
+.receipt-table:not(.finance-table) tbody tr:focus-within {
   background: var(--color-surface-muted);
 }
 
-.receipt-table td {
+.receipt-table:not(.finance-table) td {
   font-size: 11px;
 }
 
@@ -1430,7 +1430,7 @@
 }
 
 .receipt-list-table thead th {
-  padding: 4px 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--color-border);
   font-size: 11px;
   font-weight: 700;
@@ -1440,7 +1440,7 @@
 
 .receipt-list-table th,
 .receipt-list-table td {
-  padding: 4px 10px;
+  padding: 8px 12px;
 }
 
 .receipt-list-table td {
@@ -1951,7 +1951,7 @@
 .receipt-page .rc-card .receipt-field > label,
 .receipt-page .rc-card .receipt-field > span:first-child {
   color: var(--color-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.01em;
 }
@@ -2226,7 +2226,7 @@
   container-name: rc-alloc;
 }
 
-.receipt-page .receipt-outstanding .receipt-table.rc-table {
+.receipt-page .receipt-outstanding .receipt-table.rc-table:not(.finance-table) {
   min-width: 0;
 }
 
@@ -2234,14 +2234,16 @@
   border-radius: 12px;
 }
 
-.receipt-page .rc-table thead th {
-  padding: 10px 14px;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
+.receipt-page .rc-table:not(.finance-table) thead th {
+  padding: 8px 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
 .receipt-page .rc-table td {
+  padding: 8px 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2578,6 +2580,98 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--color-border);
   font-size: 12.5px;
+}
+
+.receipt-page .receipt-error-summary {
+  font-size: 12px;
+  text-align: center;
+}
+
+.receipt-page [role="alert"] {
+  font-size: 12px;
+  text-align: center;
+}
+
+.receipt-page [role="alert"] button {
+  display: block;
+  margin: 8px auto 0;
+  font-size: 12px;
+}
+
+.receipt-page [role="alert"] small {
+  font-size: 11px;
+}
+
+.receipt-page .receipt-error-summary h2 {
+  font-size: 13px;
+}
+
+.receipt-page .receipt-error-summary ul {
+  display: inline-block;
+  padding: 0;
+  list-style-position: inside;
+  text-align: left;
+}
+
+.receipt-dialog-backdrop .rc-confirm {
+  font-size: 12px;
+  text-align: center;
+}
+
+.receipt-dialog-backdrop .rc-confirm h2 {
+  font-size: 15px;
+}
+
+.receipt-dialog-backdrop .rc-confirm p {
+  font-size: 12px;
+}
+
+.receipt-dialog-backdrop .rc-confirm-list > div {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.receipt-dialog-backdrop .rc-confirm-list dt {
+  font-size: 11px;
+}
+
+.receipt-dialog-backdrop .rc-confirm-list dd {
+  margin: 0;
+  font-size: 12px;
+}
+
+.receipt-dialog-backdrop .rc-confirm .receipt-allocation-actions {
+  justify-content: center;
+}
+
+.receipt-dialog-backdrop .rc-confirm .receipt-allocation-actions button {
+  font-size: 12px;
+}
+
+.receipt-page [role="dialog"] {
+  font-size: 12px;
+  text-align: center;
+}
+
+.receipt-page [role="dialog"] h2 {
+  font-size: 15px;
+}
+
+.receipt-page [role="dialog"] p {
+  font-size: 12px;
+  text-align: center;
+}
+
+.receipt-page [role="dialog"] .receipt-dialog-actions,
+.receipt-page [role="dialog"] .receipt-allocation-actions {
+  justify-content: center;
+}
+
+.receipt-page [role="dialog"] button {
+  font-size: 12px;
 }
 
 .rc-confirm-list dt {

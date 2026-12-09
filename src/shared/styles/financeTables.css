@@ -1,0 +1,333 @@
+.finance-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow: auto;
+}
+
+.finance-table {
+  width: 100%;
+  min-width: 840px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.invoice-list-page .finance-table,
+.receipt-list-card .finance-table {
+  min-width: 990px;
+}
+
+.party-list-page .finance-table {
+  min-width: 980px;
+}
+
+.receipt-page .receipt-outstanding .finance-table {
+  min-width: 840px;
+}
+
+.finance-table th,
+.finance-table td {
+  height: 44px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.finance-table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-align: inherit;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.finance-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.finance-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.finance-table tbody tr:hover,
+.finance-table tbody tr:focus-within {
+  background: var(--color-surface-muted);
+}
+
+.finance-table td {
+  font-size: 13px;
+}
+
+.finance-table .is-numeric,
+.finance-table .receipt-numeric,
+.finance-table .invoice-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.finance-table .column-status,
+.finance-table .column-actions {
+  text-align: center;
+}
+
+.finance-status,
+.finance-table .finance-status {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.finance-table .finance-status.issued,
+.finance-table .finance-status.paid,
+.finance-table .finance-status.is-active,
+.finance-table .finance-status[data-status="posted"],
+.finance-table .finance-status[data-status="paid"] {
+  border-color: var(--color-success-border);
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+
+.finance-table .finance-status.pending,
+.finance-table .finance-status.partially-paid,
+.finance-table .finance-status[data-status="partially paid"] {
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
+}
+
+.finance-table .finance-status.cancelled,
+.finance-table .finance-status.unpaid,
+.finance-table .finance-status[data-status="unavailable"] {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
+.finance-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.finance-row-actions .finance-action-button,
+.finance-action-button {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.finance-action-button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.finance-row-actions .finance-action-view,
+.finance-action-view {
+  color: var(--color-success);
+}
+
+.finance-row-actions .finance-action-edit,
+.finance-action-edit {
+  color: var(--color-info);
+}
+
+.finance-row-actions .finance-action-delete,
+.finance-row-actions .finance-action-cancel,
+.finance-action-delete,
+.finance-action-cancel {
+  color: var(--color-danger);
+}
+
+.finance-row-actions .finance-action-view:hover,
+.finance-action-view:hover {
+  background: var(--color-success-tint);
+}
+
+.finance-row-actions .finance-action-edit:hover,
+.finance-action-edit:hover {
+  background: var(--color-info-tint);
+}
+
+.finance-row-actions .finance-action-delete:hover,
+.finance-row-actions .finance-action-cancel:hover,
+.finance-action-delete:hover,
+.finance-action-cancel:hover {
+  background: var(--color-danger-tint);
+}
+
+.finance-control {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 13px;
+}
+
+.finance-control:focus-visible {
+  border-color: var(--color-accent-strong);
+  outline: 2px solid
+    color-mix(in srgb, var(--color-accent-strong) 18%, transparent);
+  outline-offset: 1px;
+}
+
+.invoice-controls .finance-control,
+.receipt-toolbar .finance-control,
+.party-list-toolbar .finance-control {
+  min-height: 38px;
+  padding-block: 7px;
+  font-size: 13px;
+}
+
+.finance-form input:not([type="checkbox"]):not([type="radio"]),
+.finance-form select {
+  min-height: 38px;
+}
+
+.finance-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 4px 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.finance-pagination p {
+  margin: 0;
+}
+
+.finance-pagination select,
+.finance-pagination > button,
+.finance-page-controls button,
+.invoice-page-controls button {
+  min-height: 34px;
+}
+
+.finance-pagination label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.finance-page-controls,
+.invoice-page-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.invoice-list-page .finance-pagination,
+.party-list-page .finance-pagination,
+.receipt-list-card .finance-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+
+.invoice-list-page .finance-pagination select {
+  min-height: 34px;
+}
+
+.invoice-list-page
+  .finance-pagination
+  .invoice-page-controls
+  .secondary-button {
+  min-height: 34px;
+}
+
+.finance-empty-state {
+  text-align: center;
+}
+
+.finance-empty-state h2,
+.finance-empty-state h3 {
+  font-size: 14px;
+}
+
+.receipt-page .finance-form-error,
+.party-form-page .finance-form-error {
+  padding: 12px 14px;
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-card);
+  color: var(--color-text);
+  background: var(--color-danger-tint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.finance-form-error p {
+  margin: 0;
+}
+
+.finance-form-error ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  text-align: left;
+}
+
+.invoice-action-icon.is-view {
+  color: var(--color-success);
+  background: var(--color-success-tint);
+}
+
+.invoice-action-icon.is-edit {
+  color: var(--color-info);
+  background: var(--color-info-tint);
+}
+
+.invoice-action-icon.is-cancel {
+  color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
+.finance-form .required-mark {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .invoice-list-page .finance-pagination,
+  .party-list-page .finance-pagination,
+  .receipt-list-card .finance-pagination {
+    justify-content: center;
+  }
+
+  .finance-pagination p {
+    flex-basis: 100%;
+    text-align: center;
+  }
+}

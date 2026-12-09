@@ -16,6 +16,7 @@ import {
 } from "react-router-dom";
 import { ApiError, newIdempotencyKey } from "../../shared/api/httpClient";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
+import { formatFinanceTableDate } from "../../shared/lib/dateTime";
 import {
   addMoney,
   compareMoney,
@@ -57,6 +58,7 @@ import { uploadGeneratedPdf } from "../sales/pdfUpload";
 import { SavedPdfDocuments } from "../sales/SavedPdfDocuments";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import "../prototypes/receipt.css";
+import "../../shared/styles/financeTables.css";
 
 const customerPartyTypes = ["customer", "both"] as const;
 type CustomerPartyType = (typeof customerPartyTypes)[number];
@@ -101,8 +103,11 @@ function displayMethod(value: unknown): string {
 }
 
 function displayPaymentStatus(status: string | null | undefined): string {
+  if (!status) return "Status unavailable";
   if (status === "posted") return "Issued";
-  return status ?? "Status unavailable";
+  return status
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
 }
 
 // Display only: shows how much of a receipt is allocated.
@@ -229,6 +234,8 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
   const [methodFilter, setMethodFilter] = useState("all");
   const [allocationFilter, setAllocationFilter] =
     useState<AllocationFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [hiddenColumns, setHiddenColumns] = useState<Set<ReceiptColumn>>(
     () => new Set(),
   );
@@ -250,7 +257,11 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
           controller.signal,
         ),
       )
-      .then((result) => !controller.signal.aborted && setPayments(result.data))
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setPayments(result.data);
+        setPage(1);
+      })
       .catch(
         (caught) => !controller.signal.aborted && setError(errorText(caught)),
       )
@@ -276,6 +287,11 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
       );
     });
   }, [rows, query, methodFilter, allocationFilter]);
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
+  const pageRows = visibleRows.slice((page - 1) * pageSize, page * pageSize);
+  const firstVisibleRow =
+    visibleRows.length === 0 ? 0 : (page - 1) * pageSize + 1;
+  const lastVisibleRow = Math.min(page * pageSize, visibleRows.length);
 
   const totals = useMemo(() => {
     const received = sumMoney(visibleRows.map((row) => row.amount));
@@ -308,7 +324,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
       <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         <path d="M8 3v10M3 8h10" />
       </svg>
-      Create Receipt
+      Record Payment
     </Link>
   ) : null;
 
@@ -354,15 +370,15 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
           </div>
         </>
       ) : rows.length === 0 ? (
-        <div className="receipt-state-panel receipt-empty">
+        <div className="receipt-state-panel receipt-empty finance-empty-state">
           <span className="receipt-empty-icon" aria-hidden="true">
             <svg viewBox="0 0 16 16" focusable="false">
               <path d="M3 2.5h10v11l-2-1.2-1.5 1.2L8 12.3l-1.5 1.2L5 12.3 3 13.5z" />
               <path d="M5.5 6h5M5.5 8.5h3" />
             </svg>
           </span>
-          <h2>No receipts yet</h2>
-          <p>Receipts you record will appear here with their allocations.</p>
+          <h2>No data found</h2>
+          <p>Payments you record will appear here with their allocations.</p>
           {createButton}
         </div>
       ) : (
@@ -434,9 +450,13 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
               </svg>
               <span className="sr-only">Search receipts</span>
               <input
+                className="finance-control"
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search number, customer or reference"
               />
             </label>
@@ -448,27 +468,34 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
               {(
                 [
                   ["all", "All"],
-                  ["advance", "Has advance"],
-                  ["settled", "Fully allocated"],
+                  ["advance", "Has Advance"],
+                  ["settled", "Fully Allocated"],
                 ] as Array<[AllocationFilter, string]>
               ).map(([value, label]) => (
                 <button
                   type="button"
                   key={value}
                   aria-pressed={allocationFilter === value}
-                  onClick={() => setAllocationFilter(value)}
+                  onClick={() => {
+                    setAllocationFilter(value);
+                    setPage(1);
+                  }}
                 >
                   {label}
                 </button>
               ))}
             </div>
             <label className="receipt-filter-select">
-              <span className="sr-only">Payment method</span>
+              <span className="sr-only">Payment Method</span>
               <select
+                className="finance-control"
                 value={methodFilter}
-                onChange={(event) => setMethodFilter(event.target.value)}
+                onChange={(event) => {
+                  setMethodFilter(event.target.value);
+                  setPage(1);
+                }}
               >
-                <option value="all">All methods</option>
+                <option value="all">All Methods</option>
                 {methodOptions.map((value) => (
                   <option key={value} value={value}>
                     {displayMethod(value)}
@@ -484,6 +511,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                   setQuery("");
                   setMethodFilter("all");
                   setAllocationFilter("all");
+                  setPage(1);
                 }}
               >
                 Clear
@@ -502,7 +530,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                   <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
                     <path d="M3 3h14v14H3zM8 3v14m4-14v14" />
                   </svg>
-                  Column
+                  Columns
                   <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                     <path d="m4 6 4 4 4-4" />
                   </svg>
@@ -531,16 +559,16 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
 
           <div className="receipt-card receipt-list-card">
             {visibleRows.length === 0 ? (
-              <div className="receipt-state-panel">
-                <h3>No receipts match your filters</h3>
+              <div className="receipt-state-panel finance-empty-state">
+                <h3>No data found</h3>
                 <p>Try a different search or clear the filters.</p>
               </div>
             ) : (
-              <div className="receipt-table-scroll">
-                <table className="receipt-table receipt-list-table">
+              <div className="receipt-table-scroll finance-table-scroll">
+                <table className="receipt-table receipt-list-table finance-table">
                   <thead>
                     <tr>
-                      <th>Receipt</th>
+                      <th>Payment Number</th>
                       <th>Date</th>
                       <th>Customer</th>
                       {showColumn("method") ? <th>Method</th> : null}
@@ -551,11 +579,13 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                       {showColumn("advance") ? (
                         <th className="receipt-numeric">Advance</th>
                       ) : null}
-                      {showColumn("status") ? <th>Status</th> : null}
+                      {showColumn("status") ? (
+                        <th className="column-status">Status</th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleRows.map((row) => {
+                    {pageRows.map((row) => {
                       const hasAdvance = safeCompare(row.advance, "0") > 0;
                       const hue = nameHue(row.customer);
                       return (
@@ -579,7 +609,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                             </Link>
                           </td>
                           <td className="receipt-date-cell">
-                            {displayDate(row.date)}
+                            {formatFinanceTableDate(row.date)}
                           </td>
                           <td>
                             <div className="receipt-customer-cell">
@@ -641,9 +671,9 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                             </td>
                           ) : null}
                           {showColumn("status") ? (
-                            <td>
+                            <td className="column-status">
                               <span
-                                className="receipt-status"
+                                className="receipt-status finance-status"
                                 data-status={row.payment.status}
                               >
                                 {displayPaymentStatus(row.payment.status)}
@@ -657,8 +687,52 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                 </table>
               </div>
             )}
-            <footer className="receipt-list-footer">
-              Showing {visibleRows.length} of {rows.length} latest receipts
+            <footer className="receipt-list-footer finance-pagination">
+              <p>
+                Showing {firstVisibleRow}-{lastVisibleRow} of{" "}
+                {visibleRows.length} latest payments
+              </p>
+              <label>
+                <span>Rows per page</span>
+                <select
+                  className="finance-control"
+                  aria-label="Rows per page"
+                  value={pageSize}
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value));
+                    setPage(1);
+                  }}
+                >
+                  {[10, 25].map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="finance-page-controls">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((current) => current - 1)}
+                >
+                  Previous
+                </button>
+                <span>
+                  Page {page} of {pageCount}
+                </span>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={page >= pageCount}
+                  onClick={() =>
+                    setPage((current) => Math.min(pageCount, current + 1))
+                  }
+                >
+                  Next
+                </button>
+              </div>
             </footer>
           </div>
         </>
@@ -1273,7 +1347,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               </dd>
             </div>
             <div>
-              <dt>Receipt date</dt>
+              <dt>Payment date</dt>
               <dd>{displayDate(payment.payment_date ?? payment.date)}</dd>
             </div>
             <div>
@@ -1281,7 +1355,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               <dd>{payment.party?.display_name ?? payment.party_id}</dd>
             </div>
             <div>
-              <dt>Method</dt>
+              <dt>Payment Method</dt>
               <dd>{displayMethod(payment.payment_method ?? payment.method)}</dd>
             </div>
             <div>
@@ -1289,7 +1363,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               <dd>{payment.reference ?? "—"}</dd>
             </div>
             <div>
-              <dt>Deposit account</dt>
+              <dt>Account</dt>
               <dd>{payment.account?.name ?? payment.account_id ?? "—"}</dd>
             </div>
             <div>
@@ -1922,7 +1996,7 @@ export function ReceiptFormPage({
       nextErrors.allocations =
         "Each invoice allocation must be positive and within its outstanding balance.";
     if (over)
-      nextErrors.allocations = `Allocated amount exceeds the receipt by Rs ${overAmount.replace(/^(-)?/, "").replace(/\\.00$/, "")}`;
+      nextErrors.allocations = `Allocated amount exceeds the payment by ${formatIndianRupees(overAmount)}.`;
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
       summaryRef.current?.focus();
@@ -1966,7 +2040,7 @@ export function ReceiptFormPage({
       );
       if (refreshError) {
         setError(
-          `Receipt saved, but invoice details could not be refreshed: ${invoiceRefreshErrorText(refreshError)}`,
+          `Payment saved, but invoice details could not be refreshed: ${invoiceRefreshErrorText(refreshError)}`,
         );
         return;
       }
@@ -2069,7 +2143,7 @@ export function ReceiptFormPage({
     ({ "--h": nameHue(name) }) as CSSProperties;
 
   return (
-    <section className="receipt-page" aria-label="Receipt allocation">
+    <section className="receipt-page" aria-label="Payment allocation">
       {!embedded ? <MockModeBanner /> : null}
       {!embedded ? (
         <header className="page-header">
@@ -2079,9 +2153,9 @@ export function ReceiptFormPage({
             </nav>
             {!shellPageHeader ? (
               <>
-                <h1>Create Receipt</h1>
+                <h1>Record Payment</h1>
                 <p className="receipt-subtitle">
-                  Record money received and allocate it to outstanding invoices.
+                  Add a payment and choose which invoices it covers.
                 </p>
               </>
             ) : null}
@@ -2116,18 +2190,22 @@ export function ReceiptFormPage({
         </nav>
       ) : null}
       {error ? (
-        <div className="receipt-error-summary" role="alert" ref={summaryRef}>
+        <div
+          className="receipt-error-summary finance-form-error"
+          role="alert"
+          ref={summaryRef}
+        >
           <p>{error}</p>
         </div>
       ) : null}
       {Object.keys(fieldErrors).length ? (
         <div
-          className="receipt-error-summary"
+          className="receipt-error-summary finance-form-error"
           role="alert"
           tabIndex={-1}
           ref={summaryRef}
         >
-          <h2>Fix receipt fields before continuing</h2>
+          <h2>Check payment details before saving</h2>
           <ul>
             {Object.entries(fieldErrors).map(([field, message]) => (
               <li key={field}>
@@ -2137,7 +2215,7 @@ export function ReceiptFormPage({
           </ul>
         </div>
       ) : null}
-      <form className="receipt-form" onSubmit={submit} noValidate>
+      <form className="receipt-form finance-form" onSubmit={submit} noValidate>
         <div className="receipt-workspace-grid">
           <section
             className="receipt-card rc-card"
@@ -2148,8 +2226,8 @@ export function ReceiptFormPage({
                 1
               </span>
               <div className="rc-head-text">
-                <h2 id="receipt-details-title">Receipt details</h2>
-                <p>Who paid, how much, and how the money was received.</p>
+                <h2 id="receipt-details-title">Payment Details</h2>
+                <p>Who paid, how much, and how the payment was received.</p>
               </div>
               {customerErrorCount + paymentErrorCount > 0 ? (
                 <span className="rc-badge-error">
@@ -2164,7 +2242,12 @@ export function ReceiptFormPage({
                 className="receipt-field rc-party-field"
                 id="receipt-party_id"
               >
-                <label htmlFor="receipt-party-search">Customer</label>
+                <label htmlFor="receipt-party-search">
+                  Customer{" "}
+                  <span className="required-mark" aria-hidden="true">
+                    *
+                  </span>
+                </label>
                 <div
                   className="receipt-customer-picker"
                   ref={customerPickerRef}
@@ -2345,7 +2428,7 @@ export function ReceiptFormPage({
                         </small>
                       ) : null}
                       {partyLookupError ? (
-                        <div role="alert">
+                        <div className="finance-form-error" role="alert">
                           <p>{partyLookupError}</p>
                           <button
                             type="button"
@@ -2429,7 +2512,12 @@ export function ReceiptFormPage({
               <div className="rc-gridwrap">
                 <div className="rc-grid rc-grid-3">
                   <div className="receipt-field receipt-amount-field rc-amount rc-span-all">
-                    <label htmlFor="receipt-amount">Amount (Rs)</label>
+                    <label htmlFor="receipt-amount">
+                      Amount (₹){" "}
+                      <span className="required-mark" aria-hidden="true">
+                        *
+                      </span>
+                    </label>
                     <span className="rc-amount-wrap">
                       <span className="rc-amount-mark" aria-hidden="true">
                         ₹
@@ -2446,7 +2534,12 @@ export function ReceiptFormPage({
                     <small>Enter the total received from the customer.</small>
                   </div>
                   <label className="receipt-field">
-                    <span>Receipt date</span>
+                    <span>
+                      Payment Date{" "}
+                      <span className="required-mark" aria-hidden="true">
+                        *
+                      </span>
+                    </span>
                     <input
                       id="receipt-payment_date"
                       aria-invalid={Boolean(fieldErrors.payment_date)}
@@ -2457,7 +2550,10 @@ export function ReceiptFormPage({
                   </label>
                   <div className="receipt-field">
                     <label htmlFor="receipt-payment_method">
-                      Payment method
+                      Payment Method{" "}
+                      <span className="required-mark" aria-hidden="true">
+                        *
+                      </span>
                     </label>
                     <select
                       id="receipt-payment_method"
@@ -2528,7 +2624,12 @@ export function ReceiptFormPage({
                     ) : null}
                   </div>
                   <label className="receipt-field">
-                    <span>Deposit account</span>
+                    <span>
+                      Deposit Account{" "}
+                      <span className="required-mark" aria-hidden="true">
+                        *
+                      </span>
+                    </span>
                     <select
                       id="receipt-account_id"
                       aria-invalid={Boolean(fieldErrors.account_id)}
@@ -2577,7 +2678,14 @@ export function ReceiptFormPage({
                     ) : null}
                   </label>
                   <label className="receipt-field rc-span-2">
-                    <span>Reference</span>
+                    <span>
+                      Reference{" "}
+                      {method !== "cash" ? (
+                        <span className="required-mark" aria-hidden="true">
+                          *
+                        </span>
+                      ) : null}
+                    </span>
                     <input
                       id="receipt-reference"
                       aria-invalid={Boolean(fieldErrors.reference)}
@@ -2592,7 +2700,12 @@ export function ReceiptFormPage({
                     />
                   </label>
                   <label className="receipt-field">
-                    <span>Financial year</span>
+                    <span>
+                      Financial Year{" "}
+                      <span className="required-mark" aria-hidden="true">
+                        *
+                      </span>
+                    </span>
                     <select
                       id="receipt-financial_year_id"
                       aria-invalid={Boolean(fieldErrors.financial_year_id)}
@@ -2625,7 +2738,7 @@ export function ReceiptFormPage({
                 2
               </span>
               <div className="rc-head-text">
-                <h2 id="receipt-invoices-title">Outstanding invoices</h2>
+                <h2 id="receipt-invoices-title">Outstanding Invoices</h2>
                 <p>
                   {invoicesReady && invoices.length > 0
                     ? `${invoices.length} open · ${formatIndianRupees(outstandingTotal)} outstanding${validAllocations.length > 0 ? ` · ${validAllocations.length} allocated` : ""}`
@@ -2654,14 +2767,14 @@ export function ReceiptFormPage({
                     );
                   }}
                 >
-                  Allocate oldest first
+                  Allocate Oldest First
                 </button>
                 <button
                   type="button"
                   className="ghost-button"
                   onClick={() => setAllocations({})}
                 >
-                  Clear allocations
+                  Clear Allocations
                 </button>
               </div>
             </div>
@@ -2676,13 +2789,13 @@ export function ReceiptFormPage({
                 <span className="receipt-skeleton receipt-skeleton-row" />
               </div>
             ) : invoices.length === 0 ? (
-              <div className="receipt-state-panel rc-empty">
+              <div className="receipt-state-panel rc-empty finance-empty-state">
                 <span className="rc-empty-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" focusable="false">
                     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4" />
                   </svg>
                 </span>
-                <h3>No outstanding invoices</h3>
+                <h3>No data found</h3>
                 <p>
                   {partyId
                     ? "Nothing is outstanding for this customer."
@@ -2690,13 +2803,13 @@ export function ReceiptFormPage({
                 </p>
               </div>
             ) : (
-              <div className="receipt-table-scroll">
-                <table className="receipt-table rc-table">
+              <div className="receipt-table-scroll finance-table-scroll">
+                <table className="receipt-table rc-table finance-table">
                   <thead>
                     <tr>
-                      <th>Number</th>
+                      <th>Invoice Number</th>
                       <th>Date</th>
-                      <th>Due date</th>
+                      <th>Due Date</th>
                       <th className="receipt-numeric">Total</th>
                       <th className="receipt-numeric">Balance</th>
                       <th>Allocate</th>
@@ -2710,7 +2823,7 @@ export function ReceiptFormPage({
                           compareMoney(value, "0") <= 0
                           ? "Enter a positive amount."
                           : compareMoney(value, invoice.balance) > 0
-                            ? `Cannot exceed balance of Rs ${invoice.balance}`
+                            ? `Cannot exceed balance of ${formatIndianRupees(invoice.balance)}`
                             : ""
                         : "";
                       const rowState =
@@ -2752,10 +2865,10 @@ export function ReceiptFormPage({
                             ) : null}
                           </td>
                           <td data-label="Date">
-                            {displayDate(invoice.invoiceDate)}
+                            {formatFinanceTableDate(invoice.invoiceDate)}
                           </td>
-                          <td data-label="Due date">
-                            {displayDate(invoice.dueDate)}
+                          <td data-label="Due Date">
+                            {formatFinanceTableDate(invoice.dueDate)}
                             {rowOverdue ? (
                               <span className="rc-overdue">Overdue</span>
                             ) : null}
@@ -2810,7 +2923,7 @@ export function ReceiptFormPage({
                                   }))
                                 }
                               >
-                                Fill balance
+                                Fill Balance
                               </button>
                             </span>
                             {rowState === "partial" ? (
@@ -2834,7 +2947,7 @@ export function ReceiptFormPage({
         <div className="receipt-dock">
           <aside
             className={`receipt-summary-bar${over ? " is-over" : !amountValid ? "" : compareMoney(unallocated, "0") === 0 ? " is-exact" : " is-advance"}`}
-            aria-label="Receipt summary"
+            aria-label="Payment summary"
           >
             <div className="receipt-summary-value">
               <span>Received</span>
@@ -2859,7 +2972,8 @@ export function ReceiptFormPage({
               </p>
             ) : over ? (
               <p className="receipt-summary-message" role="alert">
-                ! Allocated amount exceeds the receipt by Rs {overAmount}.
+                Allocated amount exceeds the payment by{" "}
+                {formatIndianRupees(overAmount)}.
               </p>
             ) : null}
             <AllocationMeter
@@ -2898,7 +3012,7 @@ export function ReceiptFormPage({
                 )
               }
             >
-              Save receipt
+              Save Payment
             </button>
           </footer>
         </div>
@@ -2913,10 +3027,10 @@ export function ReceiptFormPage({
             className="receipt-result rc-confirm"
             onKeyDown={handleConfirmKeyDown}
           >
-            <h2 id="receipt-confirm-title">Post receipt</h2>
+            <h2 id="receipt-confirm-title">Confirm Payment</h2>
             <p>
-              This posts the receipt to the ledger and cannot be edited or
-              deleted. Allocated invoices will show the new balance.
+              After saving, this payment cannot be changed or deleted. Invoice
+              balances will update.
             </p>
             <dl className="rc-confirm-list">
               <div>
@@ -2926,7 +3040,7 @@ export function ReceiptFormPage({
                 </dd>
               </div>
               <div>
-                <dt>Receipt date</dt>
+                <dt>Payment Date</dt>
                 <dd>{displayDate(receiptDate)}</dd>
               </div>
               <div>
@@ -2939,7 +3053,7 @@ export function ReceiptFormPage({
                 </dd>
               </div>
               <div>
-                <dt>Deposit account</dt>
+                <dt>Deposit Account</dt>
                 <dd>{chosenAccount?.name ?? "—"}</dd>
               </div>
               {reference.trim() ? (
@@ -2949,7 +3063,7 @@ export function ReceiptFormPage({
                 </div>
               ) : null}
               <div>
-                <dt>Applied to invoices</dt>
+                <dt>Paid toward invoices</dt>
                 <dd>
                   {formatIndianRupees(allocated)}
                   {validAllocations.length > 0
@@ -2959,7 +3073,7 @@ export function ReceiptFormPage({
               </div>
               {compareMoney(unallocated, "0") > 0 ? (
                 <div>
-                  <dt>Held as advance</dt>
+                  <dt>Remaining credit</dt>
                   <dd>{formatIndianRupees(unallocated)}</dd>
                 </div>
               ) : null}
@@ -3000,7 +3114,7 @@ export function ReceiptFormPage({
                 disabled={busy || retrySeconds > 0}
                 onClick={() => void save()}
               >
-                Confirm
+                Save Payment
               </button>
             </div>
           </div>

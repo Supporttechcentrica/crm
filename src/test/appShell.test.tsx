@@ -233,10 +233,10 @@ describe("ui foundations", () => {
   });
 
   it.each([
-    ["/invoices/new?type=sales_invoice", "Create invoice", "Sales"],
+    ["/invoices/new?type=sales_invoice", "Create Invoice", "Sales"],
     ["/invoices/doc-1", "Invoice", "Sales"],
-    ["/invoices/doc-1/edit", "Edit invoice", "Sales"],
-    ["/money/receipts/new", "Create Receipt", "Money"],
+    ["/invoices/doc-1/edit", "Edit Invoice", "Sales"],
+    ["/money/receipts/new", "Record Payment", "Money"],
   ])("shows shell metadata for %s", (path, title, group) => {
     render(
       <MemoryRouter initialEntries={[path]}>
@@ -272,7 +272,7 @@ describe("ui foundations", () => {
     ["/money/receipts", "Stay updated with every incoming payment."],
     [
       "/money/receipts/new",
-      "Record money received and allocate it to outstanding invoices.",
+      "Add a payment and choose which invoices it covers.",
     ],
     ["/accounting", "Track every payment with accuracy and confidence."],
     [
@@ -459,7 +459,7 @@ describe("ui foundations", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: "Party details" }),
+      screen.getByRole("heading", { name: "Party Details" }),
     ).toBeVisible();
     expect(
       screen.queryByRole("heading", { name: "Page not found" }),

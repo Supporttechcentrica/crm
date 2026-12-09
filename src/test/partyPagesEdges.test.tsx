@@ -173,25 +173,25 @@ describe("Party page edge states", () => {
         await form.findByRole("heading", {
           name:
             partyType === "customer"
-              ? "Customer information"
-              : "Vendor information",
+              ? "Customer Information"
+              : "Vendor Information",
         }),
       ).toBeVisible();
       expect(
-        form.getByRole("heading", { name: "Basic details" }),
+        form.getByRole("heading", { name: "Basic Details" }),
       ).toBeVisible();
       expect(
         within(
-          form.getByRole("region", { name: "Basic details" }),
+          form.getByRole("region", { name: "Basic Details" }),
         ).getByLabelText("Email"),
       ).toBeVisible();
       expect(
         within(
-          form.getByRole("region", { name: "Basic details" }),
+          form.getByRole("region", { name: "Basic Details" }),
         ).getByLabelText("Phone"),
       ).toBeVisible();
       expect(
-        form.getByRole("heading", { name: "Tax registration" }),
+        form.getByRole("heading", { name: "Tax Registration" }),
       ).toBeVisible();
       expect(form.getByRole("heading", { name: "Addresses" })).toBeVisible();
       view.unmount();
@@ -221,7 +221,9 @@ describe("Party page edge states", () => {
       );
       expect(screen.queryByRole("group", { name: "Type" })).toBeNull();
       expect(
-        screen.getByRole("button", { name: `New ${partyType}` }),
+        screen.getByRole("button", {
+          name: `New ${partyType[0].toUpperCase()}${partyType.slice(1)}`,
+        }),
       ).toBeVisible();
     },
   );
@@ -303,13 +305,13 @@ describe("Party page edge states", () => {
     );
 
     await screen.findByText("ZZ-TEST Party");
-    await user.click(screen.getByRole("button", { name: "New customer" }));
+    await user.click(screen.getByRole("button", { name: "New Customer" }));
 
     const drawer = await screen.findByRole("dialog", {
       name: "Create customer",
     });
     expect(drawer).toBeVisible();
-    expect(screen.getByRole("button", { name: "New customer" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "New Customer" })).toBeVisible();
 
     await user.type(
       screen.getByLabelText(/Display name/),
@@ -345,13 +347,13 @@ describe("Party page edge states", () => {
     );
 
     await screen.findByText("ZZ-TEST Party");
-    await user.click(screen.getByRole("button", { name: "New vendor" }));
+    await user.click(screen.getByRole("button", { name: "New Vendor" }));
 
     const drawer = await screen.findByRole("dialog", {
       name: "Create vendor",
     });
     expect(drawer).toBeVisible();
-    expect(screen.getByRole("button", { name: "New vendor" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "New Vendor" })).toBeVisible();
 
     await user.type(screen.getByLabelText(/Display name/), "New drawer vendor");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -415,14 +417,14 @@ describe("Party page edge states", () => {
     );
 
     const billingHeading = await screen.findByRole("heading", {
-      name: "Billing address",
+      name: "Billing Address",
     });
     const billingAddress = within(
       billingHeading.closest(".party-address-block")!,
     );
     await user.clear(await billingAddress.findByLabelText("City"));
     await user.type(billingAddress.getByLabelText("City"), "Navi Mumbai");
-    await user.click(screen.getByRole("button", { name: "Save customer" }));
+    await user.click(screen.getByRole("button", { name: "Save Customer" }));
 
     expect(sourceMocks.update).toHaveBeenCalledWith(
       "C-101",
@@ -474,7 +476,7 @@ describe("Party page edge states", () => {
       }),
     ).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Save customer" }),
+      screen.queryByRole("button", { name: "Save Customer" }),
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
@@ -486,12 +488,12 @@ describe("Party page edge states", () => {
   it.each([
     [
       "/masters/parties/new",
-      "New party",
+      "New Party",
       "Create a customer, vendor, or customer and vendor record.",
     ],
     [
       "/masters/parties/party-1/edit",
-      "Edit party",
+      "Edit Party",
       "Update customer or vendor details.",
     ],
   ])("shows one shell heading for %s", (path, title, description) => {
@@ -530,7 +532,7 @@ describe("Party page edge states", () => {
         level: 1,
       }),
     ).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "New party" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "New Party" })).toBeVisible();
   });
 
   it("shows party sections, removable status chips, and GSTIN copy feedback", async () => {
@@ -551,17 +553,16 @@ describe("Party page edge states", () => {
     });
 
     render(
-      <MemoryRouter initialEntries={["/masters/customers"]}>
+      <MemoryRouter initialEntries={["/masters/parties"]}>
         <PartyListPage
           permissions={["party.view", "party.manage"]}
           companyId="C-101"
-          partyType="customer"
         />
       </MemoryRouter>,
     );
 
     expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
-    expect(screen.getByText("ZP")).toBeVisible();
+    expect(screen.queryByText("ZP")).not.toBeInTheDocument();
     expect(screen.getByText("ZZ-TEST Legal")).toBeVisible();
     await user.selectOptions(screen.getByLabelText("Status"), "active");
     expect(
@@ -591,11 +592,10 @@ describe("Party page edge states", () => {
     });
 
     render(
-      <MemoryRouter initialEntries={["/masters/customers"]}>
+      <MemoryRouter initialEntries={["/masters/parties"]}>
         <PartyListPage
           permissions={["party.view", "party.manage"]}
           companyId="C-101"
-          partyType="customer"
         />
       </MemoryRouter>,
     );
@@ -624,7 +624,7 @@ describe("Party page edge states", () => {
     await user.clear(screen.getByLabelText("Search by display name"));
     await user.click(screen.getByRole("button", { name: "Both" }));
     await user.selectOptions(screen.getByLabelText("Status"), "archived");
-    await user.selectOptions(screen.getByLabelText("Per page"), "100");
+    await user.selectOptions(screen.getByLabelText("Rows per page"), "100");
     await user.click(screen.getByRole("button", { name: "Previous" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
   });
@@ -656,7 +656,7 @@ describe("Party page edge states", () => {
     );
     expect(screen.getByText("Loading parties…")).toBeVisible();
     expect(
-      await screen.findByRole("heading", { name: "No parties found" }),
+      await screen.findByRole("heading", { name: "No data found" }),
     ).toBeVisible();
   });
 
@@ -676,14 +676,16 @@ describe("Party page edge states", () => {
     );
     expect(
       await screen.findByRole("heading", {
-        name: "Parties could not be loaded",
+        name: "Could not load customers and vendors",
       }),
     ).toBeVisible();
     expect(screen.getByText(/Too many requests/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("ZZ-TEST Party")).toBeVisible();
     expect(
-      screen.queryByRole("heading", { name: "Parties could not be loaded" }),
+      screen.queryByRole("heading", {
+        name: "Could not load customers and vendors",
+      }),
     ).not.toBeInTheDocument();
   });
 
@@ -716,16 +718,16 @@ describe("Party page edge states", () => {
       </MemoryRouter>,
     );
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST");
-    await user.type(screen.getByLabelText("GSTIN"), "27BAD");
+    await user.type(screen.getByLabelText("GSTIN"), "27AAAAA0000A1Z5");
     await user.type(
       within(
         screen
-          .getByRole("heading", { name: "Billing address" })
+          .getByRole("heading", { name: "Billing Address" })
           .closest(".party-address-block")!,
       ).getByLabelText("Address line 1"),
       "1 Road",
     );
-    await user.click(screen.getByRole("button", { name: "Save party" }));
+    await user.click(screen.getByRole("button", { name: "Save Party" }));
     expect(
       await screen.findByText(/gstin: The GSTIN is invalid/),
     ).toBeVisible();
@@ -755,7 +757,7 @@ describe("Party page edge states", () => {
     );
     const billingAddress = within(
       screen
-        .getByRole("heading", { name: "Billing address" })
+        .getByRole("heading", { name: "Billing Address" })
         .closest(".party-address-block")!,
     );
 
@@ -811,7 +813,7 @@ describe("Party page edge states", () => {
     );
     const billingAddress = within(
       screen
-        .getByRole("heading", { name: "Billing address" })
+        .getByRole("heading", { name: "Billing Address" })
         .closest(".party-address-block")!,
     );
 
@@ -881,7 +883,7 @@ describe("Party page edge states", () => {
         "The service is temporarily unavailable. Please try again shortly.",
       ),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Retry GST lookup" }));
+    await user.click(screen.getByRole("button", { name: "Retry GST Lookup" }));
     expect(
       await screen.findByText(
         "GST details fetched. Review the filled fields before saving.",
@@ -933,7 +935,12 @@ describe("Party page edge states", () => {
     expect(
       await screen.findByRole("heading", { name: "ZZ-TEST Party" }),
     ).toBeVisible();
-    expect(sourceMocks.get.mock.calls[0]?.[3]).toBe("customer");
+    expect(sourceMocks.get).toHaveBeenLastCalledWith(
+      "C-101",
+      "party-1",
+      expect.any(AbortSignal),
+      "customer",
+    );
     expect(
       screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
@@ -1310,12 +1317,12 @@ describe("Party page edge states", () => {
     await user.type(
       within(
         screen
-          .getByRole("heading", { name: "Shipping address" })
+          .getByRole("heading", { name: "Shipping Address" })
           .closest(".party-address-block")!,
       ).getByLabelText("Address line 1"),
       "2 Ship",
     );
-    await user.click(screen.getByRole("button", { name: "Save customer" }));
+    await user.click(screen.getByRole("button", { name: "Save Customer" }));
     expect(sourceMocks.update).toHaveBeenCalled();
   });
 
@@ -1601,7 +1608,7 @@ describe("Party page edge states", () => {
       </MemoryRouter>,
     );
     await user.type(screen.getByLabelText(/Display name/), "ZZ-TEST");
-    await user.click(screen.getByRole("button", { name: "Save party" }));
+    await user.click(screen.getByRole("button", { name: "Save Party" }));
     expect(await screen.findByText("Network unavailable.")).toBeVisible();
     expect(screen.getByDisplayValue("ZZ-TEST")).toBeVisible();
   });
@@ -1627,7 +1634,7 @@ describe("Party page edge states", () => {
     await user.type(
       within(
         screen
-          .getByRole("heading", { name: "Billing address" })
+          .getByRole("heading", { name: "Billing Address" })
           .closest(".party-address-block")!,
       ).getByLabelText("Address line 1"),
       "1 Road",
@@ -1635,12 +1642,12 @@ describe("Party page edge states", () => {
     await user.type(
       within(
         screen
-          .getByRole("heading", { name: "Shipping address" })
+          .getByRole("heading", { name: "Shipping Address" })
           .closest(".party-address-block")!,
       ).getByLabelText("Address line 1"),
       "2 Road",
     );
-    await user.click(screen.getByRole("button", { name: "Save party" }));
+    await user.click(screen.getByRole("button", { name: "Save Party" }));
     expect(sourceMocks.create).toHaveBeenCalled();
   });
 

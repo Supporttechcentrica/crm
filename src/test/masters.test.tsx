@@ -65,7 +65,7 @@ describe("Party masters", () => {
       screen.queryByRole("heading", { name: "Customers and vendors" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "New party" }),
+      screen.queryByRole("button", { name: "New Party" }),
     ).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Search by display name"), "Acme");
@@ -83,7 +83,7 @@ describe("Party masters", () => {
     await waitFor(() => {
       expect(screen.getByText("Sample vendor Pvt Ltd 02")).toBeVisible();
     });
-    await user.selectOptions(screen.getByLabelText("Per page"), "25");
+    await user.selectOptions(screen.getByLabelText("Rows per page"), "25");
     await waitFor(() => {
       expect(screen.getByText("Sample vendor Pvt Ltd 02")).toBeVisible();
     });
@@ -119,6 +119,17 @@ describe("Party masters", () => {
     expect(
       await screen.findByRole("columnheader", { name: "Customer ID" }),
     ).toBeVisible();
+    const acmeRow = screen.getByText("Acme Retail").closest("tr");
+    expect(acmeRow).not.toBeNull();
+    const acmeActions = within(acmeRow!);
+    for (const action of ["View", "Edit", "Delete"]) {
+      const control =
+        action === "Delete"
+          ? acmeActions.getByRole("button", { name: `${action} Acme Retail` })
+          : acmeActions.getByRole("link", { name: `${action} Acme Retail` });
+      expect(control.querySelector("svg")).toBeInTheDocument();
+    }
+    expect(acmeRow?.querySelector(".party-avatar")).not.toBeInTheDocument();
     expect(screen.getAllByRole("columnheader")[0]).toHaveTextContent(
       "Customer ID",
     );
@@ -148,7 +159,7 @@ describe("Party masters", () => {
       screen.getByRole("button", { name: "Delete Acme Retail" }),
     );
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "This archives this customer record.",
+      "This moves the customer out of the active list.",
     );
     await user.click(screen.getByRole("button", { name: "Delete customer" }));
     await waitFor(() => {
@@ -321,7 +332,7 @@ describe("Party masters", () => {
     await user.type(screen.getByLabelText("GSTIN"), "27");
     const billingAddress = within(
       screen
-        .getByRole("heading", { name: "Billing address" })
+        .getByRole("heading", { name: "Billing Address" })
         .closest(".party-address-block")!,
     );
     await user.type(
@@ -331,7 +342,7 @@ describe("Party masters", () => {
     await user.type(billingAddress.getByLabelText("City"), "Test City");
     await user.type(billingAddress.getByLabelText("Postal code"), "400001");
     await user.click(screen.getByLabelText("Same as billing"));
-    await user.click(screen.getByRole("button", { name: "Save party" }));
+    await user.click(screen.getByRole("button", { name: "Save Party" }));
   });
 
   it("shows read-only Party forms without party.manage", () => {

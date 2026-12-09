@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getParty: vi.fn(),
   listPaymentMethods: vi.fn(),
   listDepositAccounts: vi.fn(),
+  listPayments: vi.fn(),
   outstanding: vi.fn(),
 }));
 
@@ -32,13 +33,17 @@ vi.mock("../features/admin/financialYearsDataSource", () => ({
 
 vi.mock("../features/payments/paymentDataSource", () => ({
   getPaymentDataSource: async () => ({
+    list: (...args: unknown[]) => mocks.listPayments(...args),
     paymentMethods: (...args: unknown[]) => mocks.listPaymentMethods(...args),
     depositAccounts: (...args: unknown[]) => mocks.listDepositAccounts(...args),
     outstanding: (...args: unknown[]) => mocks.outstanding(...args),
   }),
 }));
 
-import { ReceiptFormPage } from "../features/payments/ReceiptsPages";
+import {
+  ReceiptsListPage,
+  ReceiptFormPage,
+} from "../features/payments/ReceiptsPages";
 
 const customers = {
   id: "customer-1",
@@ -81,6 +86,7 @@ function renderReceiptForm(
 }
 
 beforeEach(() => {
+  mocks.listPayments.mockReset().mockResolvedValue({ data: [] });
   mocks.listParties.mockReset().mockResolvedValue(listResult([], 1, 1));
   mocks.getParty.mockResolvedValue(customers);
   mocks.listPaymentMethods.mockResolvedValue([
@@ -104,19 +110,60 @@ afterEach(() => {
 });
 
 describe("receipt customer picker", () => {
-  it("labels the receipt creation page Create Receipt", () => {
+  it("labels the payment page Record Payment", () => {
     renderReceiptForm();
 
     expect(
-      screen.getByRole("heading", { name: "Create Receipt", level: 1 }),
+      screen.getByRole("heading", { name: "Record Payment", level: 1 }),
     ).toBeVisible();
+  });
+
+  describe("receipts list pagination", () => {
+    it("pages through the fetched latest payments without changing the API request", async () => {
+      mocks.listPayments.mockResolvedValue({
+        data: Array.from({ length: 11 }, (_, index) => ({
+          id: `payment-${index + 1}`,
+          number: `PMT-${index + 1}`,
+          payment_date: "2026-02-07",
+          party: { display_name: `Customer ${index + 1}` },
+          payment_method: "upi",
+          reference: "",
+          amount: "100.00",
+          allocated_amount: "100.00",
+          unallocated_amount: "0.00",
+          status: "posted",
+        })),
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/money/receipts"]}>
+          <ReceiptsListPage companyId="company-1" permissions={[]} />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("PMT-1")).toBeVisible();
+      expect(screen.queryByText("PMT-11")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Showing 1-10 of 11 latest payments"),
+      ).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+      expect(await screen.findByText("PMT-11")).toBeVisible();
+      expect(screen.queryByText("PMT-1")).not.toBeInTheDocument();
+      expect(mocks.listPayments).toHaveBeenCalledWith(
+        "company-1",
+        expect.objectContaining({ per_page: "25", direction: "receipt" }),
+        expect.any(AbortSignal),
+      );
+    });
   });
 
   it("keeps the breadcrumb without repeating the shell page heading", () => {
     renderReceiptForm(["payment.manage"], true);
 
     expect(
-      screen.queryByRole("heading", { name: "Create Receipt", level: 1 }),
+      screen.queryByRole("heading", { name: "Record Payment", level: 1 }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("navigation", { name: "Breadcrumb" }),
@@ -207,11 +254,11 @@ describe("receipt customer picker", () => {
     await waitFor(() => expect(customer).toHaveValue("Acme Retail"));
 
     await screen.findByText("SI-2026-27-000001");
-    fireEvent.change(screen.getByLabelText("Amount (Rs)"), {
+    fireEvent.change(screen.getByLabelText(/^Amount \(₹\)/), {
       target: { value: "150000.00" },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Allocate oldest first" }),
+      screen.getByRole("button", { name: "Allocate Oldest First" }),
     );
 
     expect(screen.getByLabelText("Allocate to SI-2026-27-000001")).toHaveValue(
@@ -219,17 +266,17 @@ describe("receipt customer picker", () => {
     );
     expect(
       within(
-        screen.getByRole("complementary", { name: "Receipt summary" }),
+        screen.getByRole("complementary", { name: "Payment summary" }),
       ).getByText("₹ 46,400.01", { exact: true }),
     ).toBeVisible();
 
-    fireEvent.change(screen.getByLabelText("Amount (Rs)"), {
+    fireEvent.change(screen.getByLabelText(/^Amount \(₹\)/), {
       target: { value: "100000.00" },
     });
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Allocated amount exceeds the receipt by Rs 3599.99.",
+      "Allocated amount exceeds the payment by ₹ 3,599.99.",
     );
-    expect(screen.getByRole("button", { name: "Save receipt" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save Payment" })).toBeDisabled();
   });
 
   it("searches both customer categories through the company-scoped API", async () => {
@@ -297,7 +344,7 @@ describe("receipt customer picker", () => {
   it("uses values from the active payment-method response", async () => {
     renderReceiptForm();
 
-    const select = screen.getByLabelText("Payment method");
+    const select = screen.getByLabelText(/^Payment Method/);
     expect(
       await screen.findByRole("option", { name: "Custom wire method" }),
     ).toBeInTheDocument();
@@ -321,7 +368,7 @@ describe("receipt customer picker", () => {
     ]);
     renderReceiptForm(["payment.manage", "accounting.view"]);
 
-    const select = await screen.findByLabelText("Deposit account");
+    const select = await screen.findByLabelText(/^Deposit Account/);
     await waitFor(() => expect(select).toHaveValue("51"));
     expect(
       screen.getByRole("option", { name: "Operating account (1010)" }),
@@ -355,7 +402,7 @@ describe("receipt customer picker", () => {
     ]);
     renderReceiptForm(["payment.manage", "accounting.view"]);
 
-    const select = await screen.findByLabelText("Deposit account");
+    const select = await screen.findByLabelText(/^Deposit Account/);
     await waitFor(() => expect(select).toHaveValue(""));
     expect(
       screen.getByRole("option", { name: "Cash on hand (1000)" }),
@@ -415,9 +462,9 @@ describe("receipt customer picker", () => {
     ]);
     renderReceiptForm(["payment.manage", "accounting.view"]);
 
-    const accountSelect = await screen.findByLabelText("Deposit account");
+    const accountSelect = await screen.findByLabelText(/^Deposit Account/);
     await waitFor(() => expect(accountSelect).toHaveValue("51"));
-    fireEvent.change(screen.getByLabelText("Payment method"), {
+    fireEvent.change(screen.getByLabelText(/^Payment Method/), {
       target: { value: "custom_wire_method" },
     });
     await waitFor(() => expect(accountSelect).toHaveValue("52"));

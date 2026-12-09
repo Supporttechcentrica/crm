@@ -202,13 +202,15 @@ describe("receipt detail invoice allocations", () => {
     renderReceiptList();
     await screen.findByRole("columnheader", { name: "Method" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Column" }));
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Method" }));
 
     expect(
       screen.queryByRole("columnheader", { name: "Method" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Receipt" })).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Payment Number" }),
+    ).toBeVisible();
     expect(screen.getByText("RC-001")).toBeVisible();
   });
 
@@ -254,7 +256,7 @@ describe("receipt detail invoice allocations", () => {
     expect(within(row).getByText("Paid")).toBeInTheDocument();
     expect(within(row).getByText("₹ 0.00")).toBeInTheDocument();
     expect(
-      screen.queryByRole("complementary", { name: "Receipt summary" }),
+      screen.queryByRole("complementary", { name: "Payment summary" }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("Amount received")).toBeInTheDocument();
     expect(screen.getByText("Allocated")).toBeInTheDocument();

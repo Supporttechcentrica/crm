@@ -25,7 +25,10 @@ import {
   formatIndianRupees,
   subtractMoney,
 } from "../../shared/lib/money";
-import { formatFinanceDateTime } from "../../shared/lib/dateTime";
+import {
+  formatFinanceDateTime,
+  formatFinanceTableDate,
+} from "../../shared/lib/dateTime";
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import { PartyCreateDrawer } from "../masters/PartyPages";
@@ -87,6 +90,7 @@ import { uploadGeneratedPdf } from "./pdfUpload";
 import "./invoice.css";
 import "./sales.css";
 import "./sales-redesign.css";
+import "../../shared/styles/financeTables.css";
 
 type Props = {
   permissions: Permission[];
@@ -500,13 +504,13 @@ function initials(name: string): string {
 }
 
 const typeTabs: Array<{ value: string; label: string }> = [
-  { value: "all", label: "All types" },
+  { value: "all", label: "All Types" },
   { value: "sales_invoice", label: "Invoices" },
   { value: "sales_quote", label: "Quotes" },
-  { value: "sales_proforma", label: "Proforma invoices" },
-  { value: "sales_order", label: "Sales orders" },
-  { value: "sales_return", label: "Sales returns" },
-  { value: "sales_credit_note", label: "Sales credit notes" },
+  { value: "sales_proforma", label: "Proforma Invoices" },
+  { value: "sales_order", label: "Sales Orders" },
+  { value: "sales_return", label: "Sales Returns" },
+  { value: "sales_credit_note", label: "Sales Credit Notes" },
 ];
 const historyOnlyDocumentTypes = ["delivery_challan"];
 
@@ -851,21 +855,21 @@ type InvoiceSortKey =
 const invoiceSortOptions: Array<{ value: InvoiceSortKey; label: string }> = [
   { value: "latest", label: "Latest" },
   { value: "oldest", label: "Oldest" },
-  { value: "amount-high", label: "Amount: high to low" },
-  { value: "amount-low", label: "Amount: low to high" },
-  { value: "due-soon", label: "Due date" },
+  { value: "amount-high", label: "Amount: High to Low" },
+  { value: "amount-low", label: "Amount: Low to High" },
+  { value: "due-soon", label: "Due Date" },
 ];
 
 type InvoiceColumn =
   "due_date" | "amount" | "paid" | "balance" | "status" | "payment_status";
 
 const invoiceColumnOptions: Array<{ value: InvoiceColumn; label: string }> = [
-  { value: "due_date", label: "Due date" },
+  { value: "due_date", label: "Due Date" },
   { value: "amount", label: "Amount" },
-  { value: "paid", label: "Paid amount" },
+  { value: "paid", label: "Paid Amount" },
   { value: "balance", label: "Balance" },
   { value: "status", label: "Status" },
-  { value: "payment_status", label: "Payment status" },
+  { value: "payment_status", label: "Payment Status" },
 ];
 
 function isOverdueInvoice(row: SalesDocument, today: string): boolean {
@@ -1257,7 +1261,7 @@ function InvoiceReceiptDrawer({
       >
         <header className="invoice-receipt-drawer-header">
           <div>
-            <h2 id="invoice-receipt-drawer-title">Record payment</h2>
+            <h2 id="invoice-receipt-drawer-title">Record Payment</h2>
             <p>{document.document_number ?? document.number ?? "Invoice"}</p>
           </div>
           <button type="button" aria-label="Close receipt" onClick={onClose}>
@@ -1898,8 +1902,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           <span className="sr-only">Search invoices</span>
           <SvgIcon path={listIconPaths.search} />
           <input
+            className="finance-control"
             type="search"
-            placeholder="Search"
+            placeholder="Search by number or customer"
             aria-label="Search invoices"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -1931,7 +1936,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               }
             >
               <span>
-                Sort By : <strong>{sortLabel}</strong>
+                Sort By: <strong>{sortLabel}</strong>
               </span>
               <SvgIcon path={listIconPaths.chevron} />
             </button>
@@ -1973,7 +1978,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               }
             >
               <SvgIcon path={listIconPaths.columns} />
-              Column
+              Columns
               <SvgIcon path={listIconPaths.chevron} />
             </button>
             {openMenu === "columns" ? (
@@ -2004,6 +2009,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             <label className="invoice-form-field">
               <span>Document type</span>
               <select
+                className="finance-control"
                 aria-label="Document type"
                 value={typeParam}
                 onChange={(event) =>
@@ -2021,6 +2027,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           <label className="invoice-form-field">
             <span>From date</span>
             <input
+              className="finance-control"
               aria-label="From date"
               type="date"
               value={fromDate}
@@ -2030,6 +2037,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           <label className="invoice-form-field">
             <span>To date</span>
             <input
+              className="finance-control"
               aria-label="To date"
               type="date"
               value={toDate}
@@ -2039,6 +2047,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           <label className="invoice-form-field">
             <span>Customer</span>
             <select
+              className="finance-control"
               aria-label="Filter by customer"
               value={partyParam}
               onChange={(event) => setFilter("party_id", event.target.value)}
@@ -2071,7 +2080,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               className="invoice-clear-filters"
               onClick={clearFilters}
             >
-              Clear filters
+              Clear Filters
             </button>
           ) : null}
         </div>
@@ -2082,7 +2091,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         ) : null}
         {issueError ? (
           <p className="invoice-action-error" role="alert">
-            Could not issue invoice: {issueError}
+            Invoice not issued: {issueError}
           </p>
         ) : null}
         {cancelNotice ? (
@@ -2092,7 +2101,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         ) : null}
         {cancelError && !cancelDialogOpen ? (
           <p className="invoice-action-error" role="alert">
-            <strong>Cancellation failed.</strong> {cancelError}
+            <strong>Invoice not cancelled.</strong> {cancelError}
             {cancelStatusCheckNeeded ? (
               <>
                 {" "}
@@ -2111,8 +2120,11 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       </div>
 
       {loading ? (
-        <div className="invoice-table-scroll">
-          <table className="invoice-table" aria-label="Loading invoices">
+        <div className="invoice-table-scroll finance-table-scroll">
+          <table
+            className="invoice-table finance-table"
+            aria-label="Loading invoices"
+          >
             <tbody aria-busy="true">
               {Array.from({ length: 7 }, (_, index) => (
                 <tr className="invoice-skeleton-row" key={index}>
@@ -2129,7 +2141,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         </div>
       ) : error ? (
         <div className="invoice-state-panel" role="alert">
-          <h2>Invoices unavailable</h2>
+          <h2>Could not load invoices</h2>
           <p>{error}</p>
           <button
             type="button"
@@ -2140,22 +2152,16 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           </button>
         </div>
       ) : shownRows.length === 0 ? (
-        <div className="invoice-state-panel">
+        <div className="invoice-state-panel finance-empty-state">
           <span className="invoice-empty-mark" aria-hidden="true">
             □
           </span>
-          <h2>
-            {isCancelledInvoicesPage
-              ? "No Cancelled Invoices"
-              : attentionFilter
-                ? "No matching invoices on this page"
-                : "No matching documents"}
-          </h2>
+          <h2>No data found</h2>
           <p>
             {isCancelledInvoicesPage
               ? hasFilters
-                ? "Try changing the filters or clear them to see more Cancelled Invoices."
-                : "Cancelled Invoices will appear here."
+                ? "Change the filters to find more cancelled invoices."
+                : "Cancelled invoices will appear here."
               : attentionFilter && nextCursor
                 ? "Use Next to check the next page of invoices."
                 : hasFilters
@@ -2168,7 +2174,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
               className="secondary-button"
               onClick={clearFilters}
             >
-              Clear filters
+              Clear Filters
             </button>
           ) : null}
           {manage && !isCancelledInvoicesPage ? (
@@ -2182,14 +2188,14 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           ) : null}
         </div>
       ) : (
-        <div className="invoice-table-scroll is-compact">
-          <table className="invoice-table">
+        <div className="invoice-table-scroll finance-table-scroll is-compact">
+          <table className="invoice-table finance-table">
             <thead>
               <tr>
-                <th scope="col">Number</th>
+                <th scope="col">Document Number</th>
                 <th scope="col">Customer</th>
                 <th scope="col">Date</th>
-                {showColumn("due_date") ? <th scope="col">Due date</th> : null}
+                {showColumn("due_date") ? <th scope="col">Due Date</th> : null}
                 {showColumn("amount") ? (
                   <th scope="col" className="is-numeric">
                     Amount
@@ -2197,7 +2203,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                 ) : null}
                 {showColumn("paid") ? (
                   <th scope="col" className="is-numeric">
-                    Paid amount
+                    Paid Amount
                   </th>
                 ) : null}
                 {showColumn("balance") ? (
@@ -2205,11 +2211,19 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                     Balance
                   </th>
                 ) : null}
-                {showColumn("status") ? <th scope="col">Status</th> : null}
-                {showColumn("payment_status") ? (
-                  <th scope="col">Payment status</th>
+                {showColumn("status") ? (
+                  <th scope="col" className="column-status">
+                    Status
+                  </th>
                 ) : null}
-                <th scope="col">Actions</th>
+                {showColumn("payment_status") ? (
+                  <th scope="col" className="column-status">
+                    Payment Status
+                  </th>
+                ) : null}
+                <th scope="col" className="column-actions">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -2265,16 +2279,16 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       </div>
                     </td>
                     <td className="invoice-date">
-                      {formatDisplayDate(row.document_date)}
+                      {formatFinanceTableDate(row.document_date)}
                     </td>
                     {showColumn("due_date") ? (
                       <td className="invoice-date">
                         {overdue ? (
                           <span className="invoice-overdue">
-                            Overdue · {formatDisplayDate(row.due_date ?? "")}
+                            Overdue · {formatFinanceTableDate(row.due_date)}
                           </span>
                         ) : row.due_date ? (
-                          formatDisplayDate(row.due_date)
+                          formatFinanceTableDate(row.due_date)
                         ) : (
                           "—"
                         )}
@@ -2302,9 +2316,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       </td>
                     ) : null}
                     {showColumn("status") ? (
-                      <td>
+                      <td className="column-status">
                         <span
-                          className={`status-chip invoice-status ${pendingApproval ? "pending" : row.status}`}
+                          className={`status-chip invoice-status finance-status ${pendingApproval ? "pending" : row.status}`}
                         >
                           <span aria-hidden="true">
                             {row.status === "issued"
@@ -2320,23 +2334,23 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                       </td>
                     ) : null}
                     {showColumn("payment_status") ? (
-                      <td>
+                      <td className="column-status">
                         <span
-                          className={`status-chip invoice-payment-status ${paidStatus.toLowerCase().replaceAll(" ", "-")}`}
+                          className={`status-chip invoice-payment-status finance-status ${paidStatus.toLowerCase().replaceAll(" ", "-")}`}
                         >
                           {paidStatus}
                         </span>
                       </td>
                     ) : null}
-                    <td>
+                    <td className="column-actions">
                       {isCancelledInvoicesPage ? (
                         <Link
-                          className="invoice-cancelled-view-trigger"
+                          className="invoice-cancelled-view-trigger finance-action-button finance-action-view"
                           to={detailPath}
                           aria-label={`View details for ${row.document_number ?? row.number ?? "invoice"}`}
-                          title="View details"
+                          title="View Details"
                         >
-                          <InvoiceEyeIcon size={24} />
+                          <InvoiceEyeIcon size={20} />
                         </Link>
                       ) : (
                         <InvoiceRowActionsMenu
@@ -2349,21 +2363,21 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             >
                               <InvoiceEyeIcon size={16} />
                             </span>
-                            View details
+                            View Details
                           </Link>
                           {manage && canEditSalesDocument(row) ? (
                             <Link
                               to={`/invoices/${encodeURIComponent(row.id)}/edit`}
                             >
                               <span
-                                className="invoice-action-icon"
+                                className="invoice-action-icon is-edit"
                                 aria-hidden="true"
                               >
                                 <SvgIcon path={listIconPaths.edit} size={16} />
                               </span>
                               {row.document_type === "sales_invoice"
-                                ? "Edit invoice"
-                                : "Edit draft"}
+                                ? "Edit Invoice"
+                                : "Edit Draft"}
                             </Link>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
@@ -2389,7 +2403,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                                   size={16}
                                 />
                               </span>
-                              Record payment
+                              Record Payment
                             </button>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
@@ -2405,7 +2419,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                               >
                                 <SvgIcon path={listIconPaths.email} size={16} />
                               </span>
-                              Email invoice
+                              Email Invoice
                             </button>
                           ) : null}
                           {manage &&
@@ -2432,7 +2446,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                               }}
                             >
                               <span
-                                className="invoice-action-icon"
+                                className="invoice-action-icon is-cancel"
                                 aria-hidden="true"
                               >
                                 <SvgIcon
@@ -2440,7 +2454,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                                   size={16}
                                 />
                               </span>
-                              Cancel invoice
+                              Cancel Invoice
                             </button>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
@@ -2489,12 +2503,12 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                                 <SvgIcon path={listIconPaths.issue} size={16} />
                               </span>
                               {unexpectedAdminApproval
-                                ? "Issue unavailable"
+                                ? "Issue Unavailable"
                                 : pendingApproval
-                                  ? "Pending approval"
+                                  ? "Pending Approval"
                                   : issuingDocumentId === row.id
                                     ? "Submitting…"
-                                    : "Issue invoice"}
+                                    : "Issue Invoice"}
                             </button>
                           ) : null}
                         </InvoiceRowActionsMenu>
@@ -2509,7 +2523,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       )}
 
       {ready ? (
-        <footer className="invoice-pagination">
+        <footer className="invoice-pagination finance-pagination">
           <p>
             Page {previousCursors.length + 1} · {rows.length} documents
           </p>
@@ -2609,7 +2623,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           title="Issue this invoice?"
           description="Issuing assigns a permanent number, posts accounting entries, and locks this invoice. The number cannot be reused; corrections require a credit note."
           cancelLabel="Keep draft"
-          confirmLabel="Issue invoice"
+          confirmLabel="Issue Invoice"
           busyLabel="Issuing…"
           busy={issuingDocumentId === invoiceToIssue.id}
           onCancel={() => setInvoiceToIssue(null)}
@@ -2638,7 +2652,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
             {cancelError ? (
               <div className="sx-modal-body">
                 <p role="alert" className="sx-alert is-danger">
-                  <strong>Cancellation failed.</strong>
+                  <strong>Invoice not cancelled.</strong>
                   <span>{cancelError}</span>
                 </p>
               </div>
@@ -4000,8 +4014,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   >
                     <Icon name="trash" />
                     {document.document_type === "sales_invoice"
-                      ? "Cancel invoice"
-                      : "Cancel document"}
+                      ? "Cancel Invoice"
+                      : "Cancel Document"}
                   </button>
                 ) : null}
                 {canManage && document.document_type === "sales_return" ? (
@@ -4034,10 +4048,10 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               onClick={() => void issueDraft()}
             >
               {adminIssueMismatch
-                ? "Issue unavailable"
+                ? "Issue Unavailable"
                 : issueBusy
                   ? "Issuing…"
-                  : "Issue invoice"}
+                  : "Issue Invoice"}
             </button>
           ) : null}
           {canManage && canEditSalesDocument(document) ? (
@@ -4048,8 +4062,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
             >
               <Icon name="edit" />
               {document.document_type === "sales_invoice"
-                ? "Edit invoice"
-                : "Edit draft"}
+                ? "Edit Invoice"
+                : "Edit Draft"}
             </button>
           ) : null}
           {canRecordReceipt ? (
@@ -4058,7 +4072,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               className="sx-btn sx-btn-primary"
               onClick={() => setReceiptOpen(true)}
             >
-              Create Receipt
+              Record Payment
             </button>
           ) : null}
         </div>
@@ -4184,7 +4198,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 ) : null}
                 {invoicePaidStatus ? (
                   <div>
-                    <dt>Payment status</dt>
+                    <dt>Payment Status</dt>
                     <dd
                       className={`status-chip invoice-payment-status ${invoicePaidStatus.toLowerCase().replaceAll(" ", "-")}`}
                     >
@@ -4360,7 +4374,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           cancelLabel="Keep draft"
           confirmLabel={
             document.document_type === "sales_invoice"
-              ? "Issue invoice"
+              ? "Issue Invoice"
               : "Issue document"
           }
           busyLabel="Issuing…"
@@ -5032,7 +5046,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   if (!can("sales.manage", permissions))
     return (
       <section className="sales-page sx">
-        <h1>{id ? "Edit invoice" : "Create invoice"}</h1>
+        <h1>{id ? "Edit Invoice" : "Create Invoice"}</h1>
         <div className="sx-alert is-warning" role="alert">
           You do not have access to create or edit sales documents.
         </div>
@@ -5428,7 +5442,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           <span className="sx-empty-icon">
             <Icon name="info" />
           </span>
-          <h1>Edit invoice</h1>
+          <h1>Edit Invoice</h1>
           <div className="sx-alert is-info" role="status">
             {savedDocument?.document_type === "delivery_challan"
               ? "This historical delivery challan is read-only."
@@ -5551,7 +5565,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   }> = [
     {
       id: "ib-section-customer",
-      label: "Customer & supply",
+      label: "Customer Information",
       errors: customerErrorCount,
     },
     { id: "ib-section-details", label: "Details", errors: detailsErrorCount },
@@ -5612,9 +5626,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               Generate professional invoices in just a few clicks.
             </p>
           ) : null}
-          <p className="sx-subtitle">
-            Totals including tax are calculated by the server when you save.
-          </p>
         </div>
         <span className={`ib-save-pill is-${saveStatus.tone}`}>
           <span className="ib-save-dot" aria-hidden="true" />
@@ -5682,8 +5693,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   1
                 </span>
                 <div>
-                  <h2 id="ib-customer-title">Customer &amp; supply</h2>
-                  <p>Who you are billing and where the supply is made.</p>
+                  <h2 id="ib-customer-title">Customer Information</h2>
+                  <p>Customer Name (as it will appear on the invoice)</p>
                 </div>
                 {customerErrorCount > 0 ? (
                   <span className="ib-badge-error">
@@ -6852,7 +6863,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               <h2>Overview</h2>
               <dl>
                 <div>
-                  <dt>Document</dt>
+                  <dt>Invoice</dt>
                   <dd>{documentTypeLabel(documentType)}</dd>
                 </div>
                 <div>
@@ -6868,7 +6879,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   </dd>
                 </div>
                 <div>
-                  <dt>Due</dt>
+                  <dt>Due Date</dt>
                   <dd>{dueDate ? formatDisplayDate(dueDate) : "—"}</dd>
                 </div>
                 <div>
@@ -6878,10 +6889,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 <div>
                   <dt>Financial year</dt>
                   <dd>{selectedYear?.name ?? selectedYear?.id ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt>Lines</dt>
-                  <dd>{lines.length}</dd>
                 </div>
               </dl>
             </div>
@@ -6991,7 +6998,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           cancelLabel="Keep draft"
           confirmLabel={
             documentType === "sales_invoice"
-              ? "Issue invoice"
+              ? "Issue Invoice"
               : "Issue document"
           }
           busyLabel="Issuing…"

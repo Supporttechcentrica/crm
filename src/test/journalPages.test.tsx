@@ -487,13 +487,13 @@ describe("journal voucher list and permissions", () => {
       }),
       expect.any(AbortSignal),
     );
-    expect(screen.getByRole("link", { name: "Create Voucher" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "New voucher" })).toBeVisible();
   });
 
   it("searches vouchers by name and resets pagination", async () => {
     renderAt("/accounting/journals?status=draft&page=2&per_page=50");
     const search = await screen.findByRole("searchbox", {
-      name: "Search journal vouchers by name",
+      name: "Search journals",
     });
     const filterButton = screen.getByRole("button", { name: "Filter" });
     expect(filterButton).toHaveAttribute("aria-expanded", "true");
@@ -526,7 +526,7 @@ describe("journal voucher list and permissions", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Clear voucher name search" }),
+      screen.getByRole("button", { name: "Clear journal search" }),
     );
     await waitFor(() =>
       expect(mocks.list).toHaveBeenLastCalledWith(
@@ -662,7 +662,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals", ["accounting.view"]);
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.queryByRole("link", { name: "Create Voucher" }),
+      screen.queryByRole("link", { name: "New voucher" }),
     ).not.toBeInTheDocument();
   });
 
@@ -677,7 +677,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals");
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.getAllByRole("link", { name: "Create Voucher" }).length,
+      screen.getAllByRole("link", { name: "New voucher" }).length,
     ).toBeGreaterThan(0);
   });
 
@@ -743,9 +743,7 @@ describe("journal voucher list and permissions", () => {
   it("fails closed without view permission and surfaces API denial", async () => {
     renderAt("/accounting/journals", []);
     expect(
-      await screen.findByText(
-        "You do not have permission to view journal vouchers.",
-      ),
+      await screen.findByText("You cannot view journal vouchers."),
     ).toBeVisible();
     expect(mocks.list).not.toHaveBeenCalled();
 
@@ -758,7 +756,7 @@ describe("journal voucher list and permissions", () => {
     );
     renderAt("/accounting/journals");
     expect(await screen.findByText("The server denied access.")).toBeVisible();
-    expect(screen.getByText("Request ID: request-403")).toBeVisible();
+    expect(screen.getByText("Reference: request-403")).toBeVisible();
   });
 
   it("reports failure to load the journal data source", async () => {
@@ -1226,7 +1224,7 @@ describe("journal voucher create and edit", () => {
     expect(await screen.findByText("Submitted for approval")).toBeVisible();
     expect(screen.getByText("journal.post")).toBeVisible();
     expect(screen.getByText("journal-created")).toBeVisible();
-    expect(screen.queryByText("Request ID")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Reference: /)).not.toBeInTheDocument();
   });
 
   it("does not save or post when the posting confirmation is cancelled", async () => {
@@ -1303,7 +1301,7 @@ describe("journal voucher create and edit", () => {
     expect(
       await screen.findByText("The financial year is closed."),
     ).toBeVisible();
-    expect(screen.getByText("Request ID: request-409")).toBeVisible();
+    expect(screen.getByText("Reference: request-409")).toBeVisible();
     expect(screen.getByLabelText(/^Narration/)).toHaveValue(
       "Cash opening journal",
     );
@@ -1423,7 +1421,7 @@ describe("journal voucher create and edit", () => {
     expect(
       await screen.findByText("The voucher could not be found."),
     ).toBeVisible();
-    expect(screen.getByText("Request ID: request-missing")).toBeVisible();
+    expect(screen.getByText("Reference: request-missing")).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Back to journal vouchers" }),
     ).toHaveAttribute("href", "/accounting/journals");
@@ -1945,7 +1943,7 @@ describe("journal voucher details", () => {
     await screen.findByText("Opening entry");
     fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
     expect(await screen.findByText("This period is locked.")).toBeVisible();
-    expect(screen.getByText("Request ID: request-locked")).toBeVisible();
+    expect(screen.getByText("Reference: request-locked")).toBeVisible();
     expect(screen.getByLabelText("Current route").textContent).toBe(
       "/accounting/journals/journal-1",
     );

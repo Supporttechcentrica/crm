@@ -323,7 +323,7 @@ function renderBuilder(
 function confirmInvoiceIssue() {
   const dialog = screen.getByRole("dialog", { name: "Issue this invoice?" });
   fireEvent.click(
-    within(dialog).getByRole("button", { name: "Issue invoice" }),
+    within(dialog).getByRole("button", { name: "Issue Invoice" }),
   );
 }
 
@@ -632,7 +632,7 @@ describe("sales screens", () => {
         drawer.querySelectorAll(".party-form-section h2"),
         (heading) => heading.textContent,
       ),
-    ).toEqual(["Tax registration", "Basic details", "Addresses"]);
+    ).toEqual(["Tax Registration", "Basic Details", "Addresses"]);
     fireEvent.change(screen.getByLabelText(/Display name/), {
       target: { value: "New customer" },
     });
@@ -703,10 +703,10 @@ describe("sales screens", () => {
 
     const table = await screen.findByRole("table");
     expect(
-      within(table).getByRole("columnheader", { name: "Payment status" }),
+      within(table).getByRole("columnheader", { name: "Payment Status" }),
     ).toBeVisible();
     expect(
-      within(table).getByRole("columnheader", { name: "Paid amount" }),
+      within(table).getByRole("columnheader", { name: "Paid Amount" }),
     ).toBeVisible();
     for (const [number, paymentStatus, statusClass] of [
       ["INV-UNPAID", "Unpaid", "unpaid"],
@@ -743,7 +743,7 @@ describe("sales screens", () => {
     });
     const [customerNav, detailsNav, productsNav] =
       within(sectionNav).getAllByRole("button");
-    expect(customerNav).toHaveTextContent("1Customer & supply");
+    expect(customerNav).toHaveTextContent("1Customer Information");
     expect(detailsNav).toHaveTextContent("2Details");
     expect(productsNav).toHaveTextContent("3Products & Services");
 
@@ -789,12 +789,12 @@ describe("sales screens", () => {
         name: "Invoice actions",
       });
       const editLink = within(menu).queryByRole("link", {
-        name: "Edit invoice",
+        name: "Edit Invoice",
       });
       if (editable) {
         expect(editLink).toBeVisible();
         fireEvent.click(
-          within(menu).getByRole("link", { name: "Edit invoice" }),
+          within(menu).getByRole("link", { name: "Edit Invoice" }),
         );
         expect(await screen.findByLabelText("Current route")).toHaveTextContent(
           "/invoices/doc-1/edit",
@@ -839,13 +839,13 @@ describe("sales screens", () => {
     });
     expect(menu.parentElement).toBe(document.body);
     expect(
-      within(menu).getByRole("button", { name: "Record payment" }),
+      within(menu).getByRole("button", { name: "Record Payment" }),
     ).toBeVisible();
     fireEvent.click(
-      within(menu).getByRole("button", { name: "Record payment" }),
+      within(menu).getByRole("button", { name: "Record Payment" }),
     );
     expect(
-      await screen.findByRole("dialog", { name: "Record payment" }),
+      await screen.findByRole("dialog", { name: "Record Payment" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Receipt form")).toHaveTextContent(
       "party-1doc-11180.00",
@@ -860,7 +860,7 @@ describe("sales screens", () => {
       name: "Invoice actions",
     });
     fireEvent.click(
-      within(emailMenu).getByRole("button", { name: "Email invoice" }),
+      within(emailMenu).getByRole("button", { name: "Email Invoice" }),
     );
     expect(
       await screen.findByRole("dialog", { name: "Email document" }),
@@ -904,7 +904,7 @@ describe("sales screens", () => {
       within(invoiceRow).getByLabelText("More actions for SI-2026-27-000001"),
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "Cancel invoice" }),
+      await screen.findByRole("button", { name: "Cancel Invoice" }),
     );
     const dialog = screen.getByRole("dialog", { name: "Cancel this invoice?" });
     expect(dialog).toHaveTextContent("number cannot be reused");
@@ -959,7 +959,7 @@ describe("sales screens", () => {
         name: "Invoice actions",
       });
       expect(
-        within(menu).queryByRole("button", { name: "Cancel invoice" }),
+        within(menu).queryByRole("button", { name: "Cancel Invoice" }),
       ).not.toBeInTheDocument();
     },
   );
@@ -981,11 +981,11 @@ describe("sales screens", () => {
     );
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create Receipt" }),
+      await screen.findByRole("button", { name: "Record Payment" }),
     );
 
     expect(
-      await screen.findByRole("dialog", { name: "Record payment" }),
+      await screen.findByRole("dialog", { name: "Record Payment" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Receipt form")).toHaveTextContent(
       "party-1doc-11180.00",
@@ -1136,7 +1136,7 @@ describe("sales screens", () => {
     expect(
       screen.queryByRole("link", { name: "Open draft details" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeVisible();
   });
 
   it.each([
@@ -1233,7 +1233,7 @@ describe("sales screens", () => {
 
     expect(await screen.findByText("SI-NO-DUE-DATE")).toBeVisible();
     expect(screen.queryByText("SI-2026-27-000001")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeVisible();
   });
 
   it("limits the overdue view to issued invoices past due with a balance", async () => {
@@ -1386,7 +1386,7 @@ describe("sales screens", () => {
     renderBuilder("/invoices");
     await screen.findByRole("link", { name: "Open draft details" });
     fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
-    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+    fireEvent.click(screen.getByRole("button", { name: "Issue Invoice" }));
     confirmInvoiceIssue();
 
     await waitFor(() =>
@@ -1417,7 +1417,7 @@ describe("sales screens", () => {
       renderSales("/invoices/doc-1", null, "C-1", ["sales.manage"], role);
 
       fireEvent.click(
-        await screen.findByRole("button", { name: "Issue invoice" }),
+        await screen.findByRole("button", { name: "Issue Invoice" }),
       );
       confirmInvoiceIssue();
 
@@ -1427,7 +1427,7 @@ describe("sales screens", () => {
       expect(screen.getByRole("heading", { name: "Draft" })).toBeVisible();
       expect(screen.queryByText("Pending Approval")).not.toBeInTheDocument();
       expect(
-        await screen.findByRole("button", { name: "Issue unavailable" }),
+        await screen.findByRole("button", { name: "Issue Unavailable" }),
       ).toBeDisabled();
     },
   );
@@ -1456,7 +1456,7 @@ describe("sales screens", () => {
 
     await screen.findByRole("link", { name: "Open draft details" });
     fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
-    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+    fireEvent.click(screen.getByRole("button", { name: "Issue Invoice" }));
     confirmInvoiceIssue();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -1466,7 +1466,7 @@ describe("sales screens", () => {
     await screen.findByRole("link", { name: "Open draft details" });
     fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
     expect(
-      await screen.findByRole("button", { name: "Issue unavailable" }),
+      await screen.findByRole("button", { name: "Issue Unavailable" }),
     ).toBeDisabled();
   });
 
@@ -1558,7 +1558,7 @@ describe("sales screens", () => {
     ).toBeVisible();
     expect(screen.getByText("₹ 1,180.00")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Edit invoice" }),
+      screen.queryByRole("button", { name: "Edit Invoice" }),
     ).not.toBeInTheDocument();
     firstRender.unmount();
     mocks.get.mockResolvedValue(draftDocument);
@@ -1578,9 +1578,9 @@ describe("sales screens", () => {
       </MemoryRouter>,
     );
     expect(
-      await screen.findByRole("button", { name: "Edit invoice" }),
+      await screen.findByRole("button", { name: "Edit Invoice" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Issue invoice" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Issue Invoice" })).toBeVisible();
   });
 
   it("issues a draft from its detail page and shows approval-pending responses", async () => {
@@ -1593,7 +1593,7 @@ describe("sales screens", () => {
     renderSales("/invoices/doc-1", null);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Issue invoice" }),
+      await screen.findByRole("button", { name: "Issue Invoice" }),
     );
     confirmInvoiceIssue();
 
@@ -1610,7 +1610,7 @@ describe("sales screens", () => {
     ).toBeVisible();
     expect(screen.getAllByText("Pending Approval")).toHaveLength(2);
     expect(
-      screen.getByRole("button", { name: "Issue invoice" }),
+      screen.getByRole("button", { name: "Issue Invoice" }),
     ).toBeDisabled();
   });
 
@@ -1631,7 +1631,7 @@ describe("sales screens", () => {
     renderSales("/invoices/doc-1", null);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Issue invoice" }),
+      await screen.findByRole("button", { name: "Issue Invoice" }),
     );
     confirmInvoiceIssue();
 
@@ -1686,7 +1686,7 @@ describe("sales screens", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("offline");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("No matching documents")).toBeVisible();
+    expect(await screen.findByText("No data found")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Create Invoice" }),
     ).not.toBeInTheDocument();
@@ -3003,7 +3003,7 @@ describe("sales screens", () => {
       </MemoryRouter>,
     );
     expect(
-      screen.getByRole("heading", { name: "Create invoice" }),
+      screen.getByRole("heading", { name: "Create Invoice" }),
     ).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "You do not have access",
@@ -3081,12 +3081,12 @@ it("uses list response fallbacks, removes cleared filters, and defaults new docu
   expect(filters.getByLabelText("Document type")).toHaveValue("all");
   expect(
     filters.queryByRole("button", {
-      name: "Clear filters",
+      name: "Clear Filters",
     }),
   ).not.toBeInTheDocument();
-  expect(invoices.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  expect(invoices.getByRole("button", { name: "Clear Filters" })).toBeVisible();
   const clearFiltersButton = invoices.getByRole("button", {
-    name: "Clear filters",
+    name: "Clear Filters",
   });
   expect(clearFiltersButton).toHaveClass("invoice-clear-filters");
   fireEvent.click(clearFiltersButton);
@@ -3118,7 +3118,7 @@ it("renders an empty list and retries a failed list request", async () => {
   renderBuilder("/invoices");
   expect(await screen.findByText("Service unavailable")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByText("No matching documents")).toBeVisible();
+  expect(await screen.findByText("No data found")).toBeVisible();
 });
 
 function renderDetail(
@@ -3164,7 +3164,7 @@ it("updates open invoice payment amounts and status from refreshed details", asy
   renderDetail(["sales.view"]);
 
   await screen.findByText("SI-2026-27-000001");
-  const paymentStatus = screen.getByText("Payment status", {
+  const paymentStatus = screen.getByText("Payment Status", {
     selector: "dt",
   }).nextElementSibling;
   expect(paymentStatus).toHaveClass("invoice-payment-status", "unpaid");
@@ -3252,7 +3252,7 @@ it("uses the supplied eye icon for invoice list view details", async () => {
       name: "More actions for SI-2026-27-000001",
     }),
   );
-  const viewDetails = await screen.findByRole("link", { name: "View details" });
+  const viewDetails = await screen.findByRole("link", { name: "View Details" });
   expect(viewDetails.querySelector("svg path")).toBeInTheDocument();
   expect(viewDetails.querySelectorAll("svg circle")).toHaveLength(2);
 });
@@ -3625,7 +3625,7 @@ it.each(["draft", "cancelled"])(
     });
     expect(screen.queryByText("Actions")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Cancel document" }),
+      screen.queryByRole("button", { name: "Cancel Document" }),
     ).not.toBeInTheDocument();
   },
 );
@@ -3649,7 +3649,7 @@ it("keeps historical delivery challans viewable but read-only", async () => {
     screen.queryByRole("button", { name: "Edit draft" }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Issue invoice" }),
+    screen.queryByRole("button", { name: "Issue Invoice" }),
   ).not.toBeInTheDocument();
 });
 
@@ -3666,7 +3666,7 @@ it("does not allow cancelling a historical delivery challan", async () => {
     screen.getByRole("button", { name: "Convert to tax invoice" }),
   ).toBeVisible();
   expect(
-    screen.queryByRole("button", { name: "Cancel document" }),
+    screen.queryByRole("button", { name: "Cancel Document" }),
   ).not.toBeInTheDocument();
 });
 
@@ -3838,7 +3838,7 @@ it.each(["sales_invoice", "sales_quote", "sales_order"])(
     const isInvoice = documentType === "sales_invoice";
     fireEvent.click(
       screen.getByRole("button", {
-        name: isInvoice ? "Cancel invoice" : "Cancel document",
+        name: isInvoice ? "Cancel Invoice" : "Cancel Document",
       }),
     );
     const dialog = screen.getByRole("dialog", {
@@ -3872,7 +3872,7 @@ it.each([
     renderDetail(["sales.manage"]);
     await screen.findByText(issuedDocument.document_number ?? "");
     fireEvent.click(screen.getByText("Actions"));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel invoice" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Invoice" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm cancellation" }),
     );
@@ -3898,7 +3898,7 @@ it("marks an issued non-accounting document cancelled after confirmation", async
   renderDetail(["sales.manage"]);
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
-  fireEvent.click(screen.getByRole("button", { name: "Cancel document" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel Document" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
   expect(await screen.findByText("Cancelled")).toBeVisible();
   expect(screen.queryByText("Actions")).not.toBeInTheDocument();
@@ -3913,7 +3913,7 @@ it("shows a cancellation success message on the invoice detail page", async () =
   renderDetail(["sales.manage"]);
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
-  fireEvent.click(screen.getByRole("button", { name: "Cancel invoice" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel Invoice" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
 
   expect(
@@ -3944,7 +3944,7 @@ it("reconciles an interrupted cancellation without requiring a page refresh", as
   renderDetail(["sales.manage"]);
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
-  fireEvent.click(screen.getByRole("button", { name: "Cancel invoice" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel Invoice" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
 
   const dialog = screen.getByRole("dialog", { name: "Cancel this invoice?" });
@@ -3971,7 +3971,7 @@ it("offers invoice cancellation and points issued returns to credit notes", asyn
   renderDetail(["sales.manage"]);
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
-  expect(screen.getByRole("button", { name: "Cancel invoice" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Cancel Invoice" })).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Create credit note" }),
   ).toBeVisible();
@@ -3986,7 +3986,7 @@ it("offers invoice cancellation and points issued returns to credit notes", asyn
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
   expect(
-    screen.queryByRole("button", { name: "Cancel invoice" }),
+    screen.queryByRole("button", { name: "Cancel Invoice" }),
   ).not.toBeInTheDocument();
   expect(
     screen.getByText(/Create a credit note from the original invoice/),
@@ -4009,7 +4009,7 @@ it.each([
     fireEvent.click(screen.getByText("Actions"));
 
     expect(
-      screen.queryByRole("button", { name: "Cancel invoice" }),
+      screen.queryByRole("button", { name: "Cancel Invoice" }),
     ).not.toBeInTheDocument();
     expect(mocks.cancel).not.toHaveBeenCalled();
   },

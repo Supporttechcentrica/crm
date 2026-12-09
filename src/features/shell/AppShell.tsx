@@ -297,7 +297,7 @@ const pageDetails: Record<
     group: "Sales",
   },
   "/invoices/new": {
-    title: "Create invoice",
+    title: "Create Invoice",
     description: "Generate professional invoices in just a few clicks.",
     group: "Sales",
   },
@@ -314,7 +314,7 @@ const pageDetails: Record<
     group: "Masters",
   },
   "/masters/customers/new": {
-    title: "New customer",
+    title: "New Customer",
     description: "Build stronger connections, one customer at a time.",
     group: "Masters",
   },
@@ -324,12 +324,12 @@ const pageDetails: Record<
     group: "Masters",
   },
   "/masters/vendors/new": {
-    title: "New vendor",
+    title: "New Vendor",
     description: "Create a vendor master record.",
     group: "Masters",
   },
   "/masters/parties/new": {
-    title: "New party",
+    title: "New Party",
     description: "Create a customer, vendor, or customer and vendor record.",
     group: "Masters",
   },
@@ -367,9 +367,8 @@ const pageDetails: Record<
     group: "Money",
   },
   "/money/receipts/new": {
-    title: "Create Receipt",
-    description:
-      "Record money received and allocate it to outstanding invoices.",
+    title: "Record Payment",
+    description: "Add a payment and choose which invoices it covers.",
     group: "Money",
   },
   "/accounting": {
@@ -514,31 +513,37 @@ export function AppShell({
         : location.pathname.startsWith("/invoices/")
           ? {
               title: location.pathname.endsWith("/edit")
-                ? "Edit invoice"
+                ? "Edit Invoice"
                 : "Invoice",
               description:
                 "Review or update a customer invoice or sales document.",
               group: "Sales",
             }
-          : location.pathname.startsWith("/masters/parties/") &&
-              location.pathname.endsWith("/edit")
+          : location.pathname === "/masters/parties/new"
             ? {
-                title: "Edit party",
-                description: "Update customer or vendor details.",
+                title: "New Party",
+                description: "Add customer or vendor details.",
                 group: "Masters",
               }
-            : location.pathname.startsWith("/masters/parties/")
+            : location.pathname.startsWith("/masters/parties/") &&
+                location.pathname.endsWith("/edit")
               ? {
-                  title: "Party details",
-                  description: "View customer or vendor master details.",
+                  title: "Edit Party",
+                  description: "Update customer or vendor details.",
                   group: "Masters",
                 }
-              : {
-                  title: "Page not found",
-                  description:
-                    "We could not find this page in the finance workspace.",
-                  group: "Workspace",
-                });
+              : location.pathname.startsWith("/masters/parties/")
+                ? {
+                    title: "Party Details",
+                    description: "View customer or vendor master details.",
+                    group: "Masters",
+                  }
+                : {
+                    title: "Page not found",
+                    description:
+                      "We could not find this page in the finance workspace.",
+                    group: "Workspace",
+                  });
   const invoiceListPage =
     location.pathname === "/invoices" && !isCancelledInvoicesPage;
   const invoiceBuilderPage =
