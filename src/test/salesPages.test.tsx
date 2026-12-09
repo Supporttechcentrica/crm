@@ -695,6 +695,15 @@ describe("sales screens", () => {
         },
         {
           ...issuedDocument,
+          id: "draft-zero",
+          status: "draft",
+          document_number: "INV-DRAFT-ZERO",
+          paid_amount: "0.00",
+          balance: "0.00",
+          totals: { subtotal: "0.00", grand_total: "0.00" },
+        },
+        {
+          ...issuedDocument,
           id: "unavailable",
           document_number: "INV-UNAVAILABLE",
         },
@@ -708,7 +717,11 @@ describe("sales screens", () => {
       next_cursor: null,
       prev_cursor: null,
     });
-    renderBuilder("/invoices");
+    renderSales("/invoices", null, "C-1", ["sales.manage"], null, [
+      "sales.view",
+      "sales.manage",
+      "payment.manage",
+    ]);
 
     const table = await screen.findByRole("table");
     expect(
@@ -730,6 +743,25 @@ describe("sales screens", () => {
       expect(status).toBeVisible();
       expect(status).toHaveClass("invoice-payment-status", statusClass);
     }
+    const draftRow = within(table).getByRole("row", {
+      name: /INV-DRAFT-ZERO/,
+    });
+    expect(within(draftRow).getByText("Draft")).toBeVisible();
+    expect(within(draftRow).getByText("Not applicable")).toHaveClass(
+      "invoice-payment-status",
+      "not-applicable",
+    );
+    fireEvent.mouseEnter(
+      within(draftRow).getByLabelText("More actions for INV-DRAFT-ZERO"),
+    );
+    const disabledPaymentAction = await screen.findByRole("button", {
+      name: "Record Payment (issue invoice first)",
+    });
+    expect(disabledPaymentAction).toBeDisabled();
+    expect(disabledPaymentAction).toHaveAttribute(
+      "title",
+      "Issue the invoice before recording a payment.",
+    );
 
     for (const [number, paidAmount] of [
       ["INV-UNPAID", "0.00"],
@@ -3360,6 +3392,27 @@ it("updates open invoice payment amounts and status from refreshed details", asy
   expect(paymentStatus).toHaveClass("invoice-payment-status", "paid");
   expect(paid).toHaveTextContent("₹ 1,180.00");
   expect(balance).toHaveTextContent("₹ 0.00");
+});
+
+it("disables receipt entry for draft invoices and prompts to issue first", async () => {
+  mocks.get.mockResolvedValue({
+    ...issuedDocument,
+    status: "draft",
+    paid_amount: "0.00",
+    balance: "1180.00",
+  });
+  renderDetail(["sales.view", "payment.manage"]);
+
+  const recordPayment = await screen.findByRole("button", {
+    name: "Record Payment",
+  });
+  expect(recordPayment).toBeDisabled();
+  expect(
+    screen.getByText("Issue this invoice first to record a payment."),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("dialog", { name: "Record Payment" }),
+  ).not.toBeInTheDocument();
 });
 
 it("links to customer receipts when payment access is allowed", async () => {

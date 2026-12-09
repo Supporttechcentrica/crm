@@ -82,6 +82,7 @@ function normalizeSalesDocument(value: unknown): unknown {
 
   return {
     ...document,
+    status: document.status === "paid" ? "issued" : document.status,
     document_date: dateOnly(document.document_date),
     due_date: dateOnly(document.due_date),
     lines,

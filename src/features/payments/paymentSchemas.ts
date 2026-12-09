@@ -112,6 +112,7 @@ export const outstandingRowSchema = z
     grand_total: decimal.optional(),
     paid_amount: decimal.optional(),
     balance: decimal.optional(),
+    status: z.string().optional(),
     days_overdue: z.number().optional(),
     aging_bucket: z
       .enum(["current", "1_30", "31_60", "61_90", "over_90"])

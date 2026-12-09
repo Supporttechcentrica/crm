@@ -179,7 +179,7 @@ describe("sales schemas", () => {
     );
   });
 
-  it("preserves server decimal strings and rejects unknown statuses", () => {
+  it("normalizes paid invoice status and rejects unknown statuses", () => {
     const parsedLine = salesLineSchema.parse({
       quantity: "1.250",
       unit_price: 125,
@@ -188,6 +188,10 @@ describe("sales schemas", () => {
     expect(parsedLine.quantity).toBe("1.250");
     expect(parsedLine.unit_price).toBe("125");
     expect(parsedLine.server_extension).toBe("kept");
+    const paidList = salesCursorSchema.parse({
+      data: [{ ...sampleDocument, status: "paid" }],
+    });
+    expect(paidList.data[0]?.status).toBe("issued");
     expect(
       salesDocumentSchema.safeParse({ ...sampleDocument, status: "posted" })
         .success,

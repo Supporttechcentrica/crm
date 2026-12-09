@@ -1172,6 +1172,14 @@ function normalizeOutstandingRow(row: OutstandingRow): ReceiptInvoice {
   };
 }
 
+function isEligibleReceiptInvoice(row: OutstandingRow): boolean {
+  return (
+    (row.status === undefined || row.status === "issued") &&
+    row.balance !== undefined &&
+    compareMoney(row.balance, "0") > 0
+  );
+}
+
 type ReceiptAllocation = Payment["allocations"][number];
 
 function allocationInvoiceId(
@@ -1537,7 +1545,9 @@ export function ReceiptFormPage({
       )
       .then((result) => {
         if (controller.signal.aborted) return;
-        const nextInvoices = result.data.map(normalizeOutstandingRow);
+        const nextInvoices = result.data
+          .filter(isEligibleReceiptInvoice)
+          .map(normalizeOutstandingRow);
         const nextInvoiceIds = new Set(
           nextInvoices.map((invoice) => invoice.id),
         );
@@ -1593,6 +1603,10 @@ export function ReceiptFormPage({
     (invoice) =>
       paymentAmountError(allocationAmounts[invoice.id], invoice.balance)
         .length > 0,
+  );
+  const hasIneligibleSelectedInvoice = selectedInvoices.some(
+    (invoice) =>
+      invoice.status !== "issued" || compareMoney(invoice.balance, "0") <= 0,
   );
   const requestAllocations = selectedInvoices.flatMap((invoice) => {
     const amount = roundedPaymentAmount(allocationAmounts[invoice.id]);
@@ -1658,6 +1672,9 @@ export function ReceiptFormPage({
       nextErrors.allocations = "Wait for outstanding invoices to load.";
     else if (totalAmountError)
       nextErrors.allocations = "Correct the total received amount.";
+    else if (hasIneligibleSelectedInvoice)
+      nextErrors.allocations =
+        "Only issued invoices with a positive balance can receive payments. Issue the draft invoice first.";
     else if (selectedInvoices.length === 0)
       nextErrors.allocations = "Select at least one outstanding invoice.";
     else if (hasInvalidAllocationAmount)
@@ -1691,13 +1708,16 @@ export function ReceiptFormPage({
     if (
       selectedInvoices.length === 0 ||
       Boolean(totalAmountError) ||
+      hasIneligibleSelectedInvoice ||
       hasInvalidAllocationAmount ||
       requestAllocations.length !== selectedInvoices.length
     ) {
       setConfirm(false);
       setFieldErrors((current) => ({
         ...current,
-        allocations: "Correct the total and selected invoice amounts.",
+        allocations: hasIneligibleSelectedInvoice
+          ? "Only issued invoices with a positive balance can receive payments. Issue the draft invoice first."
+          : "Correct the total and selected invoice amounts.",
       }));
       return;
     }
@@ -1821,6 +1841,7 @@ export function ReceiptFormPage({
     Boolean(partyId) &&
     selectedInvoices.length > 0 &&
     !totalAmountError &&
+    !hasIneligibleSelectedInvoice &&
     !hasInvalidAllocationAmount &&
     paymentComplete &&
     accounts.some((account) => String(account.id) === accountId) &&

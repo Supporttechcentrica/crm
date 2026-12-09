@@ -890,6 +890,7 @@ function StatusChip({
 
 function invoicePaymentStatus(document: SalesDocument): string {
   if (document.document_type !== "sales_invoice") return "Not applicable";
+  if (document.status === "draft") return "Not applicable";
 
   const total = invoiceTotal(document);
   const balance = document.balance;
@@ -2572,6 +2573,26 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                                 />
                               </span>
                               Record Payment
+                            </button>
+                          ) : null}
+                          {row.document_type === "sales_invoice" &&
+                            row.status === "draft" &&
+                            canManagePayments ? (
+                            <button
+                              type="button"
+                              disabled
+                              title="Issue the invoice before recording a payment."
+                            >
+                              <span
+                                className="invoice-action-icon is-payment"
+                                aria-hidden="true"
+                              >
+                                <SvgIcon
+                                  path={listIconPaths.payment}
+                                  size={16}
+                                />
+                              </span>
+                              Record Payment (issue invoice first)
                             </button>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
@@ -4258,9 +4279,27 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
             >
               Record Payment
             </button>
+          ) : can("payment.manage", permissions) &&
+            document.document_type === "sales_invoice" &&
+            document.status === "draft" ? (
+            <button
+              type="button"
+              className="sx-btn sx-btn-primary"
+              disabled
+              title="Issue the invoice before recording a payment."
+            >
+              Record Payment
+            </button>
           ) : null}
         </div>
       </header>
+      {can("payment.manage", permissions) &&
+      document.document_type === "sales_invoice" &&
+      document.status === "draft" ? (
+        <p className="sx-field-hint" role="note">
+          Issue this invoice first to record a payment.
+        </p>
+      ) : null}
       <MockModeBanner />
       {issueNotice ? (
         <p className="sx-alert is-warning" role="status">

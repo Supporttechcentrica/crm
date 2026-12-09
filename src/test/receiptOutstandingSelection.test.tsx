@@ -130,6 +130,55 @@ function renderReceiptForm() {
 }
 
 describe("receipt outstanding invoice selection", () => {
+  it("excludes draft and zero-balance invoices from receipt allocations", async () => {
+    mocks.outstandingInvoices.mockResolvedValueOnce({
+      data: [
+        {
+          id: "draft-invoice",
+          document_number: "INV-DRAFT",
+          status: "draft",
+          grand_total: "500.00",
+          balance: "500.00",
+        },
+        {
+          id: "settled-invoice",
+          document_number: "INV-SETTLED",
+          status: "issued",
+          grand_total: "500.00",
+          balance: "0.00",
+        },
+        {
+          id: "issued-invoice",
+          document_number: "INV-ISSUED",
+          status: "issued",
+          grand_total: "500.00",
+          balance: "250.00",
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    renderReceiptForm();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show customer options" }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Acme Retail" }));
+
+    expect(
+      await screen.findByRole("checkbox", {
+        name: "Select invoice INV-ISSUED",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("checkbox", { name: "Select invoice INV-DRAFT" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "Select invoice INV-SETTLED" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("1 open")).toBeVisible();
+  });
+
   it("shows outstanding totals and recalculates the full-balance sum for selected invoices", async () => {
     renderReceiptForm();
 
