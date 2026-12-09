@@ -2415,7 +2415,7 @@ describe("sales screens", () => {
     fireEvent.change(screen.getByLabelText("Copy"), {
       target: { value: "triplicate" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const previewButton = await screen.findByRole("button", {
       name: "Preview PDF",
@@ -2445,25 +2445,37 @@ describe("sales screens", () => {
   });
 
   it("previews a saved draft invoice without an issued document number", async () => {
-    const printPreview = vi
-      .spyOn(
-        await import("../features/sales/frontendPdf"),
-        "printFrontendDocument",
-      )
-      .mockResolvedValue();
+    const replaceLocation = vi.fn();
+    const previewWindow = {
+      location: { replace: replaceLocation },
+      opener: window,
+      close: vi.fn(),
+    } as unknown as Window;
+    const openWindow = vi.spyOn(window, "open").mockReturnValue(previewWindow);
+    const createObjectURL = vi.fn(() => "blob:invoice-preview");
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectURL,
+    });
     mocks.get.mockResolvedValue(draftDocument);
+    mocks.downloadPdf.mockResolvedValue(
+      new Blob(["pdf"], { type: "application/pdf" }),
+    );
     renderBuilder("/invoices/doc-1/edit");
 
+    mocks.downloadPdf.mockClear();
+    mocks.partyGet.mockClear();
     fireEvent.click(await screen.findByRole("button", { name: "Preview PDF" }));
-    await waitFor(() => expect(printPreview).toHaveBeenCalledOnce());
-    expect(printPreview.mock.calls[0][0]).toEqual(
-      expect.objectContaining({
-        document_type: "sales_invoice",
-        document_number: null,
-        preview_only: true,
-        status: "draft",
-      }),
+    await waitFor(() =>
+      expect(mocks.downloadPdf).toHaveBeenCalledWith("C-1", "doc-1"),
     );
+    expect(mocks.partyGet).not.toHaveBeenCalled();
+    expect(openWindow).toHaveBeenCalledWith("about:blank", "_blank");
+    expect(previewWindow.opener).toBeNull();
+    expect(createObjectURL).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "application/pdf" }),
+    );
+    expect(replaceLocation).toHaveBeenCalledWith("blob:invoice-preview");
   });
 
   it("allows an invoice line without optional HSN/SAC and tax rate", async () => {

@@ -5502,23 +5502,35 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     if (!savedDocument || busy || previewBusy || stale) return;
     setPreviewBusy(true);
     setPreviewError("");
+    let previewWindow: Window | null = null;
+    let previewUrl: string | null = null;
     try {
-      const selectedCopyLabel =
-        copyLabelForType(copyType) ?? "ORIGINAL FOR RECIPIENT";
-      const isDraftInvoicePreview =
-        savedDocument.document_type === "sales_invoice" &&
-        savedDocument.status === "draft";
-      const { pdfInput, seller } = await loadSalesPdfContext(
-        {
-          ...savedDocument,
-          ...(isDraftInvoicePreview ? { preview_only: true } : {}),
-          copy_type: copyType,
-          copy_label: selectedCopyLabel,
-        },
-        companyId,
-      );
-      await printFrontendDocument(pdfInput, seller, companyId);
+      if (savedDocument.document_type === "sales_invoice") {
+        previewWindow = window.open("about:blank", "_blank");
+        if (!previewWindow)
+          throw new Error("The PDF preview window was blocked.");
+        previewWindow.opener = null;
+
+        const source = await getSalesDataSource();
+        const pdf = await source.downloadPdf(companyId, savedDocument.id);
+        previewUrl = URL.createObjectURL(pdf);
+        previewWindow.location.replace(previewUrl);
+      } else {
+        const selectedCopyLabel =
+          copyLabelForType(copyType) ?? "ORIGINAL FOR RECIPIENT";
+        const { pdfInput, seller } = await loadSalesPdfContext(
+          {
+            ...savedDocument,
+            copy_type: copyType,
+            copy_label: selectedCopyLabel,
+          },
+          companyId,
+        );
+        await printFrontendDocument(pdfInput, seller, companyId);
+      }
     } catch (caught) {
+      previewWindow?.close();
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewError(`Could not generate invoice PDF: ${errorText(caught)}`);
     } finally {
       setPreviewBusy(false);
