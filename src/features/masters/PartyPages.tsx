@@ -766,7 +766,7 @@ export function PartyListPage({
     Number(searchParams.get("per_page") ?? 25),
   );
   const type = partyType ?? searchParams.get("type") ?? "all";
-  const status = searchParams.get("status") ?? "all";
+  const status = searchParams.get("status") ?? "active";
   const sortParam = searchParams.get("sort");
   const sortKey: PartySort = isPartySort(sortParam)
     ? sortParam
@@ -882,7 +882,7 @@ export function PartyListPage({
 
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
-    if (value === "all") next.delete(key);
+    if (value === "all" && key !== "status") next.delete(key);
     else next.set(key, value);
     setSearchParams(next);
   };

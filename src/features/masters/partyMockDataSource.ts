@@ -4,6 +4,7 @@ import type {
   PartyListResult,
   PartyMutationInput,
 } from "./partyDataSource";
+import { partySchema } from "../../shared/api/masterSchemas.mjs";
 import type { Party } from "./types";
 
 export const mockStates = [
@@ -40,10 +41,45 @@ function makeMockParties(): Party[] {
   }));
 }
 
-let parties: Party[] = makeMockParties();
+const MOCK_PARTIES_STORAGE_KEY = "finance-crm:mock-parties";
+
+function loadMockParties(): Party[] {
+  const stored = window.localStorage.getItem(MOCK_PARTIES_STORAGE_KEY);
+  if (stored === null) return makeMockParties();
+
+  let value: unknown;
+  try {
+    value = JSON.parse(stored) as unknown;
+  } catch {
+    throw new Error("Stored mock party data is invalid JSON.");
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("Stored mock party data must be an array.");
+  }
+
+  return value.map((item) => {
+    const parsed = partySchema.safeParse(item);
+    if (!parsed.success) {
+      throw new Error(
+        "Stored mock party data does not match the party schema.",
+      );
+    }
+    return parsed.data as Party;
+  });
+}
+
+let parties: Party[] = loadMockParties();
+
+function persistMockParties(): void {
+  window.localStorage.setItem(
+    MOCK_PARTIES_STORAGE_KEY,
+    JSON.stringify(parties),
+  );
+}
 
 export function resetPartyMockData(): void {
   parties = makeMockParties();
+  persistMockParties();
 }
 
 export class MockPartyDataSource implements PartyDataSource {
@@ -127,6 +163,7 @@ export class MockPartyDataSource implements PartyDataSource {
         : {}),
     };
     parties = [party, ...parties];
+    persistMockParties();
     return party;
   }
 
@@ -152,6 +189,7 @@ export class MockPartyDataSource implements PartyDataSource {
       };
     }
     parties[index] = updated;
+    persistMockParties();
     return parties[index];
   }
 
@@ -177,6 +215,7 @@ export class MockPartyDataSource implements PartyDataSource {
           ? { ...party, type: "vendor", customer_number: null }
           : { ...party, type: "customer", vendor_number: null }
         : { ...party, is_active: false };
+    persistMockParties();
   }
 
   async restore(_companyId: string, id: string): Promise<Party> {

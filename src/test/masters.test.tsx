@@ -25,6 +25,32 @@ afterEach(() => {
 });
 
 describe("Party masters", () => {
+  it("defaults to active parties and allows viewing archived parties", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/masters/parties"]}>
+        <Routes>
+          <Route
+            path="/masters/parties"
+            element={
+              <PartyListPage permissions={["party.view"]} companyId="C-101" />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Acme Retail");
+    const status = screen.getByLabelText("Status");
+    expect(status).toHaveValue("active");
+    expect(
+      screen.queryByText("Sample both Pvt Ltd 09"),
+    ).not.toBeInTheDocument();
+
+    await user.selectOptions(status, "all");
+    expect(await screen.findByText("Sample both Pvt Ltd 09")).toBeVisible();
+  });
+
   it("validates a live-shaped party and paginated list", () => {
     expect(
       partySchema.safeParse({

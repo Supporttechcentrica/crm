@@ -4484,10 +4484,20 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
               </table>
             </div>
           </div>
-          {document.notes ? (
+          {document.notes || document.terms ? (
             <div className="sx-card">
-              <span className="sx-label">Notes</span>
-              <p className="sx-notes-text">{document.notes}</p>
+              {document.notes ? (
+                <div>
+                  <span className="sx-label">Notes</span>
+                  <p className="sx-notes-text">{document.notes}</p>
+                </div>
+              ) : null}
+              {document.terms ? (
+                <div>
+                  <span className="sx-label">Terms and Conditions</span>
+                  <p className="sx-notes-text">{document.terms}</p>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

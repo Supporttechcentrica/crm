@@ -1004,6 +1004,20 @@ describe("sales screens", () => {
     );
   });
 
+  it("shows invoice notes and terms and conditions in the details", async () => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      notes: "Delivery notes",
+      terms: "Payment is due within 30 days.",
+    });
+    renderSales("/invoices/doc-1", null);
+
+    expect(await screen.findByText("Notes")).toBeVisible();
+    expect(screen.getByText("Delivery notes")).toBeVisible();
+    expect(screen.getByText("Terms and Conditions")).toBeVisible();
+    expect(screen.getByText("Payment is due within 30 days.")).toBeVisible();
+  });
+
   it("summarizes issued invoice value, payments, outstanding, and overdue", async () => {
     mocks.list.mockResolvedValueOnce({
       data: [

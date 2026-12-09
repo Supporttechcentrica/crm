@@ -221,10 +221,8 @@ export function LoginScreen({ onLogin, notice }: LoginScreenProps) {
         {/* Brand story (hidden below 1024px) */}
         <section className="lg-story" aria-label="About Centrica One">
           <div className="lg-brand">
-            <LoginBrandLogo label="Centrica One — Smart Billing. Smarter Finance." />
+            <LoginBrandLogo label="Centrica One" />
           </div>
-
-          <p className="lg-kicker">Billing, accounting and GST</p>
           <p className="lg-headline">
             Every ledger.
             <br />
@@ -246,7 +244,7 @@ export function LoginScreen({ onLogin, notice }: LoginScreenProps) {
               <span className="lg-point-ico">
                 <Icon name="receipt" />
               </span>
-              GST-ready invoices in a few clicks
+              Ready-to-use invoices in a few clicks
             </li>
             <li>
               <span className="lg-point-ico">
@@ -301,13 +299,13 @@ export function LoginScreen({ onLogin, notice }: LoginScreenProps) {
                 />
               </svg>
             </div>
-            <div className="lg-card lg-card-gst">
+            <div className="lg-card lg-card-close">
               <span className="lg-badge lg-badge-ok">
                 <Icon name="check" />
               </span>
               <div>
-                <p className="lg-mini-title">GST return filed</p>
-                <p className="lg-mini-sub">On time</p>
+                <p className="lg-mini-title">Monthly close</p>
+                <p className="lg-mini-sub">Complete</p>
               </div>
             </div>
           </div>

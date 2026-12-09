@@ -110,7 +110,9 @@ export class RealPartyDataSource implements PartyDataSource {
     const endpoint =
       type === "customer"
         ? `/api/v1/customers/${encodeURIComponent(id)}`
-        : `/api/v1/parties/${encodeURIComponent(id)}${typeQuery}`;
+        : type === "vendor"
+          ? `/api/v1/vendors/${encodeURIComponent(id)}`
+          : `/api/v1/parties/${encodeURIComponent(id)}${typeQuery}`;
     const response = await apiRequest<unknown>(endpoint, {
       scope: "company",
       companyId,
@@ -121,7 +123,11 @@ export class RealPartyDataSource implements PartyDataSource {
 
   async create(companyId: string, input: PartyMutationInput) {
     const endpoint =
-      input.type === "customer" ? "/api/v1/customers" : "/api/v1/parties";
+      input.type === "customer"
+        ? "/api/v1/customers"
+        : input.type === "vendor"
+          ? "/api/v1/vendors"
+          : "/api/v1/parties";
     const response = await apiRequest<unknown>(endpoint, {
       scope: "company",
       companyId,
@@ -145,7 +151,9 @@ export class RealPartyDataSource implements PartyDataSource {
     const endpoint =
       input.type === "customer" || includesSecurityAdvance
         ? `/api/v1/customers/${encodeURIComponent(id)}`
-        : `/api/v1/parties/${encodeURIComponent(id)}`;
+        : input.type === "vendor"
+          ? `/api/v1/vendors/${encodeURIComponent(id)}`
+          : `/api/v1/parties/${encodeURIComponent(id)}`;
     const response = await apiRequest<unknown>(endpoint, {
       scope: "company",
       companyId,

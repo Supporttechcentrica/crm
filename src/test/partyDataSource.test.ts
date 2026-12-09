@@ -36,6 +36,7 @@ describe("RealPartyDataSource", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     sessionStorage.clear();
+    localStorage.clear();
   });
 
   it("builds list queries and company/auth headers", async () => {
@@ -169,6 +170,40 @@ describe("RealPartyDataSource", () => {
     expect((createInit?.headers as Headers).get("Content-Type")).toBe(
       "application/json",
     );
+  });
+
+  it("uses the vendor resource for vendor detail, create, and update", async () => {
+    sessionStorage.setItem("finance-crm:token", "fake-token");
+    const fetchMock = vi
+      .fn<
+        (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+      >()
+      .mockResolvedValueOnce(jsonResponse(200, party))
+      .mockResolvedValueOnce(jsonResponse(201, { data: party }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: party }));
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new RealPartyDataSource();
+
+    await source.get("C-101", "vendor-1", undefined, "vendor");
+    await source.create("C-101", {
+      type: "vendor",
+      display_name: "ZZ-TEST Vendor",
+    });
+    await source.update("C-101", "vendor-1", {
+      type: "vendor",
+      display_name: "Updated vendor",
+    });
+
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      "/api/v1/vendors/vendor-1",
+      "/api/v1/vendors",
+      "/api/v1/vendors/vendor-1",
+    ]);
+    expect(fetchMock.mock.calls.map((call) => call[1]?.method)).toEqual([
+      undefined,
+      "POST",
+      "PATCH",
+    ]);
   });
 
   it("uses the customer endpoint and parses Security Advance responses", async () => {
@@ -622,6 +657,19 @@ describe("RealPartyDataSource", () => {
     expect((await source.get("C-101", "fake-party-3")).type).toBe("vendor");
     await source.deleteVendor("C-101", "fake-party-2");
     expect((await source.get("C-101", "fake-party-2")).is_active).toBe(false);
+  });
+
+  it("keeps mock customer deletion across a datasource reload", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    resetPartyMockData();
+    await new MockPartyDataSource().deleteCustomer("C-101", "fake-party-1");
+
+    vi.resetModules();
+    const { MockPartyDataSource: ReloadedMockPartyDataSource } =
+      await import("../features/masters/partyMockDataSource");
+    const reloaded = new ReloadedMockPartyDataSource();
+
+    expect((await reloaded.get("C-101", "fake-party-1")).is_active).toBe(false);
   });
 
   it("creates, updates, archives, restores, and rejects missing mock parties", async () => {
