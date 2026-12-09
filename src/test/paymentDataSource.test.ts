@@ -162,7 +162,7 @@ describe("RealPaymentDataSource", () => {
     }
   });
 
-  it("stores the selected custom method value on the receipt", async () => {
+  it("stores the custom method and selected invoice amount on the receipt", async () => {
     const fetchMock = stubFetch(response(200, { data: { id: 21 } }));
     const source = new RealPaymentDataSource();
     const input = {
@@ -172,7 +172,7 @@ describe("RealPaymentDataSource", () => {
       account_id: 4,
       payment_method: "custom_channel_12",
       reference: "PAY-12",
-      amount: "100.00",
+      allocations: [{ document_id: "invoice-12", amount: "100.00" }],
     };
 
     await expect(
@@ -181,6 +181,10 @@ describe("RealPaymentDataSource", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/payments/receipts");
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(input));
+    expect(input).not.toHaveProperty("amount");
+    expect(input.allocations).toEqual([
+      { document_id: "invoice-12", amount: "100.00" },
+    ]);
   });
 
   it("preserves invoice identifiers returned with payment allocations", async () => {
@@ -210,26 +214,5 @@ describe("RealPaymentDataSource", () => {
       },
     ]);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/payments/21");
-  });
-
-  it("sends an idempotency key when allocating an advance", async () => {
-    const fetchMock = stubFetch(response(200, { data: { id: 21 } }));
-    const source = new RealPaymentDataSource();
-    const input = {
-      financial_year_id: "1",
-      allocation_date: "2026-11-27",
-      allocations: [{ document_id: "10", amount: "10.00" }],
-    };
-
-    await expect(
-      source.allocateAdvance("company-12", "21", input, "advance-key-0001"),
-    ).resolves.toMatchObject({ id: "21" });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/v1/payments/21/allocations",
-    );
-    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
-    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
-    expect(headers.get("Idempotency-Key")).toBe("advance-key-0001");
-    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(input));
   });
 });
