@@ -121,7 +121,7 @@ function rateText(value: unknown): string {
   return Number.isFinite(rate) ? rate.toFixed(1) : "";
 }
 
-/** 18 -> "18", 2.5 -> "2.5" (item row: "2,516.95 (18%)") */
+/** 18 -> "18", 2.5 -> "2.5" (discount percentage column) */
 function rateShort(value: unknown): string {
   const rate = num(value);
   return rate === undefined ? "" : String(Number(rate.toFixed(2)));
@@ -726,7 +726,6 @@ export async function buildFrontendDocumentPdfHtml(
     document.taxable_amount ??
     document.subtotal ??
     (type === "tax_invoice" ? "" : "0.00");
-  const taxRate = totals.tax_rate ?? document.tax_rate;
   const sourceItems = Array.isArray(root.items)
     ? root.items
     : Array.isArray(document.items)
@@ -865,7 +864,6 @@ export async function buildFrontendDocumentPdfHtml(
       const codeLabel = code?.startsWith("99") ? "SAC" : "HSN";
       const amount =
         item.amount ?? item.line_total ?? item.total ?? item.line_amount;
-      const rate = itemTaxRate(item, taxRate);
       const number = escapeHtml(item.serial_number ?? index + 1);
       const rateAmount = plain(item.rate ?? item.unit_price);
       const quantity = escapeHtml(
@@ -877,7 +875,7 @@ export async function buildFrontendDocumentPdfHtml(
           ? `${rateShort(discountPercent)}%`
           : "";
       const taxableAmount = plain(item.taxable_value ?? item.taxable_amount);
-      const taxAmount = `${plain(itemTaxAmount(item))}${rate ? ` (${rate}%)` : ""}`;
+      const taxAmount = plain(itemTaxAmount(item));
       const lineAmount = plain(amount);
       const itemName = `<div class="inv-item-name">${escapeHtml(name)}</div>`;
       const itemDetails = `${code ? `<div class="inv-sac">${codeLabel}: ${escapeHtml(code)}</div>` : ""}${description && description !== name ? `<div class="inv-period">${escapeHtml(description)}</div>` : ""}`;

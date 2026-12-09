@@ -407,7 +407,12 @@ async function loadSalesPdfContext(
     getPartyDataSource(),
     getStates(),
   ]);
-  const party = await partySource.get(companyId, document.party_id);
+  const party = await partySource.get(
+    companyId,
+    document.party_id,
+    undefined,
+    "customer",
+  );
   return {
     pdfInput: enrichInvoicePdfInput(document, company, seller, party, states),
     seller,

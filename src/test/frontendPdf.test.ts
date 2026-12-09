@@ -336,6 +336,8 @@ describe("frontend GST document PDFs", () => {
     expect(html).toContain("ORIGINAL FOR RECIPIENT");
     expect(html).toContain("22-CHHATTISGARH");
     expect(html).toContain("IGST 18.0%");
+    expect(html).toContain('<td class="num">2,516.95</td>');
+    expect(html).not.toContain("2,516.95 (18%)");
     expect(html).toContain("INR Sixteen Thousand, Five Hundred Rupees Only.");
     expect(html).not.toContain("DO-NOT-USE-SERVER-SUPPLIED-AMOUNT-WORDS");
     expect(html).toContain("<svg");

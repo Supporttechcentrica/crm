@@ -2096,6 +2096,12 @@ describe("sales screens", () => {
     expect(invoiceHtml).toContain("Mumbai, MAHARASHTRA, 400001");
     expect(mocks.downloadGeneratedPdf).not.toHaveBeenCalled();
     expect(mocks.printHtmlDocument).toHaveBeenCalledWith(invoiceHtml);
+    expect(mocks.partyGet).toHaveBeenCalledWith(
+      "C-1",
+      "party-1",
+      undefined,
+      "customer",
+    );
     expect(mocks.uploadGeneratedPdf).toHaveBeenCalledWith(
       "C-1",
       expect.any(Blob),
