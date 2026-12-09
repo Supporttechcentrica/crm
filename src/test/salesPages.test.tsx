@@ -1401,6 +1401,83 @@ describe("sales screens", () => {
     expect(mocks.list).toHaveBeenCalledTimes(2);
   });
 
+  it("reconciles an issued invoice when the issue response is lost", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [draftDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.list.mockResolvedValue({
+      data: [issuedDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.issue.mockRejectedValueOnce(
+      new ApiError({
+        status: 0,
+        kind: "timeout",
+        message: "The request timed out.",
+      }),
+    );
+    mocks.get.mockResolvedValueOnce(issuedDocument);
+
+    renderSales("/invoices", null);
+    await screen.findByRole("link", { name: "Open draft details" });
+    fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
+    fireEvent.click(screen.getByRole("button", { name: "Issue Invoice" }));
+    confirmInvoiceIssue();
+
+    expect(
+      await screen.findByText("Invoice issued successfully."),
+    ).toBeVisible();
+    expect(mocks.get).toHaveBeenCalledWith("C-1", draftDocument.id, undefined);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Issue this invoice?" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText("Issued")).toBeVisible();
+  });
+
+  it("closes the issue dialog when the server issues before the response settles", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [draftDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.list.mockResolvedValue({
+      data: [issuedDocument],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    mocks.issue.mockImplementation(() => new Promise(() => {}));
+    mocks.get.mockResolvedValueOnce(issuedDocument);
+
+    renderSales("/invoices", null);
+    await screen.findByRole("link", { name: "Open draft details" });
+    fireEvent.mouseEnter(screen.getByLabelText(/^More actions for/));
+    fireEvent.click(screen.getByRole("button", { name: "Issue Invoice" }));
+    confirmInvoiceIssue();
+
+    expect(
+      await screen.findByText(
+        "Thanks for issuing this invoice.",
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeVisible();
+    expect(mocks.get).toHaveBeenCalledWith(
+      "C-1",
+      draftDocument.id,
+      expect.any(AbortSignal),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Issue this invoice?" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it.each(["admin", "owner"])(
     "does not show an approval-pending state when %s issue is misrouted",
     async (role) => {
@@ -2907,6 +2984,23 @@ describe("sales screens", () => {
     await waitFor(() =>
       expect(mocks.issue).toHaveBeenCalledWith("C-1", "doc-1"),
     );
+  });
+
+  it("shows a thank-you after issuing from the invoice builder", async () => {
+    mocks.get.mockResolvedValueOnce(draftDocument);
+    mocks.issue.mockResolvedValue({
+      responseStatus: 200,
+      document: issuedDocument,
+    });
+    renderBuilder("/invoices/doc-1/edit");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Issue" }));
+    confirmInvoiceIssue();
+
+    expect(
+      await screen.findByText("Thanks for issuing this invoice."),
+    ).toBeVisible();
+    expect(await screen.findByText("Issued")).toBeVisible();
   });
 
   it("uses the financial-year ID when a year has no display name", async () => {

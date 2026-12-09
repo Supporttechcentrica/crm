@@ -53,6 +53,7 @@ import {
   salesDocumentUpdatedEventName,
   type SalesCreateInput,
   type SalesDocument,
+  type SalesIssueResult,
   type SalesShare,
   type SalesVariant,
 } from "./salesDataSource";
@@ -719,6 +720,128 @@ async function cancelAndReconcile(
       message: cancellationFailureMessage(requestError, currentDocument),
     };
   }
+}
+
+type IssueAttempt =
+  | { status: "issued"; document: SalesDocument }
+  | {
+      status: "pending";
+      document: SalesDocument;
+      approvalId?: string;
+    }
+  | {
+      status: "unconfirmed";
+      requestError: unknown;
+      currentDocument?: SalesDocument;
+      verificationError?: unknown;
+    };
+
+async function issueAndReconcile(
+  issue: () => Promise<SalesIssueResult>,
+  getCurrent: (signal?: AbortSignal) => Promise<SalesDocument>,
+): Promise<IssueAttempt> {
+  const issueRequest = Promise.resolve()
+    .then(issue)
+    .then(
+      (result) => ({ status: "response" as const, result }),
+      (requestError: unknown) => ({ status: "error" as const, requestError }),
+    );
+  const fromResponse = (result: SalesIssueResult): IssueAttempt =>
+    result.responseStatus === 200
+      ? { status: "issued", document: result.document }
+      : {
+          status: "pending",
+          document: result.document,
+          approvalId: result.approval.id,
+        };
+  const reconcileError = async (
+    requestError: unknown,
+  ): Promise<IssueAttempt> => {
+    try {
+      const currentDocument = await getCurrent();
+      if (currentDocument.status === "issued") {
+        return { status: "issued", document: currentDocument };
+      }
+      if (
+        currentDocument.status === "draft" &&
+        currentDocument.approval_status === "pending"
+      ) {
+        return { status: "pending", document: currentDocument };
+      }
+      return {
+        status: "unconfirmed",
+        requestError,
+        currentDocument,
+      };
+    } catch (verificationError) {
+      return {
+        status: "unconfirmed",
+        requestError,
+        verificationError,
+      };
+    }
+  };
+
+  while (true) {
+    let pollTimer: number | undefined;
+    const poll = new Promise<{ status: "poll" }>((resolve) => {
+      pollTimer = window.setTimeout(() => resolve({ status: "poll" }), 2000);
+    });
+    const outcome = await Promise.race([issueRequest, poll]);
+    if (pollTimer !== undefined) window.clearTimeout(pollTimer);
+    if (outcome.status === "response") return fromResponse(outcome.result);
+    if (outcome.status === "error") return reconcileError(outcome.requestError);
+
+    const controller = new AbortController();
+    const statusRequest = getCurrent(controller.signal).then(
+      (document) => ({ status: "document" as const, document }),
+      (error: unknown) => ({ status: "status-error" as const, error }),
+    );
+    const check = await Promise.race([issueRequest, statusRequest]);
+    if (check.status === "response") {
+      controller.abort();
+      return fromResponse(check.result);
+    }
+    if (check.status === "error") {
+      controller.abort();
+      return reconcileError(check.requestError);
+    }
+    if (check.status === "document") {
+      if (check.document.status === "issued")
+        return { status: "issued", document: check.document };
+      if (
+        check.document.status === "draft" &&
+        check.document.approval_status === "pending"
+      ) {
+        return { status: "pending", document: check.document };
+      }
+    }
+  }
+}
+
+function issueOutcomeError(
+  attempt: Extract<IssueAttempt, { status: "unconfirmed" }>,
+) {
+  const requestMessage = errorText(attempt.requestError);
+  if (attempt.currentDocument) {
+    const currentStatus =
+      attempt.currentDocument.status[0].toUpperCase() +
+      attempt.currentDocument.status.slice(1);
+    return `The issue request could not be confirmed. Latest server status: ${currentStatus}. ${requestMessage}`;
+  }
+  return `The issue outcome could not be verified. ${requestMessage} ${attempt.verificationError ? `Status check failed: ${errorText(attempt.verificationError)}. ` : ""}Refresh this invoice and verify its status before trying again.`;
+}
+
+function issueNoticeFromState(state: unknown): string {
+  if (
+    state &&
+    typeof state === "object" &&
+    "issueNotice" in state &&
+    typeof state.issueNotice === "string"
+  ) {
+    return state.issueNotice;
+  }
+  return "";
 }
 
 function expectsDirectIssue(role?: string | null): boolean {
@@ -1606,21 +1729,39 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     try {
       const source = await getSalesDataSource();
       const warehouseId = row.warehouse_id ?? row.warehouse?.id;
-      const result = warehouseId
-        ? await source.issue(companyId, row.id, warehouseId)
-        : await source.issue(companyId, row.id);
-      setRows((current) =>
-        current.map((item) => (item.id === row.id ? result.document : item)),
+      const attempt = await issueAndReconcile(
+        () =>
+          warehouseId
+            ? source.issue(companyId, row.id, warehouseId)
+            : source.issue(companyId, row.id),
+        (signal) => source.get(companyId, row.id, signal),
       );
-      if (result.responseStatus === 202 && expectsDirectIssue(role)) {
+      if (attempt.status === "unconfirmed") {
+        const currentDocument = attempt.currentDocument;
+        if (currentDocument) {
+          setRows((current) =>
+            current.map((item) =>
+              item.id === row.id ? currentDocument : item,
+            ),
+          );
+        }
+        setIssueError(issueOutcomeError(attempt));
+        return;
+      }
+      setRows((current) =>
+        current.map((item) => (item.id === row.id ? attempt.document : item)),
+      );
+      if (attempt.status === "pending" && expectsDirectIssue(role)) {
         setAdminIssueMismatchIds((current) => new Set(current).add(row.id));
         setIssueError(unexpectedApprovalForDirectIssuer);
-      } else if (result.responseStatus === 200) {
+      } else if (attempt.status === "issued") {
         setIssueNotice("Invoice issued successfully.");
-      } else {
+      } else if (attempt.approvalId) {
         setIssueNotice(
-          `Issue request #${result.approval.id} submitted; this invoice is pending approval.`,
+          `Issue request #${attempt.approvalId} submitted; this invoice is pending approval.`,
         );
+      } else {
+        setIssueNotice("This invoice is pending approval.");
       }
       setReload((value) => value + 1);
     } catch (caught) {
@@ -2086,7 +2227,13 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         </div>
         {issueNotice ? (
           <p className="invoice-action-notice" role="status">
-            {issueNotice}
+            <span>{issueNotice}</span>
+            {issueNotice === "Invoice issued successfully." ? (
+              <>
+                {" "}
+                <span>Thanks for issuing this invoice.</span>
+              </>
+            ) : null}
           </p>
         ) : null}
         {issueError ? (
@@ -3545,6 +3692,7 @@ function ConversionDialog({
 export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [document, setDocument] = useState<SalesDocument | null>(null);
   const [emailOpen, setEmailOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -3558,7 +3706,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const [cancelStatusCheckNeeded, setCancelStatusCheckNeeded] = useState(false);
   const [issueBusy, setIssueBusy] = useState(false);
   const [issueError, setIssueError] = useState("");
-  const [issueNotice, setIssueNotice] = useState("");
+  const [issueNotice, setIssueNotice] = useState(() =>
+    issueNoticeFromState(location.state),
+  );
   const [issueConfirmationOpen, setIssueConfirmationOpen] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const [downloadNotice, setDownloadNotice] = useState("");
@@ -3745,19 +3895,30 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
     try {
       const source = await getSalesDataSource();
       const warehouseId = document.warehouse_id ?? document.warehouse?.id;
-      const result = warehouseId
-        ? await source.issue(companyId, id, warehouseId)
-        : await source.issue(companyId, id);
-      setDocument(result.document);
-      if (result.responseStatus === 202 && expectsDirectIssue(role)) {
+      const attempt = await issueAndReconcile(
+        () =>
+          warehouseId
+            ? source.issue(companyId, id, warehouseId)
+            : source.issue(companyId, id),
+        (signal) => source.get(companyId, id, signal),
+      );
+      if (attempt.status === "unconfirmed") {
+        if (attempt.currentDocument) setDocument(attempt.currentDocument);
+        setIssueError(issueOutcomeError(attempt));
+        return;
+      }
+      setDocument(attempt.document);
+      if (attempt.status === "pending" && expectsDirectIssue(role)) {
         setAdminIssueMismatch(true);
         setIssueError(unexpectedApprovalForDirectIssuer);
-      } else if (result.responseStatus === 200) {
+      } else if (attempt.status === "issued") {
         setIssueNotice("Invoice issued successfully.");
-      } else {
+      } else if (attempt.approvalId) {
         setIssueNotice(
-          `Issue request #${result.approval.id} submitted; this invoice is pending approval.`,
+          `Issue request #${attempt.approvalId} submitted; this invoice is pending approval.`,
         );
+      } else {
+        setIssueNotice("This invoice is pending approval.");
       }
     } catch (caught) {
       setIssueError(errorText(caught));
@@ -4080,7 +4241,13 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       <MockModeBanner />
       {issueNotice ? (
         <p className="sx-alert is-warning" role="status">
-          {issueNotice}
+          <span>{issueNotice}</span>
+          {issueNotice === "Invoice issued successfully." ? (
+            <>
+              {" "}
+              <span>Thanks for issuing this invoice.</span>
+            </>
+          ) : null}
         </p>
       ) : document.approval_status === "pending" && !adminIssueMismatch ? (
         <p className="sx-alert is-warning" role="status">
@@ -5400,14 +5567,28 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         warehouseId ||
         savedDocument?.warehouse_id ||
         savedDocument?.warehouse?.id;
-      const result = fallbackWarehouseId
-        ? await source.issue(companyId, id, fallbackWarehouseId)
-        : await source.issue(companyId, id);
-      if (result.responseStatus === 202 && expectsDirectIssue(role)) {
+      const attempt = await issueAndReconcile(
+        () =>
+          fallbackWarehouseId
+            ? source.issue(companyId, id, fallbackWarehouseId)
+            : source.issue(companyId, id),
+        (signal) => source.get(companyId, id, signal),
+      );
+      if (attempt.status === "unconfirmed") {
+        if (attempt.currentDocument) setSavedDocument(attempt.currentDocument);
+        setError(issueOutcomeError(attempt));
+        return;
+      }
+      if (attempt.status === "pending" && expectsDirectIssue(role)) {
         setError(unexpectedApprovalForDirectIssuer);
         return;
       }
-      navigate(`/invoices/${id}`);
+      navigate(`/invoices/${id}`, {
+        state:
+          attempt.status === "issued"
+            ? { issueNotice: "Invoice issued successfully." }
+            : null,
+      });
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -5568,7 +5749,11 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       label: "Customer Information",
       errors: customerErrorCount,
     },
-    { id: "ib-section-details", label: "Details", errors: detailsErrorCount },
+    {
+      id: "ib-section-details",
+      label: "Details",
+      errors: detailsErrorCount,
+    },
     {
       id: "ib-section-items",
       label: "Products & Services",
@@ -5610,7 +5795,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           <div className="sx-title-row">
             <h1 tabIndex={-1}>
               {id ? "Edit" : "Create"}{" "}
-              {documentTypeLabel(documentType).toLowerCase()}
+              {documentType === "sales_invoice"
+                ? "Tax Invoice"
+                : documentTypeLabel(documentType).toLowerCase()}
             </h1>
             {savedDocument ? (
               <StatusChip status={savedDocument.status} />
@@ -5694,7 +5881,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 </span>
                 <div>
                   <h2 id="ib-customer-title">Customer Information</h2>
-                  <p>Customer Name (as it will appear on the invoice)</p>
+                  <p>Customer Name (as it will appear on the invoice).</p>
                 </div>
                 {customerErrorCount > 0 ? (
                   <span className="ib-badge-error">
@@ -5705,7 +5892,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               <div className="ib-grid ib-grid-3">
                 <div className="sx-field ib-field ib-span-2 ib-party-field">
                   <div className="ib-party-field-heading">
-                    <label htmlFor="ib-party-search">Party</label>
+                    <label htmlFor="ib-party-search">Select Customer</label>
                     {can("party.manage", permissions) ? (
                       <button
                         type="button"
@@ -5736,6 +5923,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     <div className="ib-party-picker-control">
                       <input
                         id="ib-party-search"
+                        aria-label="Party"
                         ref={partySearchRef}
                         type="search"
                         role="combobox"
@@ -5755,7 +5943,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           partiesLoading || partyOutstandingStatus === "loading"
                         }
                         autoComplete="off"
-                        placeholder="Search customers"
+                        placeholder="Search customers by name, company, GSTIN, tags..."
                         required
                         value={
                           partyPickerOpen
@@ -5939,7 +6127,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     ) : null}
                   </div>
                   <small className="sx-field-hint">
-                    Search customers; outstanding appears beside each name.
+                    Search and select a customer to view their outstanding
+                    balance instantly.
                   </small>
                   {fieldErrors.party_id ? (
                     <small className="sx-field-error">
@@ -5948,14 +6137,15 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   ) : null}
                 </div>
                 <label className="sx-field ib-field">
-                  <span>Place of supply</span>
+                  <span>Place of Supply</span>
                   <input
+                    aria-label="Place of supply"
                     value={placeOfSupply}
                     onChange={(event) => {
                       setPlaceOfSupply(event.target.value);
                       setStale(Boolean(savedDocument));
                     }}
-                    placeholder="State code"
+                    placeholder="State"
                     required
                   />
                 </label>
@@ -5967,7 +6157,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                       : undefined
                   }
                 >
-                  <legend>Supply category</legend>
+                  <legend>Supply Category</legend>
                   <div className="ib-supply-options">
                     {(
                       [
@@ -6156,8 +6346,11 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   2
                 </span>
                 <div>
-                  <h2 id="ib-details-title">Invoice details</h2>
-                  <p>Document type, financial year, dates and reference.</p>
+                  <h2 id="ib-details-title">Invoice Details</h2>
+                  <p>
+                    Enter all essential invoice information, including document
+                    type, financial year, dates, and reference details.
+                  </p>
                 </div>
                 {detailsErrorCount > 0 ? (
                   <span className="ib-badge-error">
@@ -6167,7 +6360,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               </div>
               <div className="ib-grid ib-grid-3">
                 <label className="sx-field ib-field">
-                  <span>Document type</span>
+                  <span>Document Type</span>
                   <select
                     value={documentType}
                     disabled={Boolean(id)}
@@ -6186,8 +6379,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   </select>
                 </label>
                 <label className="sx-field ib-field">
-                  <span>Financial year</span>
+                  <span>Financial Year</span>
                   <select
+                    aria-label="Financial year"
                     value={financialYearId}
                     disabled={Boolean(id)}
                     onChange={(event) => {
@@ -6222,8 +6416,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   ) : null}
                 </label>
                 <label className="sx-field ib-field">
-                  <span>Copy</span>
+                  <span>Invoice Copy &amp; Duplicate</span>
                   <select
+                    aria-label="Copy"
                     value={copyType}
                     onChange={(event) => {
                       setCopyType(
@@ -6239,8 +6434,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   </select>
                 </label>
                 <label className="sx-field ib-field">
-                  <span>Document date</span>
+                  <span>Invoice Date</span>
                   <input
+                    aria-label="Document date"
                     type="date"
                     value={documentDate}
                     max={dueDate || undefined}
@@ -6252,8 +6448,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   />
                 </label>
                 <label className="sx-field ib-field">
-                  <span>Due date</span>
+                  <span>Due Date</span>
                   <input
+                    aria-label="Due date"
                     type="date"
                     min={documentDate}
                     value={dueDate}
@@ -6275,8 +6472,10 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   ) : null}
                 </label>
                 <label className="sx-field ib-field">
-                  <span>Reference</span>
+                  <span>Reference Details &amp; Additional Information</span>
                   <input
+                    aria-label="Reference"
+                    placeholder="e.g. PO Number, Order Number etc... (Optional)"
                     value={reference}
                     onChange={(event) => {
                       setReference(event.target.value);
@@ -6507,10 +6706,10 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                         ) : (
                           <>
                             <label className="ib-f ib-s5">
-                              <span>Item name</span>
+                              <span>Service Name</span>
                               <input
                                 aria-label="Item name"
-                                placeholder="e.g. Consulting services"
+                                placeholder="Enter Service Name"
                                 value={line.item_name}
                                 onChange={(event) =>
                                   updateLine(index, {
@@ -6590,7 +6789,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           ) : null}
                         </label>
                         <label className="ib-f ib-s2">
-                          <span>Unit price</span>
+                          <span>Selling Price</span>
                           <span className="ib-affix ib-affix-prefix">
                             <span className="ib-affix-mark" aria-hidden="true">
                               ₹
@@ -6615,7 +6814,10 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                         </label>
                         <label className="ib-f ib-s2">
                           <span>Discount</span>
-                          <span className="ib-affix ib-affix-suffix">
+                          <span className="ib-affix ib-affix-prefix">
+                            <span className="ib-affix-mark" aria-hidden="true">
+                              %
+                            </span>
                             <input
                               className="ib-numeric"
                               aria-label="Discount %"
@@ -6627,9 +6829,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                 })
                               }
                             />
-                            <span className="ib-affix-mark" aria-hidden="true">
-                              %
-                            </span>
                           </span>
                           {fieldErrors[`lines.${index}.discount_percent`] ? (
                             <small className="sx-field-error ib-error">
@@ -6638,7 +6837,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           ) : null}
                         </label>
                         <label className="ib-f ib-s2">
-                          <span>Tax rate</span>
+                          <span>Tax %</span>
                           <select
                             aria-label="Tax rate"
                             value={taxRateIdForLine(line)}
@@ -6650,7 +6849,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           >
                             <option value="">
                               {manualLine
-                                ? "Select tax rate (optional)"
+                                ? "Please Select"
                                 : "Use product default"}
                             </option>
                             {line.tax_rate_id &&
@@ -6691,7 +6890,10 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                             })
                           }
                         />
-                        <span>Unit price already includes tax</span>
+                        <span>
+                          Does the unit price already include tax? If yes,
+                          please tick this checkbox.
+                        </span>
                       </label>
 
                       {showTracking ? (
