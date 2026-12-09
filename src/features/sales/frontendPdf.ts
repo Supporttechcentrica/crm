@@ -658,8 +658,8 @@ const INVOICE_CSS = `
       .inv-terms .t { font-weight: 700; font-size: 12px; line-height: 16px; }
       .inv-terms .txt { margin-top: 3.9px; font-size: 10.8px; line-height: 12.5px; }
       .inv-terms .txt + .txt { margin-top: 12.5px; }
-      .inv-footer { position: fixed; left: 32px; bottom: 33px; z-index: 1; line-height: 13.2px; }
-      .inv-footer a { color: var(--red); text-decoration: underline; font-size: 12px; }
+      .inv-footer { position: fixed; left: 32px; bottom: 33px; z-index: 1; line-height: 13.2px; color: #667085; }
+      .inv-footer a { color: #667085; text-decoration: underline; font-size: 12px; }
       .inv-footer .pg { font-weight: 600; font-size: 11.8px; }
       .inv-footer .page-count::before { content: counter(page) " / " counter(pages); }
       .inv-footer .disclaimer { margin-top: 1px; font-size: 11.8px; font-weight: 400; }
