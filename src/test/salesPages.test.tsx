@@ -1428,7 +1428,9 @@ describe("sales screens", () => {
     confirmInvoiceIssue();
 
     expect(
-      await screen.findByText("Invoice issued successfully."),
+      await screen.findByText(
+        "Invoice successfully generated! Your billing process is complete.",
+      ),
     ).toBeVisible();
     expect(mocks.get).toHaveBeenCalledWith("C-1", draftDocument.id, undefined);
     await waitFor(() =>
@@ -1713,7 +1715,9 @@ describe("sales screens", () => {
     confirmInvoiceIssue();
 
     expect(
-      await screen.findByText("Invoice issued successfully."),
+      await screen.findByText(
+        "Invoice successfully generated! Your billing process is complete.",
+      ),
     ).toBeVisible();
     expect(mocks.issue).toHaveBeenCalledWith("C-1", draftDocument.id, "wh-1");
     expect(
@@ -2845,7 +2849,7 @@ describe("sales screens", () => {
     expect(within(summaryCard).getByText("₹ 424.80")).toBeVisible();
     expect(
       within(summaryCard).getByText(
-        "Live estimate updates as you edit. Save to apply changes and confirm server-calculated totals.",
+        "Please click Save draft to save the invoice details, or click Issue Invoice to proceed with invoice generation.",
       ),
     ).toBeVisible();
     expect(screen.queryByText("Out of date. Save to recalculate.")).toBeNull();

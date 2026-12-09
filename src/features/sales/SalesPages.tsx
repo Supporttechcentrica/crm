@@ -1755,7 +1755,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         setAdminIssueMismatchIds((current) => new Set(current).add(row.id));
         setIssueError(unexpectedApprovalForDirectIssuer);
       } else if (attempt.status === "issued") {
-        setIssueNotice("Invoice issued successfully.");
+        setIssueNotice(
+          "Invoice successfully generated! Your billing process is complete.",
+        );
       } else if (attempt.approvalId) {
         setIssueNotice(
           `Issue request #${attempt.approvalId} submitted; this invoice is pending approval.`,
@@ -1966,7 +1968,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       <MockModeBanner />
 
       {showInvoiceOverview ? (
-        <section className="invoice-stats" aria-label="Invoice summary">
+        <section className="invoice-stats" aria-label="Invoice Summary">
           {statCards.map((card) => {
             const trend = card.trend;
             const good =
@@ -2045,7 +2047,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           <input
             className="finance-control"
             type="search"
-            placeholder="Search by number or customer"
+            placeholder="Search by transaction, customers, invoice etc."
             aria-label="Search invoices"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -2206,9 +2208,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
 
       <div className="invoice-list-meta">
         <p aria-live="polite">
-          {shownRows.length}{" "}
-          {typeParam === "sales_invoice" ? "invoices" : "documents"} on this
-          page
+          {typeParam === "sales_invoice"
+            ? `${shownRows.length} Invoices Displayed Below`
+            : `${shownRows.length} documents on this page`}
         </p>
         <div className="invoice-list-meta-actions">
           <span>
@@ -2228,7 +2230,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
         {issueNotice ? (
           <p className="invoice-action-notice" role="status">
             <span>{issueNotice}</span>
-            {issueNotice === "Invoice issued successfully." ? (
+            {issueNotice ===
+            "Invoice successfully generated! Your billing process is complete." ? (
               <>
                 {" "}
                 <span>Thanks for issuing this invoice.</span>
@@ -2339,13 +2342,13 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           <table className="invoice-table finance-table">
             <thead>
               <tr>
-                <th scope="col">Document Number</th>
-                <th scope="col">Customer</th>
-                <th scope="col">Date</th>
+                <th scope="col">Invoice Number</th>
+                <th scope="col">Customer Name</th>
+                <th scope="col">Invoice Date</th>
                 {showColumn("due_date") ? <th scope="col">Due Date</th> : null}
                 {showColumn("amount") ? (
                   <th scope="col" className="is-numeric">
-                    Amount
+                    Total Amount
                   </th>
                 ) : null}
                 {showColumn("paid") ? (
@@ -3912,7 +3915,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         setAdminIssueMismatch(true);
         setIssueError(unexpectedApprovalForDirectIssuer);
       } else if (attempt.status === "issued") {
-        setIssueNotice("Invoice issued successfully.");
+        setIssueNotice(
+          "Invoice successfully generated! Your billing process is complete.",
+        );
       } else if (attempt.approvalId) {
         setIssueNotice(
           `Issue request #${attempt.approvalId} submitted; this invoice is pending approval.`,
@@ -4242,7 +4247,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       {issueNotice ? (
         <p className="sx-alert is-warning" role="status">
           <span>{issueNotice}</span>
-          {issueNotice === "Invoice issued successfully." ? (
+          {issueNotice ===
+          "Invoice successfully generated! Your billing process is complete." ? (
             <>
               {" "}
               <span>Thanks for issuing this invoice.</span>
@@ -4460,7 +4466,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         </div>
         <aside className="sx-detail-side">
           <div className="sx-card sx-totals invoice-summary-card">
-            <h2>Invoice summary</h2>
+            <h2>Invoice Summary</h2>
             {totalRows.map((total) => (
               <div className="sx-totals-row" key={total.label}>
                 <span>{total.label}</span>
@@ -5586,7 +5592,10 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       navigate(`/invoices/${id}`, {
         state:
           attempt.status === "issued"
-            ? { issueNotice: "Invoice issued successfully." }
+            ? {
+                issueNotice:
+                  "Invoice successfully generated! Your billing process is complete.",
+              }
             : null,
       });
     } catch (caught) {
@@ -7096,7 +7105,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               </dl>
             </div>
             <div className="sx-card sx-totals invoice-summary-card ib-summary">
-              <h2>Invoice summary</h2>
+              <h2>Invoice Summary</h2>
               {summaryRows.map((total) => (
                 <div className="sx-totals-row" key={total.label}>
                   <span>{total.label}</span>
@@ -7118,7 +7127,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               {showLiveEstimate ? (
                 <p className="sx-field-hint" role="status">
                   {liveAmountEstimate
-                    ? "Live estimate updates as you edit. Save to apply changes and confirm server-calculated totals."
+                    ? "Please click Save draft to save the invoice details, or click Issue Invoice to proceed with invoice generation."
                     : taxRateResult?.error
                       ? "Tax rates could not be loaded, so a complete estimate cannot be shown."
                       : hasUnavailableTaxRate
@@ -7160,7 +7169,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               disabled={busy}
               onClick={() => void saveDraft()}
             >
-              {savedDocument ? "Save changes" : "Save draft"}
+              {savedDocument ? "Save changes" : "Save"}
             </button>
             {savedDocument ? (
               <button

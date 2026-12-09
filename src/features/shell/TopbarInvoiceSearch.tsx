@@ -233,7 +233,7 @@ export function TopbarInvoiceSearch({
           aria-controls={`${inputId}-results`}
           aria-expanded={normalizedQuery.length >= 2 && currentState !== null}
           value={query}
-          placeholder="Search invoices, customers, vendors…"
+          placeholder="Search by transaction, customers, invoice etc."
           autoComplete="off"
           onChange={(event) => setQuery(event.target.value)}
         />
