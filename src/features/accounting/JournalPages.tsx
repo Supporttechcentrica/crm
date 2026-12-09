@@ -198,18 +198,6 @@ function fullDateTime(value?: string | null): string {
 }
 
 /* Display-only helpers (new design) */
-function initials(name?: string | null): string {
-  if (!name) return "–";
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() ?? "")
-      .join("") || "–"
-  );
-}
-
 function isZeroAmount(value: unknown): boolean {
   return Number.parseFloat(String(value ?? "")) === 0;
 }
@@ -1005,20 +993,7 @@ function JournalListRow({
         </td>
       ) : null}
       {showColumn("status") ? <td>{statusChip(entry.status)}</td> : null}
-      {showColumn("created_by") ? (
-        <td>
-          {entry.creator?.name ? (
-            <span className="jv-user">
-              <span className="jv-avatar" aria-hidden="true">
-                {initials(entry.creator.name)}
-              </span>
-              {entry.creator.name}
-            </span>
-          ) : (
-            "—"
-          )}
-        </td>
-      ) : null}
+      {showColumn("created_by") ? <td>{entry.creator?.name || "—"}</td> : null}
       {showColumn("issued_at") ? (
         <td>
           {posted.time ? (

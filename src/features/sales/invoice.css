@@ -240,9 +240,9 @@
 }
 
 .invoice-number-link {
-  color: var(--color-accent-strong);
+  color: #4338ca;
   font-family: var(--app-font);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;

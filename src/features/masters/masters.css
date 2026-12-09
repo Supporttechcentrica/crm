@@ -2393,6 +2393,8 @@
 }
 .party-number-cell {
   display: inline-block;
+  color: #4338ca;
+  font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
 }

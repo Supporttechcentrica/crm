@@ -719,16 +719,6 @@
   min-width: 990px;
 }
 
-.jv-list-table .jv-user {
-  gap: 10px;
-}
-
-.jv-list-table .jv-avatar {
-  width: 32px;
-  height: 32px;
-  font-size: 12px;
-}
-
 .jv-list-table .jv-name-cell {
   width: 13rem;
   max-width: 13rem;
@@ -770,15 +760,15 @@
 }
 
 .jv-docno {
-  color: var(--jv-brand);
+  color: #4338ca;
   font-family: var(--jv-mono);
-  font-size: 0.78rem;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 
 .jv-list-table .jv-docno {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .jv-clickable-row:hover .jv-docno {
@@ -786,7 +776,7 @@
 }
 
 .jv-docno.is-draft {
-  color: var(--jv-muted);
+  color: #4338ca;
   font-family: inherit;
   font-weight: 500;
 }
@@ -837,24 +827,6 @@
 
 .jv-list-table .jv-datetime small {
   font-size: 12.2px;
-}
-
-.jv-user {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.jv-avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 50%;
-  color: var(--jv-brand);
-  background: color-mix(in srgb, var(--jv-brand) 12%, var(--jv-surface));
-  font-size: 0.58rem;
-  font-weight: 700;
 }
 
 .jv-truncated {

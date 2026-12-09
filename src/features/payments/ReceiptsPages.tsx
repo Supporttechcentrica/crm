@@ -123,7 +123,7 @@ function AllocationMeter(props: { allocated: string; total: string }) {
   );
 }
 
-// Display only: avatar initials + a stable hue per customer name.
+// Display only: initials and stable hues for party picker accents.
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
@@ -587,7 +587,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                   <tbody>
                     {pageRows.map((row) => {
                       const hasAdvance = safeCompare(row.advance, "0") > 0;
-                      const hue = nameHue(row.customer);
                       return (
                         <tr
                           key={row.id}
@@ -612,18 +611,9 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                             {formatFinanceTableDate(row.date)}
                           </td>
                           <td>
-                            <div className="receipt-customer-cell">
-                              <span
-                                className="receipt-avatar"
-                                style={{ "--h": hue } as CSSProperties}
-                                aria-hidden="true"
-                              >
-                                {initials(row.customer)}
-                              </span>
-                              <span className="receipt-customer-name">
-                                {row.customer}
-                              </span>
-                            </div>
+                            <span className="receipt-customer-name">
+                              {row.customer}
+                            </span>
                           </td>
                           {showColumn("method") ? (
                             <td>
