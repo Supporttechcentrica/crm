@@ -2248,6 +2248,10 @@
   text-align: center;
 }
 
+.sx-invoice-issuance-message {
+  font-size: 13px;
+}
+
 .invoice-list-page .sx-modal-actions,
 .sx .sx-modal-actions {
   justify-content: center;

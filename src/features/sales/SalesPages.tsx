@@ -572,6 +572,20 @@ function CancellationConfirmationMessage({
   );
 }
 
+function InvoiceIssuanceConfirmationMessage() {
+  return (
+    <span className="sx-invoice-issuance-message">
+      Once issued, this invoice will receive a permanent invoice number, and the
+      corresponding accounting entries will be posted. The invoice will be
+      locked against further editing, and its assigned number cannot be reused.
+      Any corrections will require issuing a Credit Note.
+      <br />
+      <br />
+      Would you like to proceed with issuing this invoice?
+    </span>
+  );
+}
+
 function SalesConfirmationDialog({
   title,
   description,
@@ -584,7 +598,7 @@ function SalesConfirmationDialog({
   onConfirm,
 }: {
   title: string;
-  description: string;
+  description: ReactNode;
   cancelLabel: string;
   confirmLabel: string;
   busyLabel: string;
@@ -2770,8 +2784,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       ) : null}
       {invoiceToIssue ? (
         <SalesConfirmationDialog
-          title="Issue this invoice?"
-          description="Issuing assigns a permanent number, posts accounting entries, and locks this invoice. The number cannot be reused; corrections require a credit note."
+          title="Confirm Invoice Issuance?"
+          description={<InvoiceIssuanceConfirmationMessage />}
           cancelLabel="Keep draft"
           confirmLabel="Issue Invoice"
           busyLabel="Issuing…"
@@ -4536,13 +4550,15 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         <SalesConfirmationDialog
           title={
             document.document_type === "sales_invoice"
-              ? "Issue this invoice?"
+              ? "Confirm Invoice Issuance?"
               : "Issue this document?"
           }
           description={
-            document.document_type === "sales_invoice"
-              ? "Issuing assigns a permanent number, posts accounting entries, and locks this invoice. The number cannot be reused; corrections require a credit note."
-              : "Issuing assigns a permanent number, posts accounting entries, and locks this document. The number cannot be reused."
+            document.document_type === "sales_invoice" ? (
+              <InvoiceIssuanceConfirmationMessage />
+            ) : (
+              "Issuing assigns a permanent number, posts accounting entries, and locks this document. The number cannot be reused."
+            )
           }
           cancelLabel="Keep draft"
           confirmLabel={
@@ -7199,13 +7215,15 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         <SalesConfirmationDialog
           title={
             documentType === "sales_invoice"
-              ? "Issue this invoice?"
+              ? "Confirm Invoice Issuance?"
               : "Issue this document?"
           }
           description={
-            documentType === "sales_invoice"
-              ? "Issuing assigns a permanent number, posts accounting entries, and locks this invoice. The number cannot be reused; corrections require a credit note."
-              : "Issuing assigns a permanent number, posts accounting entries, and locks this document. The number cannot be reused."
+            documentType === "sales_invoice" ? (
+              <InvoiceIssuanceConfirmationMessage />
+            ) : (
+              "Issuing assigns a permanent number, posts accounting entries, and locks this document. The number cannot be reused."
+            )
           }
           cancelLabel="Keep draft"
           confirmLabel={
