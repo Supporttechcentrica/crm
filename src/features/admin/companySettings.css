@@ -180,6 +180,17 @@
   background: var(--cs-lilac);
 }
 
+.company-settings-create-button.is-cancel {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
+.company-settings-create-button.is-cancel:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
 .company-settings-nav {
   position: sticky;
   top: 8px;

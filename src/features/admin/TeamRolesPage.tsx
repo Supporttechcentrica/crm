@@ -545,6 +545,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
             <div className="form-actions">
               <button
                 type="button"
+                className="danger-button"
                 onClick={() => {
                   setDialog(null);
                   setMutationError(null);

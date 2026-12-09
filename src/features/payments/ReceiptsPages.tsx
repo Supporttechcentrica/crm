@@ -1463,7 +1463,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
             <div className="receipt-allocation-actions">
               <button
                 type="button"
-                className="ghost-button"
+                className="danger-button"
                 onClick={() => setAllocateOpen(false)}
               >
                 Cancel
@@ -2976,13 +2976,13 @@ export function ReceiptFormPage({
               {onCancel ? (
                 <button
                   type="button"
-                  className="secondary-button"
+                  className="danger-button"
                   onClick={onCancel}
                 >
                   Cancel
                 </button>
               ) : (
-                <Link className="secondary-button" to="/money/receipts">
+                <Link className="danger-button" to="/money/receipts">
                   Cancel
                 </Link>
               )}
@@ -3093,7 +3093,7 @@ export function ReceiptFormPage({
               <button
                 ref={confirmCancelRef}
                 type="button"
-                className="ghost-button"
+                className="danger-button"
                 onClick={() => setConfirm(false)}
               >
                 Cancel

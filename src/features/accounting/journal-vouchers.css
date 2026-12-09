@@ -1704,7 +1704,7 @@
   padding: 0;
   border: 0;
   border-radius: 6px;
-  color: var(--jv-muted);
+  color: var(--jv-brand);
   background: transparent;
   cursor: pointer;
   transition:
@@ -1713,8 +1713,12 @@
 }
 
 .journal-vouchers .jv-icon-button:hover:not(:disabled) {
-  color: var(--jv-ink);
+  color: var(--jv-brand);
   background: var(--jv-soft);
+}
+
+.journal-vouchers .jv-icon-button.is-danger {
+  color: var(--jv-bad);
 }
 
 .journal-vouchers .jv-icon-button.is-danger:hover:not(:disabled) {

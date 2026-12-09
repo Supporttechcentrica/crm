@@ -503,7 +503,7 @@ function JournalsPanel({ manage }: { manage: boolean }) {
               <div className="system-dialog-actions">
                 <button
                   type="button"
-                  className="secondary-button"
+                  className="danger-button"
                   onClick={() => setNewOpen(false)}
                 >
                   Cancel

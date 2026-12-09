@@ -2213,7 +2213,7 @@ export function JournalFormPage({
             ) : null}
             <button
               type="button"
-              className="secondary-button"
+              className="danger-button"
               onClick={cancel}
               disabled={busy}
             >
@@ -3701,7 +3701,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                         </button>
                         <button
                           type="button"
-                          className="secondary-button"
+                          className="danger-button"
                           onClick={() => setEditingDocument(null)}
                           disabled={documentsBusy}
                         >

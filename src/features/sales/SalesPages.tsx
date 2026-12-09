@@ -630,7 +630,7 @@ function SalesConfirmationDialog({
         <div className="sx-modal-actions">
           <button
             type="button"
-            className="sx-btn sx-btn-secondary"
+            className="sx-btn sx-btn-danger-ghost"
             disabled={busy}
             autoFocus
             onClick={onCancel}
@@ -6261,7 +6261,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     </span>
                   </div>
                   <div className="ib-party-balance">
-                    <span>Outstanding as of invoice date</span>
+                    <span>Outstanding Balance</span>
                     <strong>
                       {partyOutstandingStatus === "ready" &&
                       selectedPartyOutstanding !== undefined
@@ -7170,7 +7170,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           <div className="sx-action-bar-right">
             <button
               type="button"
-              className="sx-btn sx-btn-ghost"
+              className="sx-btn sx-btn-danger-ghost"
               onClick={() => navigate(listPath)}
             >
               Cancel

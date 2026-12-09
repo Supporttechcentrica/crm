@@ -618,7 +618,11 @@ export function CompanySettingsPage({
           </div>
           <button
             type="button"
-            className="secondary-button company-settings-create-button"
+            className={
+              showNewCompanyForm
+                ? "danger-button company-settings-create-button is-cancel"
+                : "secondary-button company-settings-create-button"
+            }
             onClick={() => {
               setShowNewCompanyForm((current) => !current);
               setNewCompanyError("");

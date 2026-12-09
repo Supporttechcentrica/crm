@@ -831,6 +831,7 @@ export function PartyDocumentsSection({
                               {rowActions.dispute ? (
                                 <button
                                   type="button"
+                                  className="danger-button"
                                   onClick={() =>
                                     openPanel({
                                       kind: "reason",
