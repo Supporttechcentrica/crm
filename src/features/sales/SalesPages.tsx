@@ -4332,7 +4332,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   </dd>
                 </div>
                 <div>
-                  <dt>Place of supply</dt>
+                  <dt>Place of Supply</dt>
                   <dd>{document.place_of_supply ?? "—"}</dd>
                 </div>
                 <div>
@@ -4342,7 +4342,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                   </dd>
                 </div>
                 <div>
-                  <dt>Financial year</dt>
+                  <dt>Financial Year</dt>
                   <dd>{document.financial_year_id ?? "—"}</dd>
                 </div>
                 {document.reference ? (
@@ -5762,7 +5762,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     },
     {
       id: "ib-section-additional",
-      label: "Additional info",
+      label: "Additional Info",
       errors: additionalErrorCount,
     },
   ];
@@ -5861,7 +5861,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           No OPEN financial year is available. Create or open a financial year
           before saving.{" "}
           {can("financial_year.manage", permissions) ? (
-            <Link to="/admin/financial-years">Manage financial years</Link>
+            <Link to="/admin/financial-years">Manage financial Years</Link>
           ) : (
             "Ask a company administrator to create or open one."
           )}
@@ -5897,12 +5897,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                       <button
                         type="button"
                         className="ib-create-customer"
+                        aria-label="Create customer"
                         onClick={() => {
                           setPartyPickerOpen(false);
                           setCustomerDrawerOpen(true);
                         }}
                       >
-                        Create customer
+                        Create Customer
                       </button>
                     ) : null}
                   </div>
@@ -6139,7 +6140,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 <label className="sx-field ib-field">
                   <span>Place of Supply</span>
                   <input
-                    aria-label="Place of supply"
+                    aria-label="Place of Supply"
                     value={placeOfSupply}
                     onChange={(event) => {
                       setPlaceOfSupply(event.target.value);
@@ -6254,13 +6255,13 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   {selectedParty.state_code &&
                   placeOfSupply === selectedParty.state_code ? (
                     <span className="ib-party-note">
-                      Place of supply filled from customer
+                      Place of Supply filled from Customer
                     </span>
                   ) : null}
                 </div>
               ) : (
                 <p className="ib-hint">
-                  Choose a customer to fill in the place of supply.
+                  Choose a customer to fill in the place of Supply.
                 </p>
               )}
               {selectedParty && partyOutstandingStatus === "error" ? (
@@ -6381,7 +6382,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 <label className="sx-field ib-field">
                   <span>Financial Year</span>
                   <select
-                    aria-label="Financial year"
+                    aria-label="Financial Year"
                     value={financialYearId}
                     disabled={Boolean(id)}
                     onChange={(event) => {
@@ -7016,7 +7017,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   4
                 </span>
                 <div>
-                  <h2>Additional information</h2>
+                  <h2>Additional Information</h2>
                   <p>
                     {isSalesDocumentCreationType(documentType)
                       ? "Notes and terms and conditions printed on the document."
@@ -7085,11 +7086,11 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   <dd>{dueDate ? formatDisplayDate(dueDate) : "—"}</dd>
                 </div>
                 <div>
-                  <dt>Place of supply</dt>
+                  <dt>Place of Supply</dt>
                   <dd>{placeOfSupply || "—"}</dd>
                 </div>
                 <div>
-                  <dt>Financial year</dt>
+                  <dt>Financial Year</dt>
                   <dd>{selectedYear?.name ?? selectedYear?.id ?? "—"}</dd>
                 </div>
               </dl>
