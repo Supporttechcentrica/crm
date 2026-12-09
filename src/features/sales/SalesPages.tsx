@@ -32,6 +32,7 @@ import {
 import { can, type Permission } from "../../shared/permissions";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import { PartyCreateDrawer } from "../masters/PartyPages";
+import { getFinancialYearsDataSource } from "../admin/financialYearsDataSource";
 import {
   getPaymentDataSource,
   type OutstandingRow,
@@ -3666,6 +3667,11 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const navigate = useNavigate();
   const location = useLocation();
   const [document, setDocument] = useState<SalesDocument | null>(null);
+  const [financialYearsResult, setFinancialYearsResult] = useState<{
+    companyId: string;
+    years?: Array<{ id: string; name: string }>;
+    error?: string;
+  } | null>(null);
   const [emailOpen, setEmailOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [whatsappPhone, setWhatsappPhone] = useState("");
@@ -3697,6 +3703,10 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
   const requestKey = JSON.stringify([companyId, id ?? null]);
   const error = requestError?.key === requestKey ? requestError.message : "";
   const loading = settledRequestKey !== requestKey;
+  const financialYearId = document?.financial_year_id;
+  const embeddedFinancialYearName = objectRecord(
+    document?.financial_year,
+  )?.name;
 
   useEffect(() => {
     if (!id) return;
@@ -3723,6 +3733,40 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       });
     return () => controller.abort();
   }, [companyId, id, requestKey]);
+
+  useEffect(() => {
+    if (
+      !financialYearId ||
+      (typeof embeddedFinancialYearName === "string" &&
+        embeddedFinancialYearName.trim())
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    void getFinancialYearsDataSource()
+      .then((source) => source.list(companyId, controller.signal))
+      .then((years) => {
+        if (!controller.signal.aborted) {
+          setFinancialYearsResult({
+            companyId,
+            years: years.map(({ id: yearId, name }) => ({
+              id: yearId,
+              name,
+            })),
+          });
+        }
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted) {
+          setFinancialYearsResult({
+            companyId,
+            error: errorText(caught),
+          });
+        }
+      });
+    return () => controller.abort();
+  }, [companyId, financialYearId, embeddedFinancialYearName]);
 
   useEffect(() => {
     const onDocumentUpdated = (event: Event) => {
@@ -4008,6 +4052,15 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       ? "Pending Approval"
       : "Draft");
   const partyName = document.party?.display_name ?? document.party_id;
+  const financialYearName =
+    (typeof embeddedFinancialYearName === "string"
+      ? embeddedFinancialYearName.trim()
+      : "") ||
+    (financialYearsResult?.companyId === companyId
+      ? financialYearsResult.years?.find(
+          (year) => year.id === document.financial_year_id,
+        )?.name
+      : undefined);
   const { rows: totalRows, grandTotal: headlineTotal } =
     invoiceSummary(document);
   const paidAmount = document.paid_amount ?? "0.00";
@@ -4318,7 +4371,16 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 </div>
                 <div>
                   <dt>Financial Year</dt>
-                  <dd>{document.financial_year_id ?? "—"}</dd>
+                  <dd>
+                    {financialYearName ?? document.financial_year_id ?? "—"}
+                  </dd>
+                  {financialYearsResult?.companyId === companyId &&
+                  financialYearsResult.error ? (
+                    <small role="alert">
+                      Could not load the financial year name:{" "}
+                      {financialYearsResult.error}
+                    </small>
+                  ) : null}
                 </div>
                 {document.reference ? (
                   <div>

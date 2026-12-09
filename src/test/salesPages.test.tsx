@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   convert: vi.fn(),
   cancel: vi.fn(),
   listOpenFinancialYears: vi.fn(),
+  listFinancialYears: vi.fn(),
   listWarehouses: vi.fn(),
   listProducts: vi.fn(),
   listVariants: vi.fn(),
@@ -87,6 +88,12 @@ vi.mock("../features/sales/salesDataSource", async () => {
     newIdempotencyKey: vi.fn(() => `key000000${++mocks.keyCounter}`),
   };
 });
+
+vi.mock("../features/admin/financialYearsDataSource", () => ({
+  getFinancialYearsDataSource: vi.fn(async () => ({
+    list: mocks.listFinancialYears,
+  })),
+}));
 
 it("surfaces party lookup failures in the builder", async () => {
   mocks.partyList.mockRejectedValueOnce(new Error("Party service unavailable"));
@@ -359,6 +366,7 @@ beforeEach(() => {
     mocks.convert,
     mocks.cancel,
     mocks.listOpenFinancialYears,
+    mocks.listFinancialYears,
     mocks.listWarehouses,
     mocks.listProducts,
     mocks.listVariants,
@@ -385,6 +393,7 @@ beforeEach(() => {
     prev_cursor: null,
   });
   mocks.get.mockResolvedValue(issuedDocument);
+  mocks.listFinancialYears.mockResolvedValue([{ id: "fy-1", name: "2026-27" }]);
   mocks.shares.mockResolvedValue({
     data: [],
     next_cursor: null,
@@ -1609,6 +1618,14 @@ describe("sales screens", () => {
     expect(screen.getByRole("button", { name: "View document" })).toBeVisible();
     expect(mocks.listProducts).not.toHaveBeenCalled();
     expect(mocks.listVariants).not.toHaveBeenCalled();
+  });
+
+  it("shows a financial year name instead of its id", async () => {
+    mocks.get.mockResolvedValue(issuedDocument);
+    renderDetail(["sales.view"]);
+
+    expect(await screen.findByText("2026-27")).toBeVisible();
+    expect(screen.queryByText("fy-1")).not.toBeInTheDocument();
   });
 
   it("renders server detail totals and offers invoice edit controls", async () => {
