@@ -411,7 +411,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
             </button>
             <button
               type="button"
-              className="danger-button"
+              className="cancel-button"
               onClick={cancelForm}
             >
               Cancel
@@ -557,7 +557,7 @@ export function ReferenceDataPage({ permissions, companyId }: Props) {
             <div className="system-dialog-actions">
               <button
                 type="button"
-                className="danger-button"
+                className="cancel-button"
                 onClick={() => setConfirmRow(null)}
               >
                 Cancel

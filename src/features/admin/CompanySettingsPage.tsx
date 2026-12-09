@@ -620,7 +620,7 @@ export function CompanySettingsPage({
             type="button"
             className={
               showNewCompanyForm
-                ? "danger-button company-settings-create-button is-cancel"
+                ? "cancel-button company-settings-create-button is-cancel"
                 : "secondary-button company-settings-create-button"
             }
             onClick={() => {

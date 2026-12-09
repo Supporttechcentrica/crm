@@ -13,6 +13,7 @@ import { ApiError } from "../../shared/api/httpClient";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { formatIndianRupees } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
+import { FinancePagination } from "../../shared/components/FinancePagination";
 import type { Party } from "./types";
 import {
   getPartyDocumentsDataSource,
@@ -231,8 +232,8 @@ export function PartyDocumentsSection({
   const [localSummary, setLocalSummary] = useState<PendingSummary | null>(null);
   const [documents, setDocuments] = useState<PartyDocument[]>([]);
   const [logs, setLogs] = useState<DocumentLog[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [lastPage, setLastPage] = useState(1);
   const [filters, setFilters] = useState(initialFilters);
   const [loading, setLoading] = useState(true);
@@ -291,22 +292,24 @@ export function PartyDocumentsSection({
         if (hasControlledSummary) {
           const result = await api.list(
             party.id,
-            { ...filters, page, per_page: 10 },
+            { ...filters, page, per_page: pageSize },
             signal,
           );
           if (signal.aborted) return;
           setDocuments(result.data);
-          setTotal(result.total);
           setLastPage(result.last_page);
         } else {
           const [nextSummary, result] = await Promise.all([
             api.summary(party.id, signal),
-            api.list(party.id, { ...filters, page, per_page: 10 }, signal),
+            api.list(
+              party.id,
+              { ...filters, page, per_page: pageSize },
+              signal,
+            ),
           ]);
           if (signal.aborted) return;
           setLocalSummary(nextSummary);
           setDocuments(result.data);
-          setTotal(result.total);
           setLastPage(result.last_page);
         }
       } catch (caught) {
@@ -315,7 +318,7 @@ export function PartyDocumentsSection({
         if (!signal.aborted) setLoading(false);
       }
     },
-    [api, filters, hasControlledSummary, page, party.id],
+    [api, filters, hasControlledSummary, page, pageSize, party.id],
   );
 
   useEffect(() => {
@@ -846,6 +849,7 @@ export function PartyDocumentsSection({
                               {rowActions.cancel ? (
                                 <button
                                   type="button"
+                                  className="cancel-button"
                                   onClick={() =>
                                     openPanel({
                                       kind: "reason",
@@ -871,32 +875,21 @@ export function PartyDocumentsSection({
                   </tbody>
                 </table>
               </div>
-              <div className="party-documents-pagination">
-                <span>
-                  {total} {total === 1 ? "document" : "documents"}
-                </span>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((value) => Math.max(1, value - 1))}
-                >
-                  Previous
-                </button>
-                <span>
-                  Page {page} of {lastPage}
-                </span>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={page >= lastPage}
-                  onClick={() =>
-                    setPage((value) => Math.min(lastPage, value + 1))
-                  }
-                >
-                  Next
-                </button>
-              </div>
+              <FinancePagination
+                page={page}
+                pageSize={pageSize}
+                itemCount={documents.length}
+                itemLabel="documents"
+                itemLabelSingular="document"
+                canPrevious={page > 1}
+                canNext={page < lastPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
+                onPrevious={() => setPage((value) => Math.max(1, value - 1))}
+                onNext={() => setPage((value) => Math.min(lastPage, value + 1))}
+              />
             </>
           )}
         </>

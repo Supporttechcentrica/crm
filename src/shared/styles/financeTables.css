@@ -219,34 +219,69 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 4px 0;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
+  box-shadow: 0 2px 6px rgb(16 24 40 / 4%);
 }
 
 .finance-pagination p {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
   margin: 0;
-}
-
-.finance-pagination select,
-.finance-pagination > button,
-.finance-page-controls button,
-.invoice-page-controls button {
-  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .finance-pagination label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.finance-page-controls,
-.invoice-page-controls {
+.finance-pagination select.finance-control {
+  min-width: 76px;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 10px;
+}
+
+.finance-page-controls {
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+
+.finance-page-controls {
+  margin-left: auto;
+}
+
+.finance-page-controls button {
+  min-height: 46px;
   gap: 8px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.finance-page-controls button svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
 }
 
 .invoice-list-page .finance-pagination,
@@ -255,18 +290,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 14px 16px;
 }
 
 .invoice-list-page .finance-pagination select {
-  min-height: 34px;
-}
-
-.invoice-list-page
-  .finance-pagination
-  .invoice-page-controls
-  .secondary-button {
-  min-height: 34px;
+  min-height: 46px;
 }
 
 .finance-empty-state {
@@ -320,14 +348,18 @@
 }
 
 @media (max-width: 760px) {
-  .invoice-list-page .finance-pagination,
-  .party-list-page .finance-pagination,
-  .receipt-list-card .finance-pagination {
+  .finance-pagination {
     justify-content: center;
   }
 
-  .finance-pagination p {
+  .finance-pagination > p {
     flex-basis: 100%;
     text-align: center;
+  }
+
+  .finance-page-controls {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
   }
 }

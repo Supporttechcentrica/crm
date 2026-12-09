@@ -16,6 +16,7 @@ import {
 import { ApiError } from "../../shared/api/httpClient";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { can, type Permission } from "../../shared/permissions";
+import { FinancePagination } from "../../shared/components/FinancePagination";
 import {
   getGstDetails,
   getPartyDataSource,
@@ -1078,24 +1079,6 @@ export function PartyListPage({
               <option value="archived">Archived</option>
             </select>
           </label>
-          <label>
-            <span>Rows per page</span>
-            <select
-              className="finance-control"
-              value={perPage}
-              onChange={(event) => {
-                setPerPage(Number(event.target.value));
-                setPage(1);
-                setFilter("per_page", event.target.value);
-              }}
-            >
-              {[25, 50, 100].map((count) => (
-                <option key={count} value={count}>
-                  {count}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
       </div>
       {search.length === 1 ? (
@@ -1353,34 +1336,29 @@ export function PartyListPage({
           </div>
         ) : null}
         {!loading && !error ? (
-          <nav
-            className="pagination finance-pagination"
-            aria-label="Party pagination"
-          >
-            <p>
-              Showing {total === 0 ? 0 : (page - 1) * perPage + 1}-
-              {Math.min(page * perPage, total)} of {total}
-            </p>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={page === 1}
-              onClick={() => setPage((value) => Math.max(1, value - 1))}
-            >
-              Previous
-            </button>
-            <span>
-              Page {page} of {lastPage}
-            </span>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={page === lastPage}
-              onClick={() => setPage((value) => Math.min(lastPage, value + 1))}
-            >
-              Next
-            </button>
-          </nav>
+          <FinancePagination
+            page={page}
+            pageSize={perPage}
+            pageSizes={[25, 50, 100]}
+            itemCount={rows.length}
+            itemLabel={
+              partyType === "customer"
+                ? "customers"
+                : partyType === "vendor"
+                  ? "vendors"
+                  : "parties"
+            }
+            itemLabelSingular={partyType ?? "party"}
+            canPrevious={page > 1}
+            canNext={page < lastPage}
+            onPageSizeChange={(size) => {
+              setPerPage(size);
+              setPage(1);
+              setFilter("per_page", String(size));
+            }}
+            onPrevious={() => setPage((value) => Math.max(1, value - 1))}
+            onNext={() => setPage((value) => Math.min(lastPage, value + 1))}
+          />
         ) : null}
       </div>
       {createDrawerType ? (
@@ -1417,7 +1395,7 @@ export function PartyListPage({
             <div className="system-dialog-actions">
               <button
                 type="button"
-                className="secondary-button danger-button"
+                className="cancel-button"
                 disabled={deleteBusy}
                 onClick={() => setDeleteTarget(null)}
               >
@@ -2239,7 +2217,7 @@ export function PartyFormPage({
         <div className="form-actions party-form-actions">
           <button
             type="button"
-            className="secondary-button danger-button"
+            className="cancel-button"
             onClick={() => (onCancel ? onCancel() : navigate(-1))}
           >
             Cancel
@@ -2531,7 +2509,7 @@ function CustomerSecurityAdvanceCard({
           <div className="party-security-advance-actions">
             <button
               type="button"
-              className="secondary-button danger-button"
+              className="cancel-button"
               disabled={busy}
               onClick={cancelEdit}
             >
@@ -2563,7 +2541,7 @@ function CustomerSecurityAdvanceCard({
             <div className="system-dialog-actions">
               <button
                 type="button"
-                className="secondary-button danger-button"
+                className="cancel-button"
                 disabled={busy}
                 onClick={() => setConfirmDelete(false)}
               >
@@ -3255,7 +3233,7 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             <div className="system-dialog-actions">
               <button
                 type="button"
-                className="secondary-button danger-button"
+                className="cancel-button"
                 disabled={statusBusy}
                 onClick={() => setConfirm(false)}
               >
@@ -3301,7 +3279,7 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             <div className="system-dialog-actions">
               <button
                 type="button"
-                className="secondary-button danger-button"
+                className="cancel-button"
                 disabled={deleteBusy}
                 onClick={() => setDeleteConfirmRole(null)}
               >

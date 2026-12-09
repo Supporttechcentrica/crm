@@ -1584,14 +1584,6 @@
   opacity: 0.6;
 }
 
-.receipt-list-footer {
-  padding: 12px 18px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-muted);
-  background: var(--color-surface-muted);
-  font-size: 12px;
-}
-
 /* ---------- Empty state ---------- */
 .receipt-empty {
   padding: 56px 20px;

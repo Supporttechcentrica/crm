@@ -1066,11 +1066,9 @@ describe("sales screens", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByText("1 invoices on this page")).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Previous page" }),
-    ).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText(/Page 1 · \d+ documents?/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
       expect(mocks.list).toHaveBeenLastCalledWith(
         "C-1",
@@ -1078,7 +1076,7 @@ describe("sales screens", () => {
         expect.any(AbortSignal),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
     await waitFor(() =>
       expect(mocks.list).toHaveBeenLastCalledWith(
         "C-1",

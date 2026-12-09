@@ -595,7 +595,7 @@ function ImportControls({
             <div className="exchange-actions">
               <button
                 type="button"
-                className="danger-button"
+                className="cancel-button"
                 onClick={() => setConfirmOpen(false)}
                 disabled={busy}
               >

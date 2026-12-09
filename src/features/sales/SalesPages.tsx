@@ -88,6 +88,7 @@ import {
   printHtmlDocument,
 } from "./frontendPdf";
 import { uploadGeneratedPdf } from "./pdfUpload";
+import { FinancePagination } from "../../shared/components/FinancePagination";
 import "./invoice.css";
 import "./sales.css";
 import "./sales-redesign.css";
@@ -630,7 +631,7 @@ function SalesConfirmationDialog({
         <div className="sx-modal-actions">
           <button
             type="button"
-            className="sx-btn sx-btn-danger-ghost"
+            className="sx-btn cancel-button"
             disabled={busy}
             autoFocus
             onClick={onCancel}
@@ -2687,79 +2688,28 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       )}
 
       {ready ? (
-        <footer className="invoice-pagination finance-pagination">
-          <p>
-            Page {previousCursors.length + 1} · {rows.length} documents
-          </p>
-          <label>
-            <span>Rows per page</span>
-            <select
-              aria-label="Rows per page"
-              value={pageSize}
-              onChange={(event) => {
-                setPageSize(Number(event.target.value));
-                setCursor("");
-                setPreviousCursors([]);
-              }}
-            >
-              {[10, 25, 50].map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="invoice-page-controls">
-            <button
-              type="button"
-              className="secondary-button"
-              aria-label="Previous page"
-              disabled={previousCursors.length === 0}
-              onClick={() => {
-                setCursor(previousCursors[previousCursors.length - 1] ?? "");
-                setPreviousCursors((current) => current.slice(0, -1));
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path d="M19 12H5m0 0 6 6m-6-6 6-6" />
-              </svg>
-              Previous
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              aria-label="Next page"
-              disabled={!nextCursor}
-              onClick={() => {
-                setPreviousCursors((current) => [...current, cursor]);
-                setCursor(nextCursor ?? "");
-              }}
-            >
-              Next
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path d="M5 12h14m0 0-6-6m6 6-6 6" />
-              </svg>
-            </button>
-          </div>
-        </footer>
+        <FinancePagination
+          page={previousCursors.length + 1}
+          pageSize={pageSize}
+          itemCount={rows.length}
+          itemLabel="documents"
+          itemLabelSingular="document"
+          canPrevious={previousCursors.length > 0}
+          canNext={Boolean(nextCursor)}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCursor("");
+            setPreviousCursors([]);
+          }}
+          onPrevious={() => {
+            setCursor(previousCursors[previousCursors.length - 1] ?? "");
+            setPreviousCursors((current) => current.slice(0, -1));
+          }}
+          onNext={() => {
+            setPreviousCursors((current) => [...current, cursor]);
+            setCursor(nextCursor ?? "");
+          }}
+        />
       ) : null}
       {emailDocument ? (
         <EmailDialog
@@ -7170,7 +7120,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
           <div className="sx-action-bar-right">
             <button
               type="button"
-              className="sx-btn sx-btn-danger-ghost"
+              className="sx-btn cancel-button"
               onClick={() => navigate(listPath)}
             >
               Cancel

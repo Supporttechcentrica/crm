@@ -128,9 +128,9 @@ describe("team screen", () => {
         expect.any(AbortSignal),
       ),
     );
-    expect(screen.getByText("Page 2 of 2")).toBeVisible();
+    expect(screen.getByText("Page 2 · 3 members")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
-    expect(await screen.findByText("Page 1 of 2")).toBeVisible();
+    expect(await screen.findByText("Page 1 · 3 members")).toBeVisible();
   });
 
   it("renders a member whose role is null without breaking the team list", async () => {

@@ -857,27 +857,19 @@
   background: var(--color-accent-tint);
 }
 
-.party-document-actions button.danger-button {
-  border-color: var(--color-danger-border);
+.party-document-actions button.cancel-button {
+  border-color: var(--color-danger);
   color: var(--color-danger);
   background: var(--color-danger-tint);
 }
 
-.party-document-actions button.danger-button:hover:not(:disabled) {
+.party-document-actions button.cancel-button:hover:not(:disabled) {
   border-color: var(--color-danger);
-  background: var(--color-danger-tint);
-}
-.party-documents-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 9px;
-  color: var(--color-muted);
-  font-size: 12px;
-}
-.party-documents-pagination > span:first-child {
-  margin-right: auto;
+  background: color-mix(
+    in srgb,
+    var(--color-danger) 12%,
+    var(--color-danger-tint)
+  );
 }
 .party-documents-skeleton {
   min-height: 93px;
@@ -3221,51 +3213,36 @@
   font-weight: 750;
   letter-spacing: 0.035em;
 }
-.party-role-records-table {
+.party-list-page .party-records-table.party-role-records-table {
   min-width: 1180px;
   table-layout: fixed;
 }
-.party-role-records-table th:nth-child(1),
-.party-role-records-table td:nth-child(1) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(1) {
   width: 13%;
 }
-.party-role-records-table th:nth-child(2),
-.party-role-records-table td:nth-child(2) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(2) {
   width: 19%;
 }
-.party-role-records-table th:nth-child(3),
-.party-role-records-table td:nth-child(3) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(3) {
   width: 12%;
 }
-.party-role-records-table th:nth-child(4),
-.party-role-records-table td:nth-child(4) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(4) {
   width: 8%;
 }
-.party-role-records-table th:nth-child(5),
-.party-role-records-table td:nth-child(5) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(5) {
   width: 17%;
 }
-.party-role-records-table th:nth-child(6),
-.party-role-records-table td:nth-child(6) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(6) {
   width: 9%;
 }
-.party-role-records-table th:nth-child(7),
-.party-role-records-table td:nth-child(7) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(7) {
   width: 8%;
 }
-.party-role-records-table th:nth-child(8),
-.party-role-records-table td:nth-child(8) {
+.party-list-page .party-records-table.party-role-records-table th:nth-child(8) {
   width: 14%;
 }
 .party-role-records-table td:nth-child(5) {
   overflow-wrap: anywhere;
-}
-.party-role-records-table .party-row-actions .secondary-button {
-  padding-inline: 7px;
-}
-.party-role-records-table .party-row-edit,
-.party-role-records-table .party-row-delete {
-  padding-inline: 6px;
 }
 
 .party-list-page .party-records-table td {

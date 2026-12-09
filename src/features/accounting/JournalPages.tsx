@@ -20,6 +20,7 @@ import { formatFinanceDateTime } from "../../shared/lib/dateTime";
 import { compareMoney, formatIndianRupees } from "../../shared/lib/money";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { can, type Permission } from "../../shared/permissions";
+import { FinancePagination } from "../../shared/components/FinancePagination";
 import {
   getCompanySettingsDataSource,
   type CompanyProfile,
@@ -387,7 +388,7 @@ function useListFilters() {
     },
     [searchParams, setSearchParams],
   );
-  return { searchParams, setSearchParams, params, status, update };
+  return { params, status, update };
 }
 
 function JournalNameSearch({
@@ -503,13 +504,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
   const canManage = can("accounting.manage", permissions);
   const { source, error: sourceError } = useJournalSource();
   const navigate = useNavigate();
-  const {
-    searchParams,
-    params,
-    status,
-    update: updateFilter,
-    setSearchParams,
-  } = useListFilters();
+  const { params, status, update: updateFilter } = useListFilters();
   const [years, setYears] = useState<JournalFinancialYear[]>([]);
   const [page, setPage] = useState<JournalPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -575,16 +570,10 @@ export function JournalListPage({ companyId, permissions }: Props) {
     params.financial_year_id,
     params.from_date,
     params.to_date,
-    params.per_page !== 25 ? "per_page" : undefined,
   ].filter(Boolean).length;
 
   const pageNumber = params.page;
   const pageCount = page?.last_page ?? 1;
-  const firstItem =
-    page && page.total > 0 ? (pageNumber - 1) * params.per_page + 1 : 0;
-  const lastItem = page
-    ? Math.min(pageNumber * params.per_page, page.total)
-    : 0;
   const draftOnPage =
     page?.data.filter((entry) => entry.status === "draft").length ?? 0;
   const issuedOnPage =
@@ -755,25 +744,6 @@ export function JournalListPage({ companyId, permissions }: Props) {
                 }
               />
             </label>
-            <label>
-              Rows per page
-              <select
-                aria-label="Rows per page"
-                value={params.per_page}
-                onChange={(event) => {
-                  const next = new URLSearchParams(searchParams);
-                  next.set("per_page", event.currentTarget.value);
-                  next.delete("page");
-                  setLoading(true);
-                  setFailure(null);
-                  setSearchParams(next);
-                }}
-              >
-                <option value="25">25</option>
-                <option value="50">50</option>
-                <option value="100">100</option>
-              </select>
-            </label>
           </div>
         ) : null}
         <div className="invoice-controls jv-list-controls">
@@ -898,34 +868,21 @@ export function JournalListPage({ companyId, permissions }: Props) {
         </table>
       </div>
 
-      <footer className="jv-pagination">
-        <span>
-          Showing {firstItem}–{lastItem} of {page?.total ?? 0}
-        </span>
-        <div>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={pageNumber <= 1 || loading}
-            onClick={() => update("page", String(Math.max(1, pageNumber - 1)))}
-          >
-            Previous
-          </button>
-          <span>
-            Page {pageNumber} of {pageCount}
-          </span>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={pageNumber >= pageCount || loading}
-            onClick={() =>
-              update("page", String(Math.min(pageCount, pageNumber + 1)))
-            }
-          >
-            Next
-          </button>
-        </div>
-      </footer>
+      <FinancePagination
+        page={pageNumber}
+        pageSize={params.per_page}
+        pageSizes={[25, 50, 100]}
+        itemCount={page?.data.length ?? 0}
+        itemLabel="vouchers"
+        itemLabelSingular="voucher"
+        canPrevious={pageNumber > 1 && !loading}
+        canNext={pageNumber < pageCount && !loading}
+        onPageSizeChange={(size) => update("per_page", String(size))}
+        onPrevious={() => update("page", String(Math.max(1, pageNumber - 1)))}
+        onNext={() =>
+          update("page", String(Math.min(pageCount, pageNumber + 1)))
+        }
+      />
     </section>
   );
 }
@@ -2213,7 +2170,7 @@ export function JournalFormPage({
             ) : null}
             <button
               type="button"
-              className="danger-button"
+              className="cancel-button"
               onClick={cancel}
               disabled={busy}
             >
@@ -3701,7 +3658,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                         </button>
                         <button
                           type="button"
-                          className="danger-button"
+                          className="cancel-button"
                           onClick={() => setEditingDocument(null)}
                           disabled={documentsBusy}
                         >

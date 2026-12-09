@@ -223,6 +223,15 @@
 .sx-btn-danger-ghost:hover:not(:disabled) {
   background: var(--sx-danger-soft);
 }
+.sx-btn.cancel-button {
+  border-color: var(--sx-danger);
+  color: var(--sx-danger);
+  background: var(--sx-danger-soft);
+}
+.sx-btn.cancel-button:hover:not(:disabled) {
+  border-color: var(--sx-danger);
+  background: color-mix(in srgb, var(--sx-danger) 12%, var(--sx-danger-soft));
+}
 .sx-btn-sm {
   min-height: 32px;
   padding: 0 10px;
@@ -1429,16 +1438,14 @@
 
 .invoice-list-page .invoice-toolbar label > span,
 .invoice-list-page .invoice-density > span,
-.invoice-list-page .invoice-status-filter legend,
-.invoice-list-page .invoice-pagination label > span {
+.invoice-list-page .invoice-status-filter legend {
   color: var(--color-muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .invoice-list-page .invoice-toolbar input,
-.invoice-list-page .invoice-toolbar select,
-.invoice-list-page .invoice-pagination select {
+.invoice-list-page .invoice-toolbar select {
   min-height: 38px;
   padding: 0 12px;
   border-color: var(--color-border-strong);
@@ -1448,8 +1455,7 @@
     box-shadow 120ms ease;
 }
 
-.invoice-list-page .invoice-toolbar select,
-.invoice-list-page .invoice-pagination select {
+.invoice-list-page .invoice-toolbar select {
   appearance: none;
   padding-right: 34px;
   background-color: var(--color-surface);
@@ -1465,8 +1471,7 @@
 }
 
 .invoice-list-page .invoice-toolbar input:focus-visible,
-.invoice-list-page .invoice-toolbar select:focus-visible,
-.invoice-list-page .invoice-pagination select:focus-visible {
+.invoice-list-page .invoice-toolbar select:focus-visible {
   border-color: var(--color-accent-strong);
   outline: 0;
   box-shadow: 0 0 0 3px var(--il-ring);
@@ -2260,26 +2265,6 @@
 .invoice-list-page .sx-modal-actions .sx-btn,
 .sx .sx-modal-actions .sx-btn {
   font-size: 12px;
-}
-
-/* ---- Pagination ---- */
-.invoice-list-page .invoice-pagination {
-  padding: 12px 16px;
-  border-radius: var(--il-radius);
-  box-shadow: var(--il-shadow);
-  font-size: 13px;
-}
-
-.invoice-list-page .invoice-pagination select {
-  min-height: 32px;
-  padding-block: 0;
-}
-
-.invoice-list-page .invoice-page-controls .secondary-button {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 13px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -92,7 +92,6 @@
 
 .jv-page-heading,
 .jv-section-heading,
-.jv-pagination,
 .jv-detail-actions {
   display: flex;
   align-items: center;
@@ -128,6 +127,7 @@
 .journal-vouchers .primary-button,
 .journal-vouchers .secondary-button,
 .journal-vouchers .danger-button,
+.journal-vouchers .cancel-button,
 .journal-vouchers .ghost-button {
   display: inline-flex;
   align-items: center;
@@ -185,6 +185,21 @@
 
 .journal-vouchers .danger-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--jv-bad) 8%, var(--jv-surface));
+}
+
+.journal-vouchers .cancel-button {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
+.journal-vouchers .cancel-button:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  background: color-mix(
+    in srgb,
+    var(--color-danger) 12%,
+    var(--color-danger-tint)
+  );
 }
 
 .journal-vouchers .ghost-button {
@@ -999,25 +1014,6 @@
   .jv-skeleton {
     animation: none;
   }
-}
-
-/* ---------- Pagination ---------- */
-
-.jv-pagination {
-  flex-wrap: wrap;
-  color: var(--jv-muted);
-  font-size: 0.8rem;
-}
-
-.jv-pagination > div {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.jv-pagination .secondary-button {
-  min-height: 2rem;
-  padding: 0 0.8rem;
 }
 
 /* ---------- Alerts ---------- */

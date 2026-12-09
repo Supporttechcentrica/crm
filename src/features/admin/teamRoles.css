@@ -216,8 +216,7 @@
   border-radius: 10px;
   background: var(--color-surface-muted);
 }
-.team-actions button,
-.pagination button {
+.team-actions button {
   min-height: 36px;
 }
 .team-actions button {
@@ -346,12 +345,6 @@
     var(--color-surface)
   );
   color: var(--color-muted);
-  font-size: 12px;
-}
-.team-table-card > .pagination {
-  gap: 8px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--color-border);
   font-size: 12px;
 }
 .team-dialog label,

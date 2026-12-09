@@ -26,6 +26,7 @@ import {
   subtractMoney,
 } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
+import { FinancePagination } from "../../shared/components/FinancePagination";
 import { getPartyDataSource } from "../masters/partyDataSource";
 import type { Party } from "../masters/types";
 import { getFinancialYearsDataSource } from "../admin/financialYearsDataSource";
@@ -326,9 +327,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
   }, [rows, query, methodFilter]);
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
   const pageRows = visibleRows.slice((page - 1) * pageSize, page * pageSize);
-  const firstVisibleRow =
-    visibleRows.length === 0 ? 0 : (page - 1) * pageSize + 1;
-  const lastVisibleRow = Math.min(page * pageSize, visibleRows.length);
 
   const totals = useMemo(() => {
     const received = sumMoney(visibleRows.map((row) => row.amount));
@@ -648,53 +646,24 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                 </table>
               </div>
             )}
-            <footer className="receipt-list-footer finance-pagination">
-              <p>
-                Showing {firstVisibleRow}-{lastVisibleRow} of{" "}
-                {visibleRows.length} latest payments
-              </p>
-              <label>
-                <span>Rows per page</span>
-                <select
-                  className="finance-control"
-                  aria-label="Rows per page"
-                  value={pageSize}
-                  onChange={(event) => {
-                    setPageSize(Number(event.target.value));
-                    setPage(1);
-                  }}
-                >
-                  {[10, 25].map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="finance-page-controls">
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((current) => current - 1)}
-                >
-                  Previous
-                </button>
-                <span>
-                  Page {page} of {pageCount}
-                </span>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={page >= pageCount}
-                  onClick={() =>
-                    setPage((current) => Math.min(pageCount, current + 1))
-                  }
-                >
-                  Next
-                </button>
-              </div>
-            </footer>
+            <FinancePagination
+              page={page}
+              pageSize={pageSize}
+              pageSizes={[10, 25]}
+              itemCount={pageRows.length}
+              itemLabel="payments"
+              itemLabelSingular="payment"
+              canPrevious={page > 1}
+              canNext={page < pageCount}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              onPrevious={() => setPage((current) => current - 1)}
+              onNext={() =>
+                setPage((current) => Math.min(pageCount, current + 1))
+              }
+            />
           </div>
         </>
       )}
@@ -2887,13 +2856,13 @@ export function ReceiptFormPage({
               {onCancel ? (
                 <button
                   type="button"
-                  className="danger-button"
+                  className="cancel-button"
                   onClick={onCancel}
                 >
                   Cancel
                 </button>
               ) : (
-                <Link className="danger-button" to="/money/receipts">
+                <Link className="cancel-button" to="/money/receipts">
                   Cancel
                 </Link>
               )}

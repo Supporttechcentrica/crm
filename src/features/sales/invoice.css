@@ -25,8 +25,7 @@
 
 .invoice-toolbar label > span,
 .invoice-density > span,
-.invoice-status-filter legend,
-.invoice-pagination label > span {
+.invoice-status-filter legend {
   color: var(--color-muted);
   font-size: 11px;
   font-weight: 650;
@@ -38,8 +37,7 @@
 .invoice-form-field select,
 .invoice-form-field textarea,
 .invoice-line-table input,
-.invoice-line-table select,
-.invoice-pagination select {
+.invoice-line-table select {
   min-width: 0;
   min-height: 36px;
   padding: 7px 9px;
@@ -600,87 +598,6 @@
   font-size: 24px;
 }
 
-.invoice-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 12px 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  color: var(--color-muted);
-  font-size: 11px;
-  box-shadow: 0 8px 22px -20px color-mix(in srgb, var(--brand) 42%, transparent);
-}
-
-.invoice-pagination p {
-  display: inline-flex;
-  min-height: 34px;
-  align-items: center;
-  margin: 0;
-  padding: 0 10px;
-  border-radius: 8px;
-  color: var(--color-text);
-  background: var(--color-surface-muted);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.invoice-pagination label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-
-.invoice-pagination select {
-  min-width: 76px;
-  min-height: 34px;
-  padding: 4px 9px;
-  border-radius: 8px;
-}
-
-.invoice-page-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.invoice-page-controls .secondary-button {
-  display: inline-flex;
-  min-height: 36px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  transition:
-    border-color 140ms ease,
-    color 140ms ease,
-    background-color 140ms ease;
-}
-
-.invoice-page-controls .secondary-button:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-accent-strong);
-  background: var(--color-accent-tint);
-}
-
-.invoice-page-controls .secondary-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.invoice-page-controls .secondary-button svg {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
-}
-
 .invoice-builder-page {
   padding-bottom: 0;
 }
@@ -1207,16 +1124,6 @@
 
   .invoice-action-bar > div {
     flex-wrap: wrap;
-  }
-
-  .invoice-pagination {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .invoice-page-controls {
-    width: 100%;
-    justify-content: flex-end;
   }
 }
 

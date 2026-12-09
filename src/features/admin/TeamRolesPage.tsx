@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../shared/api/httpClient";
 import { can, type Permission } from "../../shared/permissions";
+import { FinancePagination } from "../../shared/components/FinancePagination";
 import { MockModeBanner } from "../masters/MockModeBanner";
 import {
   getTeamRolesDataSource,
@@ -18,7 +19,6 @@ type Props = {
 };
 
 const managedRoles: ManagedRole[] = ["admin", "accountant", "viewer"];
-const pageSize = 25;
 
 type Dialog =
   | { kind: "invite" }
@@ -49,6 +49,7 @@ function useRetryCountdown(error: unknown) {
 function useMembers(
   companyId: string,
   page: number,
+  pageSize: number,
   reload: number,
   enabled: boolean,
 ) {
@@ -63,7 +64,7 @@ function useMembers(
     key: string;
     error: unknown;
   } | null>(null);
-  const requestKey = JSON.stringify([companyId, page, reload]);
+  const requestKey = JSON.stringify([companyId, page, pageSize, reload]);
   const error = requestError?.key === requestKey ? requestError.error : null;
 
   useEffect(() => {
@@ -95,7 +96,7 @@ function useMembers(
         if (!controller.signal.aborted) setSettledRequestKey(requestKey);
       });
     return () => controller.abort();
-  }, [companyId, enabled, page, reload, requestKey]);
+  }, [companyId, enabled, page, pageSize, reload, requestKey]);
 
   return {
     members: result.companyId === companyId ? (result.page?.data ?? []) : [],
@@ -164,6 +165,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
   const canView = can("members.view", permissions);
   const canManage = can("members.manage", permissions);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [newName, setNewName] = useState("");
@@ -174,7 +176,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
   const [mutationError, setMutationError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
   const controllers = useRef(new Set<AbortController>());
-  const list = useMembers(companyId, page, reload, canView);
+  const list = useMembers(companyId, page, pageSize, reload, canView);
   const mutationRetryAfter = useRetryCountdown(mutationError);
 
   useEffect(() => {
@@ -407,30 +409,23 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
               </tbody>
             </table>
           </div>
-          <div className="pagination">
-            <p>
-              {list.total} {list.total === 1 ? "member" : "members"}
-            </p>
-            <button
-              type="button"
-              onClick={() => setPage((value) => Math.max(1, value - 1))}
-              disabled={page <= 1}
-            >
-              Previous
-            </button>
-            <span>
-              Page {page} of {list.lastPage}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setPage((value) => Math.min(list.lastPage, value + 1))
-              }
-              disabled={page >= list.lastPage}
-            >
-              Next
-            </button>
-          </div>
+          <FinancePagination
+            page={page}
+            pageSize={pageSize}
+            itemCount={list.members.length}
+            itemLabel="members"
+            itemLabelSingular="member"
+            canPrevious={page > 1 && !list.loading}
+            canNext={page < list.lastPage && !list.loading}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            onPrevious={() => setPage((value) => Math.max(1, value - 1))}
+            onNext={() =>
+              setPage((value) => Math.min(list.lastPage, value + 1))
+            }
+          />
         </div>
       )}
       <p className="notice-box">
@@ -545,7 +540,7 @@ export function TeamPage({ permissions, companyId, currentUserId }: Props) {
             <div className="form-actions">
               <button
                 type="button"
-                className="danger-button"
+                className="cancel-button"
                 onClick={() => {
                   setDialog(null);
                   setMutationError(null);

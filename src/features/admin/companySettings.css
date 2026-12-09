@@ -181,14 +181,18 @@
 }
 
 .company-settings-create-button.is-cancel {
-  border-color: var(--color-danger-border);
+  border-color: var(--color-danger);
   color: var(--color-danger);
   background: var(--color-danger-tint);
 }
 
 .company-settings-create-button.is-cancel:hover:not(:disabled) {
   border-color: var(--color-danger);
-  background: var(--color-danger-tint);
+  background: color-mix(
+    in srgb,
+    var(--color-danger) 12%,
+    var(--color-danger-tint)
+  );
 }
 
 .company-settings-nav {

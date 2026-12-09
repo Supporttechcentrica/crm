@@ -474,7 +474,7 @@ describe("journal voucher list and permissions", () => {
     expect(screen.getAllByText("Draft").length).toBeGreaterThan(0);
     expect(screen.getByText("02 Apr 2026")).toBeVisible();
     expect(screen.getByText("Bank transfer")).toBeVisible();
-    expect(screen.getByText("Showing 51–76 of 76")).toBeVisible();
+    expect(screen.getByText("Page 2 · 1 voucher")).toBeVisible();
     expect(mocks.list).toHaveBeenCalledWith(
       "company-1",
       expect.objectContaining({
