@@ -53,7 +53,7 @@ export function buildConversionPayload({
   selectedQuantities: Record<string, string>;
   chooseLines: boolean;
 }): Record<string, unknown> {
-  const partial = target === "sales_return" || target === "sales_credit_note";
+  const partial = target === "sales_return";
   const lines = (source.lines ?? [])
     .map((line, index) => {
       const key = line.id ?? String(index);

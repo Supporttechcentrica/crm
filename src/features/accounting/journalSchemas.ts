@@ -76,6 +76,8 @@ export const journalSchema = z
     id,
     financial_year_id: id,
     document_type: z.literal("journal").optional(),
+    source_type: z.string().nullable().optional(),
+    source_id: id.nullable().optional(),
     document_number: z.string().nullable().optional(),
     entry_date: z.string(),
     name: z.string().nullable().optional(),

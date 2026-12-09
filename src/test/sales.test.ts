@@ -295,7 +295,7 @@ describe("sales logic", () => {
     ["sales_quote", ["sales_order"]],
     ["sales_order", ["sales_invoice"]],
     ["delivery_challan", ["sales_invoice"]],
-    ["sales_invoice", ["sales_return", "sales_credit_note"]],
+    ["sales_invoice", []],
     ["sales_return", []],
     ["sales_credit_note", []],
     ["unknown", []],

@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   getParty: vi.fn(),
   getPaymentDataSource: vi.fn(),
   listPaymentMethods: vi.fn(),
+  getPayment: vi.fn(),
   listParties: vi.fn(),
   list: vi.fn(),
   listAccounts: vi.fn(),
@@ -340,7 +341,9 @@ beforeEach(() => {
   });
   mocks.getPaymentDataSource.mockResolvedValue({
     paymentMethods: mocks.listPaymentMethods,
+    get: mocks.getPayment,
   });
+  mocks.getPayment.mockResolvedValue({ direction: "payment" });
   mocks.listPaymentMethods.mockResolvedValue([
     { value: "cash", name: "Cash", is_active: true },
     {
@@ -431,6 +434,57 @@ afterEach(() => {
 });
 
 describe("journal voucher list and permissions", () => {
+  it("hides journals generated from customer receipts", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [
+        { ...baseEntry, id: "invoice-journal", name: "Invoice journal" },
+        {
+          ...baseEntry,
+          id: "receipt-journal",
+          name: "Receipt journal",
+          source_type: "payment",
+          source_id: "receipt-1",
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 2,
+    });
+    mocks.getPayment.mockResolvedValueOnce({ direction: "receipt" });
+    renderAt("/accounting/journals");
+
+    expect(await screen.findByText("Invoice journal")).toBeVisible();
+    expect(screen.queryByText("Receipt journal")).not.toBeInTheDocument();
+    expect(mocks.getPayment).toHaveBeenCalledWith(
+      "company-1",
+      "receipt-1",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("keeps payment-generated journals when the payment is not a receipt", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [
+        {
+          ...baseEntry,
+          id: "payment-journal",
+          name: "Supplier payment journal",
+          source_type: "payment",
+          source_id: "payment-1",
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 1,
+    });
+    mocks.getPayment.mockResolvedValueOnce({ direction: "payment" });
+    renderAt("/accounting/journals");
+
+    expect(await screen.findByText("Supplier payment journal")).toBeVisible();
+  });
+
   it("keeps the voucher name visible while optional columns can be hidden", async () => {
     renderAt("/accounting/journals");
     await screen.findByText("Opening journal");
@@ -441,11 +495,11 @@ describe("journal voucher list and permissions", () => {
     expect(screen.queryByText("Opening entry")).not.toBeInTheDocument();
     expect(
       screen
-        .getByRole("button", { name: "Column" })
+        .getByRole("button", { name: "Columns" })
         .closest(".jv-filter-panel"),
     ).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Column" }));
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Reference" }));
 
     expect(
@@ -487,7 +541,9 @@ describe("journal voucher list and permissions", () => {
       }),
       expect.any(AbortSignal),
     );
-    expect(screen.getByRole("link", { name: "New voucher" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Record Voucher" })).toHaveClass(
+      "jv-record-voucher",
+    );
   });
 
   it("searches vouchers by name and resets pagination", async () => {
@@ -584,7 +640,7 @@ describe("journal voucher list and permissions", () => {
 
     expect(await screen.findAllByText("Issued")).not.toHaveLength(0);
     expect(
-      screen.getByRole("columnheader", { name: "Issued at" }),
+      screen.getByRole("columnheader", { name: "Issued At" }),
     ).toBeVisible();
     expect(screen.queryByText("Posted")).not.toBeInTheDocument();
   });
@@ -662,7 +718,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals", ["accounting.view"]);
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.queryByRole("link", { name: "New voucher" }),
+      screen.queryByRole("link", { name: "Record Voucher" }),
     ).not.toBeInTheDocument();
   });
 
@@ -677,7 +733,7 @@ describe("journal voucher list and permissions", () => {
     renderAt("/accounting/journals");
     expect(await screen.findByText("No journal vouchers found")).toBeVisible();
     expect(
-      screen.getAllByRole("link", { name: "New voucher" }).length,
+      screen.getAllByRole("link", { name: "Record Voucher" }).length,
     ).toBeGreaterThan(0);
   });
 
@@ -1447,6 +1503,19 @@ describe("journal voucher create and edit", () => {
 });
 
 describe("journal voucher details", () => {
+  it("redirects receipt-generated journals to the receipt record", async () => {
+    mocks.get.mockResolvedValueOnce({
+      ...baseEntry,
+      source_type: "payment",
+      source_id: "receipt-1",
+    });
+    mocks.getPayment.mockResolvedValueOnce({ direction: "receipt" });
+    renderAt("/accounting/journals/journal-1", ["accounting.view"]);
+
+    expect(await screen.findByText("/money/receipts/receipt-1")).toBeVisible();
+    expect(screen.queryByText("Opening entry")).not.toBeInTheDocument();
+  });
+
   it("shows a detail skeleton while a voucher is loading", () => {
     mocks.getDataSource.mockReturnValue(new Promise(() => {}));
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
@@ -2095,7 +2164,8 @@ describe("journal voucher details", () => {
       ],
     });
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
-    expect(await screen.findByText("No party linked")).toBeVisible();
+    await screen.findByText("Opening entry");
+    expect(screen.queryByText("No party linked")).not.toBeInTheDocument();
     expect(
       screen.queryByText("another-missing-account"),
     ).not.toBeInTheDocument();

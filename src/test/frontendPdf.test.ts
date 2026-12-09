@@ -975,8 +975,9 @@ describe("frontend GST document PDFs", () => {
     expect(balanced).toContain("Issued at");
     expect(balanced).not.toContain("Posted by");
     expect(balanced).not.toContain("Posted at");
-    expect(balanced).toContain("<th>Party / company</th>");
-    expect(balanced).toContain("No party linked");
+    expect(balanced).toContain("<th>Party / Company</th>");
+    expect(balanced).not.toContain("No party linked");
+    expect(balanced).toContain("<td>—</td>");
     expect(balanced).not.toContain("<td>Accounts Receivable</td>");
     expect(balanced).not.toContain("<td>Sales</td>");
     expect(balanced).toContain(

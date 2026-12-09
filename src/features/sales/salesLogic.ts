@@ -175,6 +175,5 @@ export function allowedConversionTargets(type: string): string[] {
   if (type === "sales_quote") return ["sales_order"];
   if (type === "sales_order") return ["sales_invoice"];
   if (type === "delivery_challan") return ["sales_invoice"];
-  if (type === "sales_invoice") return ["sales_return", "sales_credit_note"];
   return [];
 }

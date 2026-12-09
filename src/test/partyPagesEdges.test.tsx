@@ -1052,31 +1052,31 @@ describe("Party page edge states", () => {
       async (_companyId: string, params: { cursor?: string }) =>
         params.cursor === "sales-next"
           ? {
-              data: [
-                {
-                  id: "invoice-2",
-                  party_id: "party-1",
-                  document_type: "sales_invoice",
-                  status: "issued",
-                  document_date: "2026-04-02",
-                  totals: { grand_total: "500.00" },
-                },
-              ],
-              next_cursor: null,
-            }
+            data: [
+              {
+                id: "invoice-2",
+                party_id: "party-1",
+                document_type: "sales_invoice",
+                status: "issued",
+                document_date: "2026-04-02",
+                totals: { grand_total: "500.00" },
+              },
+            ],
+            next_cursor: null,
+          }
           : {
-              data: [
-                {
-                  id: "invoice-1",
-                  party_id: "party-1",
-                  document_type: "sales_invoice",
-                  status: "issued",
-                  document_date: "2026-04-01",
-                  totals: { grand_total: "1000.00" },
-                },
-              ],
-              next_cursor: "sales-next",
-            },
+            data: [
+              {
+                id: "invoice-1",
+                party_id: "party-1",
+                document_type: "sales_invoice",
+                status: "issued",
+                document_date: "2026-04-01",
+                totals: { grand_total: "1000.00" },
+              },
+            ],
+            next_cursor: "sales-next",
+          },
     );
     activityMocks.paymentList.mockImplementation(
       async (
@@ -1085,33 +1085,33 @@ describe("Party page edge states", () => {
       ) =>
         params.cursor === "receipt-next"
           ? {
-              data: [
-                {
-                  id: "receipt-2",
-                  direction: "receipt",
-                  status: "posted",
-                  party_id: "party-1",
-                  amount: "400.00",
-                  allocated_amount: "250.00",
-                },
-              ],
-              next_cursor: null,
-            }
+            data: [
+              {
+                id: "receipt-2",
+                direction: "receipt",
+                status: "posted",
+                party_id: "party-1",
+                amount: "400.00",
+                allocated_amount: "250.00",
+              },
+            ],
+            next_cursor: null,
+          }
           : {
-              data: [
-                {
-                  id: "receipt-1",
-                  direction: "receipt",
-                  status: "posted",
-                  party_id: "party-1",
-                  amount: "300.00",
-                  allocated_amount: "300.00",
-                  unallocated_amount: "0.00",
-                },
-              ],
-              next_cursor:
-                params.direction === "receipt" ? "receipt-next" : null,
-            },
+            data: [
+              {
+                id: "receipt-1",
+                direction: "receipt",
+                status: "posted",
+                party_id: "party-1",
+                amount: "300.00",
+                allocated_amount: "300.00",
+                unallocated_amount: "0.00",
+              },
+            ],
+            next_cursor:
+              params.direction === "receipt" ? "receipt-next" : null,
+          },
     );
     activityMocks.outstanding.mockResolvedValueOnce({
       data: [

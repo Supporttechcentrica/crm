@@ -464,14 +464,50 @@ type JournalColumn =
   | "issued_at";
 
 const journalColumnOptions: Array<{ value: JournalColumn; label: string }> = [
-  { value: "entry_date", label: "Entry date" },
+  { value: "entry_date", label: "Entry Date" },
   { value: "reference", label: "Reference" },
-  { value: "payment_method", label: "Payment method" },
+  { value: "payment_method", label: "Payment Method" },
   { value: "total", label: "Total" },
   { value: "status", label: "Status" },
-  { value: "created_by", label: "Created by" },
-  { value: "issued_at", label: "Issued at" },
+  { value: "created_by", label: "Created By" },
+  { value: "issued_at", label: "Issued At" },
 ];
+
+async function excludeReceiptJournals(
+  companyId: string,
+  entries: JournalEntry[],
+  signal: AbortSignal,
+): Promise<JournalEntry[]> {
+  const paymentIds = Array.from(
+    new Set(
+      entries.flatMap((entry) =>
+        entry.source_type?.trim().toLowerCase() === "payment" && entry.source_id
+          ? [entry.source_id]
+          : [],
+      ),
+    ),
+  );
+  if (paymentIds.length === 0) return entries;
+
+  const paymentSource = await getPaymentDataSource();
+  const payments = await Promise.all(
+    paymentIds.map(async (paymentId) => {
+      const payment = await paymentSource.get(companyId, paymentId, signal);
+      return [paymentId, payment.direction?.trim().toLowerCase()] as const;
+    }),
+  );
+  const directionByPaymentId = new Map(payments);
+  const receiptJournalIds = new Set(
+    entries.flatMap((entry) =>
+      entry.source_type?.trim().toLowerCase() === "payment" &&
+        entry.source_id &&
+        directionByPaymentId.get(entry.source_id) === "receipt"
+        ? [entry.id]
+        : [],
+    ),
+  );
+  return entries.filter((entry) => !receiptJournalIds.has(entry.id));
+}
 
 function ListError({
   error,
@@ -537,8 +573,14 @@ export function JournalListPage({ companyId, permissions }: Props) {
     const controller = new AbortController();
     void source
       .list(companyId, params, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setPage(result);
+      .then(async (result) => {
+        if (controller.signal.aborted) return;
+        const data = await excludeReceiptJournals(
+          companyId,
+          result.data,
+          controller.signal,
+        );
+        if (!controller.signal.aborted) setPage({ ...result, data });
       })
       .catch((caught: unknown) => {
         if (!controller.signal.aborted) {
@@ -619,14 +661,6 @@ export function JournalListPage({ companyId, permissions }: Props) {
 
   return (
     <section className="journal-vouchers jv-list-page">
-      {canManage ? (
-        <div className="page-header-actions">
-          <Link className="primary-button" to="/accounting/journals/new">
-            <span aria-hidden="true">＋</span> New voucher
-          </Link>
-        </div>
-      ) : null}
-
       <div className="jv-stats" aria-label="Voucher summary">
         <div className="jv-stat">
           <span>Total vouchers</span>
@@ -759,7 +793,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
                 <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
                   <path d="M3 3h14v14H3zM8 3v14m4-14v14" />
                 </svg>
-                Column
+                Columns
                 <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                   <path d="m4 6 4 4 4-4" />
                 </svg>
@@ -780,6 +814,17 @@ export function JournalListPage({ companyId, permissions }: Props) {
               ) : null}
             </div>
           </div>
+          {canManage ? (
+            <Link
+              className="primary-button jv-record-voucher"
+              to="/accounting/journals/new"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M8 3v10M3 8h10" />
+              </svg>
+              Record Voucher
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -796,14 +841,14 @@ export function JournalListPage({ companyId, permissions }: Props) {
         <table className="jv-table jv-list-table">
           <thead>
             <tr>
-              <th scope="col">Number</th>
-              <th scope="col">Name</th>
+              <th scope="col">Voucher ID</th>
+              <th scope="col">Voucher Name</th>
               {showColumn("entry_date") ? (
-                <th scope="col">Entry date</th>
+                <th scope="col">Entry Date</th>
               ) : null}
               {showColumn("reference") ? <th scope="col">Reference</th> : null}
               {showColumn("payment_method") ? (
-                <th scope="col">Payment method</th>
+                <th scope="col">Payment Method</th>
               ) : null}
               {showColumn("total") ? (
                 <th scope="col" className="jv-number-cell">
@@ -812,9 +857,9 @@ export function JournalListPage({ companyId, permissions }: Props) {
               ) : null}
               {showColumn("status") ? <th scope="col">Status</th> : null}
               {showColumn("created_by") ? (
-                <th scope="col">Created by</th>
+                <th scope="col">Created By</th>
               ) : null}
-              {showColumn("issued_at") ? <th scope="col">Issued at</th> : null}
+              {showColumn("issued_at") ? <th scope="col">Issued At</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -857,7 +902,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
                         className="primary-button"
                         to="/accounting/journals/new"
                       >
-                        New voucher
+                        Record Voucher
                       </Link>
                     ) : null}
                   </div>
@@ -1246,10 +1291,10 @@ export function JournalFormPage({
             lines: draftRef.current.lines.map((line, index) =>
               index === 0
                 ? {
-                    ...line,
-                    account_id: matchedCompanyAccount?.id ?? "",
-                    party_id: "",
-                  }
+                  ...line,
+                  account_id: matchedCompanyAccount?.id ?? "",
+                  party_id: "",
+                }
                 : line,
             ),
           };
@@ -1375,10 +1420,10 @@ export function JournalFormPage({
       try {
         const result = currentId
           ? await source.update(
-              companyId,
-              currentId,
-              toJournalUpdateInput(draft),
-            )
+            companyId,
+            currentId,
+            toJournalUpdateInput(draft),
+          )
           : await source.create(companyId, toJournalCreateInput(draft));
         setRecord(result);
         const nextDraft = journalToDraft(result);
@@ -1434,8 +1479,8 @@ export function JournalFormPage({
           ...apiError,
           message:
             !currentId &&
-            caught instanceof ApiError &&
-            (caught.kind === "network" || caught.kind === "timeout")
+              caught instanceof ApiError &&
+              (caught.kind === "network" || caught.kind === "timeout")
               ? "The draft may have been created. Check the draft list before saving again."
               : apiError.message,
         });
@@ -1840,9 +1885,9 @@ export function JournalFormPage({
               >
                 <option value="">Not specified</option>
                 {draft.payment_method &&
-                !paymentMethods.some(
-                  (method) => method.value === draft.payment_method,
-                ) ? (
+                  !paymentMethods.some(
+                    (method) => method.value === draft.payment_method,
+                  ) ? (
                   <option value={draft.payment_method}>
                     {storedPaymentMethodLabel(draft.payment_method)} (inactive
                     or unavailable)
@@ -1982,7 +2027,7 @@ export function JournalFormPage({
                     #
                   </th>
                   <th scope="col" className="jv-col-party">
-                    Party / company
+                    Party / Company
                   </th>
                   <th scope="col">Description</th>
                   <th scope="col" className="jv-number-cell jv-col-amount">
@@ -2298,10 +2343,10 @@ function JournalLineEditor({
     [
       isCompanyLine ? "is-locked" : "",
       accountError ||
-      lineError ||
-      errors[`lines.${index}.debit`] ||
-      errors[`lines.${index}.credit`] ||
-      errors[`lines.${index}.description`]
+        lineError ||
+        errors[`lines.${index}.debit`] ||
+        errors[`lines.${index}.credit`] ||
+        errors[`lines.${index}.description`]
         ? "has-error"
         : "",
     ]
@@ -2352,7 +2397,7 @@ function JournalLineEditor({
               <optgroup label="Customers and vendors">
                 {parties.flatMap((party) => [
                   (party.type === "customer" || party.type === "both") &&
-                  receivableAccountId ? (
+                    receivableAccountId ? (
                     <option
                       key={`customer-${party.id}`}
                       value={`party-customer:${party.id}`}
@@ -2361,7 +2406,7 @@ function JournalLineEditor({
                     </option>
                   ) : null,
                   (party.type === "vendor" || party.type === "both") &&
-                  payableAccountId ? (
+                    payableAccountId ? (
                     <option
                       key={`vendor-${party.id}`}
                       value={`party-vendor:${party.id}`}
@@ -2580,8 +2625,29 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
       if (!source || !canView) return Promise.resolve();
       return source
         .get(companyId, id, signal)
-        .then((result) => {
+        .then(async (result) => {
           if (signal?.aborted) return;
+          if (
+            result.source_type?.trim().toLowerCase() === "payment" &&
+            result.source_id
+          ) {
+            const paymentSource = await getPaymentDataSource();
+            const payment = await paymentSource.get(
+              companyId,
+              result.source_id,
+              signal,
+            );
+            if (signal?.aborted) return;
+            if (payment.direction?.trim().toLowerCase() === "receipt") {
+              navigate(
+                `/money/receipts/${encodeURIComponent(result.source_id)}`,
+                {
+                  replace: true,
+                },
+              );
+              return;
+            }
+          }
           setEntry(result);
           setDocumentsLoading(true);
           setDocumentsError("");
@@ -2617,7 +2683,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
           if (!signal?.aborted) setLoading(false);
         });
     },
-    [source, companyId, id, canView, retryStart],
+    [source, companyId, id, canView, navigate, retryStart],
   );
 
   useEffect(() => {
@@ -3021,7 +3087,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
         "journal-voucher.pdf";
       const filename =
         document.mime_type === "application/pdf" ||
-        originalName.toLowerCase().endsWith(".pdf")
+          originalName.toLowerCase().endsWith(".pdf")
           ? pdfFilename(entry?.document_number, "journal-voucher")
           : originalName;
       downloadFrontendPdf(pdf, filename);
@@ -3238,7 +3304,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
               <div>
                 <h2>{companyProfile.legal_name}</h2>
                 {companyProfile.trade_name &&
-                companyProfile.trade_name !== companyProfile.legal_name ? (
+                  companyProfile.trade_name !== companyProfile.legal_name ? (
                   <p>Trading as {companyProfile.trade_name}</p>
                 ) : null}
                 {companyAddressText(companyProfile) ? (
@@ -3331,7 +3397,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                 <th scope="col" className="jv-col-no">
                   #
                 </th>
-                <th scope="col">Party / company</th>
+                <th scope="col">Party / Company</th>
                 <th scope="col">Description</th>
                 <th scope="col" className="jv-number-cell">
                   Debit
@@ -3357,7 +3423,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                           ? (companyProfile?.legal_name ??
                             companyProfile?.trade_name ??
                             "Company")
-                          : "No party linked")}
+                          : "—")}
                     </td>
                     <td>{line.description || "—"}</td>
                     <td
@@ -3539,7 +3605,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                           disabled={documentAction !== null || documentsBusy}
                         >
                           {documentAction?.id === document.id &&
-                          documentAction.action === "view"
+                            documentAction.action === "view"
                             ? "Opening…"
                             : "View"}
                         </button>
@@ -3550,7 +3616,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                           disabled={documentAction !== null || documentsBusy}
                         >
                           {documentAction?.id === document.id &&
-                          documentAction.action === "download"
+                            documentAction.action === "download"
                             ? "Downloading…"
                             : "Download"}
                         </button>
@@ -3620,9 +3686,9 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                             setDocumentsFeedback(
                               fileError
                                 ? {
-                                    type: "error",
-                                    message: `${file.name}: ${fileError}`,
-                                  }
+                                  type: "error",
+                                  message: `${file.name}: ${fileError}`,
+                                }
                                 : null,
                             );
                             setEditingDocument((current) =>

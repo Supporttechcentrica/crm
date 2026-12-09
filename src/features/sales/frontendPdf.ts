@@ -1274,8 +1274,7 @@ export function buildJournalVoucherPdfHtml(
         text(line.party_id, party.id) !== undefined
           ? text(party.display_name, line.display_account_name, line.party_name)
           : undefined;
-      const partyLabel =
-        partyName || (index === 0 ? sellerName : "No party linked");
+      const partyLabel = partyName || (index === 0 ? sellerName : "—");
       return `<tr><td>${escapeHtml(line.line_number ?? index + 1)}</td><td>${escapeHtml(partyLabel)}</td><td>${escapeHtml(text(line.description) ?? "—")}</td><td class="numeric">${rupee(line.debit)}</td><td class="numeric">${rupee(line.credit)}</td></tr>`;
     })
     .join("");
@@ -1436,7 +1435,7 @@ export function buildJournalVoucherPdfHtml(
   <section class="facts">${metadataHtml}</section>
   <h2>Journal Entries</h2>
   <table>
-      <thead><tr><th>Line</th><th>Party / company</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead>
+      <thead><tr><th>Line</th><th>Party / Company</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead>
       <tbody>${rows}</tbody>
   </table>
   <section class="totals">

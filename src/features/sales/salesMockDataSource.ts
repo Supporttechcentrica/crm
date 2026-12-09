@@ -259,7 +259,7 @@ export class MockSalesDataSource implements SalesDataSource {
               id: `fake-line-${index + 1}`,
               variant_id: String(requested.variant_id ?? ""),
               quantity: String(requested.quantity ?? "0"),
-              ...(target === "sales_return" || target === "sales_credit_note"
+              ...(target === "sales_return"
                 ? {}
                 : {
                     unit_price: String(

@@ -1287,7 +1287,7 @@ describe("sales screens", () => {
     );
   });
 
-  it("keeps delivery challans under all types without offering a filter", async () => {
+  it("keeps historical returns and credit notes visible without filters", async () => {
     const quotation: SalesDocument = {
       ...draftDocument,
       id: "quote-1",
@@ -1346,8 +1346,6 @@ describe("sales screens", () => {
       "sales_quote",
       "sales_proforma",
       "sales_order",
-      "sales_return",
-      "sales_credit_note",
     ]);
     expect(await screen.findByText("Sales order")).toBeVisible();
     expect(challanLink).toBeVisible();
@@ -3111,7 +3109,7 @@ describe("sales screens", () => {
     {
       status: "issued",
       message:
-        "Issued invoices cannot be edited. Use a credit note or return to correct them.",
+        "Issued invoices cannot be edited. Use a return to correct them.",
     },
     { status: "cancelled", message: "Cancelled documents are read-only." },
   ])(
@@ -3399,7 +3397,20 @@ it("shows email and WhatsApp output actions only for issued documents", async ()
   });
   const issued = renderDetail(["output.view", "output.manage"]);
   await screen.findByText("SI-2026-27-000001");
+  const shareMenu = screen
+    .getByText("Share")
+    .closest("details") as HTMLDetailsElement;
+  fireEvent.mouseEnter(shareMenu);
+  expect(shareMenu).toHaveAttribute("open");
+  expect(screen.getByRole("button", { name: "Email document" })).toBeVisible();
+  fireEvent.mouseLeave(shareMenu);
+  expect(shareMenu).not.toHaveAttribute("open");
   fireEvent.click(screen.getByText("Share"));
+  expect(shareMenu).toHaveAttribute("open");
+  fireEvent.click(screen.getByText("Share"));
+  expect(shareMenu).not.toHaveAttribute("open");
+  fireEvent.click(screen.getByText("Share"));
+  expect(shareMenu).toHaveAttribute("open");
   expect(screen.getByRole("button", { name: "Email document" })).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Share via WhatsApp" }),
@@ -3709,7 +3720,7 @@ it.each([
   ["sales_quote", ["Convert to sales order"]],
   ["sales_order", ["Convert to tax invoice"]],
   ["delivery_challan", ["Convert to tax invoice"]],
-  ["sales_invoice", ["Create credit note"]],
+  ["sales_invoice", []],
   ["sales_return", []],
   ["sales_credit_note", []],
 ])(
@@ -3730,7 +3741,6 @@ it.each([
       "Convert to delivery challan",
       "Convert to tax invoice",
       "Create return",
-      "Create credit note",
     ];
     for (const action of allConversionActions.filter(
       (action) => !targets.includes(action),
@@ -4097,15 +4107,15 @@ it("reconciles an interrupted cancellation without requiring a page refresh", as
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("offers invoice cancellation and points issued returns to credit notes", async () => {
+it("offers invoice cancellation without credit note actions", async () => {
   mocks.get.mockResolvedValue(unpaidIssuedInvoice);
   renderDetail(["sales.manage"]);
   await screen.findByText(issuedDocument.document_number ?? "");
   fireEvent.click(screen.getByText("Actions"));
   expect(screen.getByRole("button", { name: "Cancel Invoice" })).toBeVisible();
   expect(
-    screen.getByRole("button", { name: "Create credit note" }),
-  ).toBeVisible();
+    screen.queryByRole("button", { name: "Create credit note" }),
+  ).not.toBeInTheDocument();
 
   cleanup();
   mocks.get.mockResolvedValue({
@@ -4119,9 +4129,8 @@ it("offers invoice cancellation and points issued returns to credit notes", asyn
   expect(
     screen.queryByRole("button", { name: "Cancel Invoice" }),
   ).not.toBeInTheDocument();
-  expect(
-    screen.getByText(/Create a credit note from the original invoice/),
-  ).toBeVisible();
+  expect(screen.getByText("Issued returns cannot be cancelled.")).toBeVisible();
+  expect(screen.queryByText(/credit note/i)).not.toBeInTheDocument();
 });
 
 it.each([

@@ -184,7 +184,7 @@ function usePartyNotice() {
     consumedLocationKey.current = location.key;
     const preservedState =
       "partyRole" in state &&
-      (state.partyRole === "customer" || state.partyRole === "vendor")
+        (state.partyRole === "customer" || state.partyRole === "vendor")
         ? { partyRole: state.partyRole }
         : null;
     navigate(`${location.pathname}${location.search}${location.hash}`, {
@@ -409,21 +409,21 @@ function summarizePayments(
       row.unallocated_amount ??
       (row.allocated_amount !== undefined
         ? subtractMoney(
-            requiredAmount(row.amount, "payment amount"),
-            row.allocated_amount,
-          )
+          requiredAmount(row.amount, "payment amount"),
+          row.allocated_amount,
+        )
         : (row.allocations ?? []).length
           ? subtractMoney(
-              requiredAmount(row.amount, "payment amount"),
-              addMoney(
-                ...(row.allocations ?? []).map((allocation) =>
-                  requiredAmount(
-                    allocation.amount,
-                    "payment allocation amount",
-                  ),
+            requiredAmount(row.amount, "payment amount"),
+            addMoney(
+              ...(row.allocations ?? []).map((allocation) =>
+                requiredAmount(
+                  allocation.amount,
+                  "payment allocation amount",
                 ),
               ),
-            )
+            ),
+          )
           : null);
     if (advance !== null && compareMoney(advance, "0.00") < 0) {
       throw new Error(
@@ -510,92 +510,92 @@ async function loadPartyActivity(
 
   const salesRequest: Promise<SalesDocument[] | null> = salesSource
     ? readAllPages(
+      (cursor) =>
+        salesSource.list(
+          companyId,
+          {
+            document_type: "sales_invoice",
+            status: "issued",
+            party_id: party.id,
+            per_page: 100,
+            cursor,
+          },
+          signal,
+        ),
+      signal,
+    )
+    : Promise.resolve(null);
+  const receiptRequest: Promise<Payment[] | null> =
+    customer && paymentSource
+      ? readAllPages(
         (cursor) =>
-          salesSource.list(
+          paymentSource.list(
             companyId,
             {
-              document_type: "sales_invoice",
-              status: "issued",
+              direction: "receipt",
               party_id: party.id,
-              per_page: 100,
+              status: "posted",
+              per_page: "100",
               cursor,
             },
             signal,
           ),
         signal,
       )
-    : Promise.resolve(null);
-  const receiptRequest: Promise<Payment[] | null> =
-    customer && paymentSource
-      ? readAllPages(
-          (cursor) =>
-            paymentSource.list(
-              companyId,
-              {
-                direction: "receipt",
-                party_id: party.id,
-                status: "posted",
-                per_page: "100",
-                cursor,
-              },
-              signal,
-            ),
-          signal,
-        )
       : Promise.resolve(null);
   const supplierPaymentRequest: Promise<Payment[] | null> =
     vendor && paymentSource
       ? readAllPages(
-          (cursor) =>
-            paymentSource.list(
-              companyId,
-              {
-                direction: "payment",
-                party_id: party.id,
-                status: "posted",
-                per_page: "100",
-                cursor,
-              },
-              signal,
-            ),
-          signal,
-        )
+        (cursor) =>
+          paymentSource.list(
+            companyId,
+            {
+              direction: "payment",
+              party_id: party.id,
+              status: "posted",
+              per_page: "100",
+              cursor,
+            },
+            signal,
+          ),
+        signal,
+      )
       : Promise.resolve(null);
   const receivableRequest: Promise<OutstandingRow[] | null> =
     loadReceivables && paymentSource
       ? readAllPages(
-          (cursor) =>
-            paymentSource.outstanding(
-              companyId,
-              {
-                direction: "receivable",
-                party_id: party.id,
-                as_of_date: asOfDate,
-                per_page: "100",
-                cursor,
-              },
-              signal,
-            ),
-          signal,
-        )
+        (cursor) =>
+          paymentSource.outstanding(
+            companyId,
+            {
+              direction: "receivable",
+              party_id: party.id,
+              as_of_date: asOfDate,
+              per_page: "100",
+              cursor,
+            },
+            signal,
+          ),
+        signal,
+      )
       : Promise.resolve(null);
   const payableRequest: Promise<OutstandingRow[] | null> =
     loadPayables && paymentSource
       ? readAllPages(
-          (cursor) =>
-            paymentSource.outstanding(
-              companyId,
-              {
-                direction: "payable",
-                party_id: party.id,
-                as_of_date: asOfDate,
-                per_page: "100",
-                cursor,
-              },
-              signal,
-            ),
-          signal,
-        )
+        (cursor) =>
+          paymentSource.outstanding(
+            companyId,
+            {
+              direction: "payable",
+              party_id: party.id,
+              as_of_date: asOfDate,
+              per_page: "100",
+              cursor,
+            },
+            signal,
+          ),
+        signal,
+      )
       : Promise.resolve(null);
 
   const [sales, receipts, supplierPayments, receivables, payables] =
@@ -617,16 +617,16 @@ async function loadPartyActivity(
       issuedSales === undefined
         ? null
         : {
-            total: addMoney(
-              ...issuedSales.map((row) =>
-                requiredAmount(
-                  row.totals?.grand_total ?? row.totals?.total,
-                  "invoice total",
-                ),
+          total: addMoney(
+            ...issuedSales.map((row) =>
+              requiredAmount(
+                row.totals?.grand_total ?? row.totals?.total,
+                "invoice total",
               ),
             ),
-            count: issuedSales.length,
-          },
+          ),
+          count: issuedSales.length,
+        },
     receipts:
       receipts === null
         ? null
@@ -1177,7 +1177,7 @@ export function PartyListPage({
                         {partyType === "customer" ? "Customer ID" : "Vendor ID"}
                       </th>
                     ) : null}
-                    <th>Display Name</th>
+                    <th>Customer Name</th>
                     {!partyType ? <th>Type</th> : null}
                     <th>GSTIN</th>
                     <th>State</th>
@@ -1690,11 +1690,11 @@ export function PartyFormPage({
     const securityAdvance =
       isCustomerCreate && securityAdvanceEnabled
         ? {
-            description: securityAdvanceDescription,
-            amount: securityAdvanceAmount,
-            from_date: securityAdvanceFromDate,
-            till_date: securityAdvanceTillDate,
-          }
+          description: securityAdvanceDescription,
+          amount: securityAdvanceAmount,
+          from_date: securityAdvanceFromDate,
+          till_date: securityAdvanceTillDate,
+        }
         : null;
     if (securityAdvance) {
       const validationErrors = validateSecurityAdvance(securityAdvance);
@@ -1720,29 +1720,29 @@ export function PartyFormPage({
         state_code: stateCode || null,
         billing_address: billing
           ? {
-              ...(billingAddressRef.current ?? {}),
-              type: "billing",
-              address_line1: billing,
-              address_line2: billingLine2 || null,
-              city: billingCity,
-              state_code: stateCode || null,
-              postal_code: postalCode || null,
-              country: "IN",
-            }
+            ...(billingAddressRef.current ?? {}),
+            type: "billing",
+            address_line1: billing,
+            address_line2: billingLine2 || null,
+            city: billingCity,
+            state_code: stateCode || null,
+            postal_code: postalCode || null,
+            country: "IN",
+          }
           : null,
         shipping_address: sameAsBilling
           ? null
           : shipping
             ? {
-                ...(shippingAddressRef.current ?? {}),
-                type: "shipping",
-                address_line1: shipping,
-                address_line2: shippingLine2 || null,
-                city: shippingCity,
-                state_code: stateCode || null,
-                postal_code: shippingPostalCode || null,
-                country: "IN",
-              }
+              ...(shippingAddressRef.current ?? {}),
+              type: "shipping",
+              address_line1: shipping,
+              address_line2: shippingLine2 || null,
+              city: shippingCity,
+              state_code: stateCode || null,
+              postal_code: shippingPostalCode || null,
+              country: "IN",
+            }
             : null,
         ...(securityAdvance ? { security_advance: securityAdvance } : {}),
       };
@@ -2293,11 +2293,11 @@ function CustomerSecurityAdvanceCard({
     setDraft(
       securityAdvance
         ? {
-            description: securityAdvance.description,
-            amount: securityAdvance.amount,
-            from_date: securityAdvance.from_date,
-            till_date: securityAdvance.till_date,
-          }
+          description: securityAdvance.description,
+          amount: securityAdvance.amount,
+          from_date: securityAdvance.from_date,
+          till_date: securityAdvance.till_date,
+        }
         : emptyCustomerSecurityAdvance(),
     );
     setValidationErrors({});
