@@ -1366,7 +1366,8 @@ describe("sales screens", () => {
     const emptyState = screen
       .getByRole("heading", { name: "No data found" })
       .closest(".invoice-state-panel");
-    if (!emptyState) throw new Error("Invoice empty state was not rendered.");
+    if (!(emptyState instanceof HTMLElement))
+      throw new Error("Invoice empty state was not rendered.");
     fireEvent.click(
       within(emptyState).getByRole("button", { name: "Clear Filters" }),
     );
