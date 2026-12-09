@@ -44,19 +44,12 @@ export type ReceiptCreateInput = {
   account_id: number;
   payment_method: string;
   reference: string;
-  amount: string;
-  allocations?: Array<{ document_id: string; amount: string }>;
+  allocations: Array<{ document_id: string; amount: string }>;
 };
 
 export type PaymentAccountCreateInput = {
   code: string;
   name: string;
-};
-
-export type AllocateAdvanceInput = {
-  financial_year_id: string;
-  allocation_date: string;
-  allocations: Array<{ document_id: string; amount: string }>;
 };
 
 export interface PaymentDataSource {
@@ -75,15 +68,14 @@ export interface PaymentDataSource {
     input: ReceiptCreateInput,
     key: string,
   ): Promise<Payment>;
-  allocateAdvance(
-    companyId: string,
-    id: string,
-    input: AllocateAdvanceInput,
-    key: string,
-  ): Promise<Payment>;
   outstanding(
     companyId: string,
     params: Record<string, string | undefined>,
+    signal?: AbortSignal,
+  ): Promise<z.infer<typeof outstandingCursorSchema>>;
+  outstandingInvoices(
+    companyId: string,
+    partyId: string,
     signal?: AbortSignal,
   ): Promise<z.infer<typeof outstandingCursorSchema>>;
   depositAccounts(
@@ -171,31 +163,6 @@ export class RealPaymentDataSource implements PaymentDataSource {
       "The server returned a malformed receipt.",
     );
   }
-  async allocateAdvance(
-    companyId: string,
-    id: string,
-    input: AllocateAdvanceInput,
-    key: string,
-  ) {
-    const response = await apiRequest<unknown>(
-      `/api/v1/payments/${encodeURIComponent(id)}/allocations`,
-      {
-        scope: "company",
-        companyId,
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": key,
-        },
-        body: JSON.stringify(input),
-      },
-    );
-    return unwrap(
-      paymentSchema,
-      response,
-      "The server returned a malformed allocation.",
-    );
-  }
   async outstanding(
     companyId: string,
     params: Record<string, string | undefined>,
@@ -208,6 +175,27 @@ export class RealPaymentDataSource implements PaymentDataSource {
       `/api/v1/payments/outstanding-aging?${query}`,
       { scope: "company", companyId, signal },
     );
+    return unwrap(
+      outstandingCursorSchema,
+      response,
+      "The server returned malformed outstanding invoices.",
+    );
+  }
+  async outstandingInvoices(
+    companyId: string,
+    partyId: string,
+    signal?: AbortSignal,
+  ) {
+    const query = new URLSearchParams({
+      party_id: partyId,
+      status: "issued",
+      outstanding: "1",
+    });
+    const response = await apiRequest<unknown>(`/api/v1/invoices?${query}`, {
+      scope: "company",
+      companyId,
+      signal,
+    });
     return unwrap(
       outstandingCursorSchema,
       response,

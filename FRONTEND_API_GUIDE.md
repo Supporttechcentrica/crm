@@ -9,7 +9,7 @@ This guide describes the existing Laravel API so the frontend can build screens 
 - **Phase 2:** Company-scoped bearer tokens must include the selected company ability. After creating a company, sign in again before sending its ID in `X-Company-ID`. A payment requiring approval returns `202 Accepted` with a pending approval request; it is not posted until a different authorized user approves it. A payment posted immediately returns `201 Created`; an idempotent replay returns `200 OK`.
 - **Phase 2 operations:** `APP_ENV=production` requires `APP_DEBUG=false`. The admin seeder reads `ADMIN_SEED_PASSWORD`; seeded administrators must change the password. Login lockout applies to administrators and other accounts equally.
 - **Phase 2 product contract clarification:** `POST /products` does not accept `type`, `sku`, or a caller-provided `variants` array. Use the supported request fields documented in Section 5. Creation requires `item_name` or `name`; partial updates may omit both. Updates persist company-scoped `unit_id` and `hsn_sac_code_id` values (the unit must be active). No route was renamed and no response envelope was changed.
-- **Phase 3 allocation retry protection:** `POST /payments/{id}/allocations` now requires `Idempotency-Key` (8–100 allowed characters, same format as payment writes). Missing key returns `422`; same key with a different validated request returns `409`; same key and request returns the original `200` response without creating another allocation or journal. Request fields and the `{ "data": <payment detail> }` response envelope are unchanged.
+- **Receipt payment allocations:** Receipt and vendor payment requests include the amount for each selected invoice in the create request. There is no follow-up allocation request.
 - **Phase 3 approval policy:** When `auth.approval_required` is true, only accountants submit vendor payments, journal posts, and non-invoice sales/purchase document issues for approval. Super admins and admins issue/post/pay directly; sales invoices and receipt vouchers are direct for every role. Super admins and admins can review approval requests. `GET /company` and its `PUT/PATCH` endpoint include `allow_self_approval` (default `false`); only a super admin may update it.
 - **Phase 4 P4-01 member authorization:** Admins cannot grant the super-admin role, modify/remove super admins, or reset super-admin passwords. Super-admin grants/changes/removals require JSON `current_password`; failed confirmation returns generic `422`, shares the account lockout counter with login, and does not accept a password in query parameters or headers. The final super admin cannot be removed or demoted. No route or response envelope changed.
 - **Phase 4 P4-02 invoice images:** Company image paths must use `companies/{companyId}/...` or `/storage/companies/{companyId}/...`, point to an existing PNG/JPG/GIF/WebP file, and match the file's MIME type. Paths outside the selected company's storage root, remote URLs, SVG, traversal, and extension/MIME mismatches are rejected. Invoice PDFs read only validated images and disable remote fetching. Existing legacy path values may no longer render; no migration has been run.
@@ -381,9 +381,9 @@ Routes below are relative to `/api/v1`; methods and middleware were checked agai
 | `GET /approvals` | Company | `approval.view` |
 | `POST /approvals/{approval}/approve`; `POST /approvals/{approval}/reject` | Company | `approval.review` or `payment.release` |
 | `GET /payments`; `GET /payments/{payment}`; `GET /payments/outstanding-aging` | Company | `payment.view` |
-| `POST /payments/receipts`; `POST /payments/payments`; `POST /payments/{payment}/allocations` | Company | `payment.manage` |
+| `POST /payments/receipts`; `POST /payments/payments` | Company | `payment.manage` |
 | `POST /payments/reminders` | Company | `payment.reminder.manage` |
-| `GET /sales/documents`; `GET /sales/documents/{document}` | Company | `sales.view` |
+| `GET /invoices`; `GET /sales/documents`; `GET /sales/documents/{document}` | Company | `sales.view` |
 | `POST /sales/documents`; `PUT/PATCH /sales/documents/{document}`; `DELETE /sales/documents/{document}`; `POST /sales/documents/{document}/issue|convert|cancel` | Company | `sales.manage` |
 | `DELETE /documents/{document}` | Company | `sales.manage` |
 | `GET /purchases/documents`; `GET /purchases/documents/{document}` | Company | `purchase.view` |
@@ -1020,7 +1020,7 @@ All payment management routes require authentication and `X-Company-ID`. Monetar
 - `GET /payments` — cursor-paginated payments; optional `direction` (`receipt` or `payment`), `party_id`, `status=posted`, `from_date`, `to_date`, and `per_page` (1–100).
 - `GET /payments/{id}` — payment, journal, and invoice allocation details.
 - `POST /payments/receipts` — record money received from a customer.
-- `POST /payments/payments` — request/record money paid to a vendor. With approvals enabled, accountants receive HTTP `202` and a pending `payment.release` approval request; super admins and admins create the payment directly. The existing payment request body does not change.
+- `POST /payments/payments` — request/record money paid to a vendor. With approvals enabled, accountants receive HTTP `202` and a pending `payment.release` approval request; super admins and admins create the payment directly.
 - `GET /payment-methods?is_active=true` — active company payment methods for receipt/payment forms, including `deposit_account_id` and a `deposit_account` summary (`id`, `code`, `name`) or `null`.
 - `POST /payment-methods`, `GET /payment-methods/{id}`, `PUT/PATCH /payment-methods/{id}`, and `DELETE /payment-methods/{id}` — manage a company's payment-method options. Create/update may set `deposit_account_id` to an eligible account ID or `null` to clear the default. Delete deactivates the method; it does not remove historical payment values.
 
@@ -1076,7 +1076,7 @@ For `POST /payments/payments` when approval is required, the exact response enve
 
 `data` is the full `ApprovalRequest` object (including its IDs, `idempotency_key`, `request_hash`, nullable decision/result fields, and timestamps); the abbreviated JSON above highlights the fields the UI needs. The initial request returns `202`; an identical idempotent retry returns `200` with the same approval and `idempotent_replay: true`.
 
-Receipt example:
+Receipt and vendor-payment requests use the following shape. Include each selected invoice's payment amount in its allocation; do not send an `amount` field at the top level:
 
 ```json
 {
@@ -1086,40 +1086,21 @@ Receipt example:
   "account_id": 2,
   "payment_method": "bank_transfer",
   "reference": "BANK-RECEIPT-1",
-  "amount": "60.00",
-  "allocations": [{ "document_id": 10, "amount": "50.00" }]
+  "allocations": [{ "document_id": 10, "amount": "120.00" }]
 }
 ```
 
-`account_id` must be an active, non-group asset account marked `is_payment_account=true` in the selected company. Receipts require an active customer; payments require an active vendor; a `both` party is valid for either direction. The selected financial year must be open, the payment date must fall within it, and that date must not be period-locked.
+Each request requires `financial_year_id`, `payment_date`, `party_id`, `account_id`, `payment_method`, `reference`, and at least one allocation. Every allocation contains `document_id` and a positive, two-decimal string `amount` no greater than that invoice's outstanding balance. Partial invoice payments are supported. Do not send `amount` at the top level. The server calculates the payment total from the allocations. `account_id` must be an active, non-group asset account marked `is_payment_account=true` in the selected company. Receipts require an active customer; payments require an active vendor; a `both` party is valid for either direction. The selected financial year must be open, the payment date must fall within it, and that date must not be period-locked.
 
-`allocations` is optional and accepts up to 100 issued invoices for that same party: sales invoices for receipts, purchase invoices for payments. Amounts must be positive, cannot exceed an invoice's outstanding balance, and cannot be allocated before the invoice date. Any amount not allocated immediately remains an advance (`unallocated_amount`). The API returns the payment number, posted journal, allocations, allocated/unallocated totals, and payment status. Every allocation includes top-level `invoice_id` and `invoice_number`; use the ID for the invoice link and load the invoice detail for its current balance. Document `paid_amount`, `balance`, `payment_mode`, and `paid_on` update in the same transaction as the journal and allocation. Derive the UI payment badge as Paid when balance is zero, Partially Paid when both paid amount and balance are positive, and Unpaid when paid amount is zero. Receipt creation and advance-allocation responses return the same allocation identity fields, including on idempotent replays.
+Receipts select issued sales invoices for the customer; vendor payments select issued purchase invoices for the vendor. On success, the server returns the payment number, posted journal, invoice allocations, and payment status. After a partial payment, the invoice remains in the outstanding list with its reduced balance. `unallocated_amount` may still be included in responses and is `0` for new payments. Each save attempt requires an `Idempotency-Key`; reuse the same key only when retrying the identical request body. Generate a new key if the request changes. A different body with the same key returns `409`.
+
+In the receipt form, manually entering a total distributes it across the displayed invoices in order: each invoice is filled to its balance before the remainder is applied to the next invoice. Totals above the combined outstanding balance are rejected.
 
 Payment numbers are per direction and legal entity/financial year (`RC/26-27/000001` for receipts, `PY/26-27/000001` for vendor payments). Payment records cannot be edited or deleted after posting.
 
-### Allocate an existing advance
+### Outstanding invoices for payment forms
 
-Use `POST /payments/{id}/allocations` to apply an existing receipt/payment advance to one or more subsequently issued invoices. Send an `Idempotency-Key` header (8–100 characters containing only letters, numbers, `.`, `_`, `:`, or `-`):
-
-```http
-Idempotency-Key: advance-allocation-0001
-```
-
-```json
-{
-  "financial_year_id": 1,
-  "allocation_date": "2026-04-04",
-  "allocations": [{ "document_id": 10, "amount": "10.00" }]
-}
-```
-
-Before the Phase 3 change, the request required no idempotency header; a retry could create another allocation and journal. The body above remains unchanged. On success, the endpoint still returns HTTP `200` with `{ "data": <payment detail> }`.
-
-- Missing key on an otherwise valid request: HTTP `422`, Laravel validation response with `errors.idempotency_key`.
-- Same key and same request: HTTP `200`, returns the original response body and creates no allocation or journal on replay.
-- Same key with a different request: HTTP `409`, `{ "message": "This Idempotency-Key was already used with a different allocation request." }`.
-
-The allocation date needs an open financial year and unlocked period. The payment must have enough unallocated value. The endpoint updates invoice balances and creates a separate balanced advance-transfer journal; previous allocation events remain in the payment history.
+For receipts, load the selected customer's sales invoices from `GET /invoices?party_id={customerId}&status=issued&outstanding=1`. For vendor payments, load purchase invoices from `GET /purchases/documents?party_id={vendorId}&document_type=purchase_invoice&status=issued&outstanding=1`. Both requests use company authentication and `X-Company-ID`. `outstanding=1` filters to positive balances. Rows include `id`, `document_number`, `document_date`, `due_date`, `grand_total`, and `balance`.
 
 ### Outstanding aging
 

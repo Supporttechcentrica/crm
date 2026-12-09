@@ -2210,6 +2210,39 @@
 
 .receipt-page .receipt-outstanding .receipt-table-scroll {
   border-radius: 12px;
+  scrollbar-color: color-mix(
+      in srgb,
+      var(--brand) 48%,
+      var(--color-border-strong)
+    )
+    var(--color-surface-muted);
+  scrollbar-width: thin;
+}
+
+.receipt-page .receipt-outstanding .receipt-table-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.receipt-page
+  .receipt-outstanding
+  .receipt-table-scroll::-webkit-scrollbar-track {
+  border-radius: 99px;
+  background: var(--color-surface-muted);
+}
+
+.receipt-page
+  .receipt-outstanding
+  .receipt-table-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid var(--color-surface-muted);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--brand) 48%, var(--color-border-strong));
+}
+
+.receipt-page
+  .receipt-outstanding
+  .receipt-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--brand) 70%, var(--color-border-strong));
 }
 
 .receipt-page .rc-table:not(.finance-table) thead th {
@@ -2399,8 +2432,8 @@
   .receipt-page .rc-table tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
-    padding: 14px 16px;
+    gap: 8px 12px;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--color-border);
   }
 
@@ -2437,7 +2470,7 @@
   .receipt-page .rc-table tbody td::before {
     content: attr(data-label);
     display: block;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
     color: var(--color-muted);
     font-family: var(--app-font);
     font-size: 10.5px;
@@ -2842,4 +2875,287 @@
   .receipt-page .rc-card .receipt-field select {
     transition: none;
   }
+}
+
+.receipt-page .receipt-dock .receipt-summary-bar {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.receipt-page .receipt-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.receipt-page .receipt-outstanding input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-accent-strong);
+}
+
+.receipt-page .receipt-outstanding-summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  width: fit-content;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-page .receipt-outstanding-summary strong {
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.receipt-page .receipt-outstanding-separator {
+  color: var(--color-border-strong);
+}
+
+.receipt-page
+  .receipt-outstanding
+  .receipt-table
+  td[data-label="Balance"]
+  strong {
+  color: var(--color-text);
+  font-weight: 750;
+}
+
+.receipt-page .receipt-outstanding .receipt-table td:last-child {
+  width: auto;
+}
+
+.receipt-page .receipt-outstanding .receipt-select-all {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.receipt-page .receipt-payment-amount-cell {
+  min-width: 190px;
+  white-space: normal;
+}
+
+.receipt-page .receipt-payment-amount-control {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  width: 100%;
+  max-width: 260px;
+  margin-left: auto;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.receipt-page .receipt-payment-amount-cell input {
+  grid-column: 2;
+  grid-row: 1;
+  width: 140px;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.receipt-page .receipt-payment-amount-cell input:focus-visible {
+  border-color: var(--color-accent-strong);
+  outline: 0;
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--color-accent-strong) 18%, transparent);
+}
+
+.receipt-page .receipt-payment-amount-cell input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.receipt-page .receipt-payment-amount-cell input:disabled {
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+  cursor: not-allowed;
+}
+
+.receipt-page .receipt-payment-amount-cell .receipt-pay-balance-button {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.receipt-page
+  .receipt-payment-amount-cell
+  .receipt-pay-balance-button.is-reserved {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.receipt-page .receipt-payment-amount-cell .receipt-remaining-balance,
+.receipt-page .receipt-payment-amount-cell .receipt-field-error {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  text-align: left;
+}
+
+@container rc-alloc (max-width: 940px) {
+  .receipt-page .receipt-outstanding .receipt-table {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .receipt-page .receipt-outstanding .receipt-table-scroll {
+    overflow-x: hidden;
+  }
+
+  .receipt-page .rc-table tbody td.receipt-payment-amount-cell {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding-top: 8px;
+    border-top: 1px dashed var(--color-border);
+  }
+
+  .receipt-page .rc-table tbody td.receipt-payment-amount-cell::before {
+    flex: 0 0 auto;
+    align-self: flex-start;
+    margin-bottom: 0;
+    padding-top: 9px;
+  }
+
+  .receipt-page
+    .rc-table
+    tbody
+    td.receipt-payment-amount-cell
+    .receipt-payment-amount-control {
+    flex: 0 1 260px;
+    width: 260px;
+    max-width: 260px;
+    margin-left: auto;
+  }
+
+  .receipt-page .receipt-payment-amount-cell input {
+    grid-column: 2;
+    grid-row: 1;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .receipt-page .receipt-payment-amount-cell .receipt-pay-balance-button {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .receipt-page .receipt-payment-amount-cell .receipt-remaining-balance,
+  .receipt-page .receipt-payment-amount-cell .receipt-field-error {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: left;
+  }
+
+  .receipt-page .receipt-payment-amount-cell .receipt-remaining-balance {
+    text-align: left;
+  }
+}
+
+@container rc-alloc (max-width: 560px) {
+  .receipt-page .rc-table tbody td.receipt-payment-amount-cell {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .receipt-page
+    .rc-table
+    tbody
+    td.receipt-payment-amount-cell
+    .receipt-payment-amount-control {
+    flex: 1 1 180px;
+    width: auto;
+    max-width: none;
+    margin-left: auto;
+  }
+}
+
+@container rc-alloc (max-width: 360px) {
+  .receipt-page .rc-table tbody td.receipt-payment-amount-cell {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .receipt-page .rc-table tbody td.receipt-payment-amount-cell::before {
+    align-self: auto;
+    padding-top: 0;
+  }
+
+  .receipt-page
+    .rc-table
+    tbody
+    td.receipt-payment-amount-cell
+    .receipt-payment-amount-control {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+}
+
+.receipt-page .receipt-partial-badge {
+  display: inline-flex;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.receipt-page .receipt-remaining-balance {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.receipt-page .receipt-pay-balance-button {
+  display: block;
+  margin: 4px 0 0 auto;
+  padding: 2px 0;
+  border: 0;
+  color: var(--color-accent-strong);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.receipt-page .receipt-pay-balance-button:hover {
+  text-decoration: underline;
+}
+
+.receipt-page .receipt-dock .receipt-summary-value + .receipt-summary-value {
+  padding-left: 18px;
+  border-left: 1px solid var(--color-border);
 }

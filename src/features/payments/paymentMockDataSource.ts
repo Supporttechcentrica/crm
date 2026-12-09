@@ -1,5 +1,4 @@
 import type {
-  AllocateAdvanceInput,
   DepositAccount,
   Payment,
   PaymentCursor,
@@ -9,7 +8,7 @@ import type {
 } from "./paymentDataSource";
 import type { outstandingCursorSchema } from "./paymentSchemas";
 import { z } from "zod";
-import { addMoney, subtractMoney } from "../../shared/lib/money";
+import { addMoney } from "../../shared/lib/money";
 
 const payments: Payment[] = [];
 
@@ -45,10 +44,7 @@ export class MockPaymentDataSource implements PaymentDataSource {
     _companyId: string,
     input: ReceiptCreateInput,
   ): Promise<Payment> {
-    const allocated = addMoney(
-      ...(input.allocations ?? []).map((row) => row.amount),
-    );
-    const unallocated = subtractMoney(input.amount, allocated);
+    const amount = addMoney(...input.allocations.map((row) => row.amount));
     const payment: Payment = {
       id: `mock-receipt-${payments.length + 1}`,
       number: `RC-${String(payments.length + 1).padStart(6, "0")}`,
@@ -58,11 +54,11 @@ export class MockPaymentDataSource implements PaymentDataSource {
       account_id: String(input.account_id),
       payment_method: input.payment_method,
       reference: input.reference,
-      amount: input.amount,
-      allocated_amount: allocated,
-      unallocated_amount: unallocated,
+      amount,
+      allocated_amount: amount,
+      unallocated_amount: "0.00",
       status: "posted",
-      allocations: (input.allocations ?? []).map((row) => ({
+      allocations: input.allocations.map((row) => ({
         document_id: row.document_id,
         amount: row.amount,
       })),
@@ -71,35 +67,14 @@ export class MockPaymentDataSource implements PaymentDataSource {
     payments.unshift(payment);
     return payment;
   }
-  async allocateAdvance(
-    _companyId: string,
-    id: string,
-    input: AllocateAdvanceInput,
-    key: string,
-  ): Promise<Payment> {
-    void key;
-    const payment = payments.find((row) => row.id === id);
-    if (!payment) throw new Error("404");
-    const applied = addMoney(...input.allocations.map((row) => row.amount));
-    payment.unallocated_amount = subtractMoney(
-      payment.unallocated_amount ?? "0.00",
-      applied,
-    );
-    payment.allocated_amount = addMoney(
-      payment.allocated_amount ?? "0.00",
-      applied,
-    );
-    payment.allocations = [
-      ...(payment.allocations ?? []),
-      ...input.allocations.map((row) => ({
-        document_id: row.document_id,
-        amount: row.amount,
-      })),
-    ];
-    return { ...payment };
-  }
   async outstanding(
-    ...args: [string, Record<string, string | undefined>?, AbortSignal?]
+    ...args: [string, Record<string, string | undefined>, AbortSignal?]
+  ): Promise<z.infer<typeof outstandingCursorSchema>> {
+    void args;
+    return { data: [], next_cursor: null, prev_cursor: null };
+  }
+  async outstandingInvoices(
+    ...args: [string, string, AbortSignal?]
   ): Promise<z.infer<typeof outstandingCursorSchema>> {
     void args;
     return { data: [], next_cursor: null, prev_cursor: null };

@@ -4,7 +4,6 @@ import {
 } from "../sales/salesDataSource";
 import {
   getPaymentDataSource,
-  type AllocateAdvanceInput,
   type Payment,
   type ReceiptCreateInput,
 } from "./paymentDataSource";
@@ -62,22 +61,6 @@ export async function createReceiptAndRefreshInvoices(
 ): Promise<MutationRefreshResult> {
   const source = await getPaymentDataSource();
   const payment = await source.createReceipt(companyId, input, idempotencyKey);
-  return finishWithInvoiceRefresh(companyId, payment, input.allocations ?? []);
-}
-
-export async function allocateAdvanceAndRefreshInvoices(
-  companyId: string,
-  paymentId: string,
-  input: AllocateAdvanceInput,
-  idempotencyKey: string,
-): Promise<MutationRefreshResult> {
-  const source = await getPaymentDataSource();
-  const payment = await source.allocateAdvance(
-    companyId,
-    paymentId,
-    input,
-    idempotencyKey,
-  );
   return finishWithInvoiceRefresh(companyId, payment, input.allocations);
 }
 

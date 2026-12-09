@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -21,6 +22,7 @@ import {
   addMoney,
   compareMoney,
   formatIndianRupees,
+  roundMoney,
   subtractMoney,
 } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
@@ -36,14 +38,10 @@ import {
   type OutstandingRow,
 } from "./paymentDataSource";
 import {
-  allocateAdvanceAndRefreshInvoices,
   createReceiptAndRefreshInvoices,
   invoiceRefreshErrorText,
 } from "./paymentInvoiceRefresh";
-import {
-  allocateOldestFirst,
-  type ReceiptInvoice,
-} from "../prototypes/receiptAllocation";
+import { type ReceiptInvoice } from "../prototypes/receiptAllocation";
 import {
   getSalesDataSource,
   type SalesDocument,
@@ -108,6 +106,62 @@ function displayPaymentStatus(status: string | null | undefined): string {
   return status
     .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
+}
+
+function roundedPaymentAmount(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && /^\d+(?:\.\d+)?$/.test(trimmed)
+    ? roundMoney(trimmed)
+    : undefined;
+}
+
+function paymentAmountError(
+  value: string | undefined,
+  balance: string,
+): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return "Enter an amount to pay.";
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return "Enter a valid amount.";
+  if (compareMoney(trimmed, "0.01") < 0)
+    return "Amount must be at least ₹ 0.01.";
+  if (compareMoney(trimmed, balance) > 0)
+    return `Cannot exceed balance of ${formatIndianRupees(balance)}.`;
+  return "";
+}
+
+function distributeReceiptTotal(
+  value: string,
+  invoices: Array<{ id: string; balance: string }>,
+): { amounts: Record<string, string>; error: string } {
+  const amount = roundedPaymentAmount(value);
+  if (!amount || compareMoney(value, "0.01") < 0) {
+    return {
+      amounts: {},
+      error: "Enter a total of at least ₹ 0.01.",
+    };
+  }
+
+  const totalOutstanding = addMoney(
+    ...invoices.map((invoice) => roundMoney(invoice.balance)),
+  );
+  if (compareMoney(amount, totalOutstanding) > 0) {
+    return {
+      amounts: {},
+      error: `Cannot exceed outstanding total of ${formatIndianRupees(totalOutstanding)}.`,
+    };
+  }
+
+  const amounts: Record<string, string> = {};
+  let remaining = amount;
+  for (const invoice of invoices) {
+    if (compareMoney(remaining, "0.01") < 0) break;
+    const balance = roundMoney(invoice.balance);
+    const allocation =
+      compareMoney(remaining, balance) >= 0 ? balance : remaining;
+    amounts[invoice.id] = allocation;
+    remaining = subtractMoney(remaining, allocation);
+  }
+  return { amounts, error: "" };
 }
 
 // Display only: shows how much of a receipt is allocated.
@@ -178,7 +232,6 @@ type ReceiptListRow = {
   reference: string;
   amount: string;
   allocated: string;
-  advance: string;
 };
 
 function toListRow(payment: Payment): ReceiptListRow {
@@ -192,16 +245,7 @@ function toListRow(payment: Payment): ReceiptListRow {
     reference: String(payment.reference ?? ""),
     amount: String(payment.amount ?? "0.00"),
     allocated: String(payment.allocated_amount ?? "0.00"),
-    advance: String(payment.unallocated_amount ?? "0.00"),
   };
-}
-
-function safeCompare(left: string, right: string): number {
-  try {
-    return compareMoney(left, right);
-  } catch {
-    return 0;
-  }
 }
 
 function sumMoney(values: string[]): string {
@@ -212,14 +256,12 @@ function sumMoney(values: string[]): string {
   }
 }
 
-type AllocationFilter = "all" | "advance" | "settled";
-type ReceiptColumn = "method" | "amount" | "allocation" | "advance" | "status";
+type ReceiptColumn = "method" | "amount" | "allocation" | "status";
 
 const receiptColumnOptions: Array<{ value: ReceiptColumn; label: string }> = [
   { value: "method", label: "Method" },
   { value: "amount", label: "Amount" },
   { value: "allocation", label: "Allocation" },
-  { value: "advance", label: "Advance" },
   { value: "status", label: "Status" },
 ];
 
@@ -232,8 +274,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [methodFilter, setMethodFilter] = useState("all");
-  const [allocationFilter, setAllocationFilter] =
-    useState<AllocationFilter>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [hiddenColumns, setHiddenColumns] = useState<Set<ReceiptColumn>>(
@@ -278,15 +318,12 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
     const needle = query.trim().toLowerCase();
     return rows.filter((row) => {
       if (methodFilter !== "all" && row.method !== methodFilter) return false;
-      const hasAdvance = safeCompare(row.advance, "0") > 0;
-      if (allocationFilter === "advance" && !hasAdvance) return false;
-      if (allocationFilter === "settled" && hasAdvance) return false;
       if (!needle) return true;
       return [row.number, row.customer, row.reference].some((text) =>
         text.toLowerCase().includes(needle),
       );
     });
-  }, [rows, query, methodFilter, allocationFilter]);
+  }, [rows, query, methodFilter]);
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
   const pageRows = visibleRows.slice((page - 1) * pageSize, page * pageSize);
   const firstVisibleRow =
@@ -296,21 +333,15 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
   const totals = useMemo(() => {
     const received = sumMoney(visibleRows.map((row) => row.amount));
     const allocated = sumMoney(visibleRows.map((row) => row.allocated));
-    const advance = sumMoney(visibleRows.map((row) => row.advance));
     const ratio = Number(allocated) / Number(received);
     return {
       received,
       allocated,
-      advance,
       percent: Number.isFinite(ratio) ? Math.round(ratio * 100) : 0,
-      advanceCount: visibleRows.filter(
-        (row) => safeCompare(row.advance, "0") > 0,
-      ).length,
     };
   }, [visibleRows]);
 
-  const filtersActive =
-    query.trim() !== "" || methodFilter !== "all" || allocationFilter !== "all";
+  const filtersActive = query.trim() !== "" || methodFilter !== "all";
   const showColumn = (column: ReceiptColumn) => !hiddenColumns.has(column);
   const toggleColumn = (column: ReceiptColumn) =>
     setHiddenColumns((current) => {
@@ -378,7 +409,7 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
             </svg>
           </span>
           <h2>No data found</h2>
-          <p>Payments you record will appear here with their allocations.</p>
+          <p>Payments you record will appear here.</p>
           {createButton}
         </div>
       ) : (
@@ -410,23 +441,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                 {formatIndianRupees(totals.allocated)}
               </strong>
               <small>{totals.percent}% of received amount</small>
-            </article>
-            <article className="receipt-kpi" data-tone="warning">
-              <span className="receipt-kpi-icon" aria-hidden="true">
-                <svg viewBox="0 0 16 16" focusable="false">
-                  <circle cx="8" cy="8" r="5.5" />
-                  <path d="M8 5v3.2l2 1.3" />
-                </svg>
-              </span>
-              <p className="receipt-kpi-label">Advance held</p>
-              <strong className="receipt-kpi-value">
-                {formatIndianRupees(totals.advance)}
-              </strong>
-              <small>
-                {totals.advanceCount === 0
-                  ? "Nothing waiting to be allocated"
-                  : `${totals.advanceCount} ${totals.advanceCount === 1 ? "receipt" : "receipts"} to allocate`}
-              </small>
             </article>
             <article
               className="receipt-kpi receipt-kpi-meter"
@@ -460,31 +474,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                 placeholder="Search number, customer or reference"
               />
             </label>
-            <div
-              className="receipt-segment"
-              role="group"
-              aria-label="Allocation"
-            >
-              {(
-                [
-                  ["all", "All"],
-                  ["advance", "Has Advance"],
-                  ["settled", "Fully Allocated"],
-                ] as Array<[AllocationFilter, string]>
-              ).map(([value, label]) => (
-                <button
-                  type="button"
-                  key={value}
-                  aria-pressed={allocationFilter === value}
-                  onClick={() => {
-                    setAllocationFilter(value);
-                    setPage(1);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
             <label className="receipt-filter-select">
               <span className="sr-only">Payment Method</span>
               <select
@@ -510,7 +499,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                 onClick={() => {
                   setQuery("");
                   setMethodFilter("all");
-                  setAllocationFilter("all");
                   setPage(1);
                 }}
               >
@@ -576,9 +564,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                         <th className="receipt-numeric">Amount</th>
                       ) : null}
                       {showColumn("allocation") ? <th>Allocation</th> : null}
-                      {showColumn("advance") ? (
-                        <th className="receipt-numeric">Advance</th>
-                      ) : null}
                       {showColumn("status") ? (
                         <th className="column-status">Status</th>
                       ) : null}
@@ -586,7 +571,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                   </thead>
                   <tbody>
                     {pageRows.map((row) => {
-                      const hasAdvance = safeCompare(row.advance, "0") > 0;
                       return (
                         <tr
                           key={row.id}
@@ -645,19 +629,6 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                                   {formatIndianRupees(row.allocated)} allocated
                                 </small>
                               </div>
-                            </td>
-                          ) : null}
-                          {showColumn("advance") ? (
-                            <td
-                              className={`receipt-numeric receipt-advance-cell${hasAdvance ? " has-advance" : ""}`}
-                            >
-                              {hasAdvance ? (
-                                <span className="receipt-advance-pill">
-                                  {formatIndianRupees(row.advance)}
-                                </span>
-                              ) : (
-                                <span className="receipt-zero">—</span>
-                              )}
                             </td>
                           ) : null}
                           {showColumn("status") ? (
@@ -733,24 +704,24 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
 
 export function ReceiptDetailPage({ companyId, permissions }: Props) {
   const { id } = useParams();
-  const manage = can("payment.manage", permissions);
+  const routeState = useLocation().state;
+  const successMessage =
+    routeState &&
+    typeof routeState === "object" &&
+    "successMessage" in routeState &&
+    typeof routeState.successMessage === "string"
+      ? routeState.successMessage
+      : "";
+  const warningMessage =
+    routeState &&
+    typeof routeState === "object" &&
+    "warningMessage" in routeState &&
+    typeof routeState.warningMessage === "string"
+      ? routeState.warningMessage
+      : "";
   const [payment, setPayment] = useState<Payment | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [allocateOpen, setAllocateOpen] = useState(false);
-  const [allocateDate, setAllocateDate] = useState(
-    new Date().toISOString().slice(0, 10),
-  );
-  const [allocateValues, setAllocateValues] = useState<Record<string, string>>(
-    {},
-  );
-  const [outstanding, setOutstanding] = useState<OutstandingRow[]>([]);
-  const [saveError, setSaveError] = useState("");
-  const [invoiceRefreshError, setInvoiceRefreshError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [allocationAttemptKey, setAllocationAttemptKey] = useState("");
-  const [allocationAttemptBody, setAllocationAttemptBody] = useState("");
-  const [allocationConflict, setAllocationConflict] = useState("");
   const [receiptPdfAction, setReceiptPdfAction] = useState<
     "preview" | "download" | null
   >(null);
@@ -849,117 +820,6 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
     });
     return () => controller.abort();
   }, [allocationInvoiceIds, companyId, invoiceDetailsKey, payment?.id]);
-  useEffect(() => {
-    if (!allocateOpen || !payment?.party_id) return;
-    const controller = new AbortController();
-    void getPaymentDataSource()
-      .then((source) =>
-        source.outstanding(
-          companyId,
-          {
-            direction: "receivable",
-            party_id: String(payment.party_id),
-            as_of_date: allocateDate,
-            per_page: "100",
-          },
-          controller.signal,
-        ),
-      )
-      .then(
-        (result) => !controller.signal.aborted && setOutstanding(result.data),
-      )
-      .catch(
-        (caught) =>
-          !controller.signal.aborted && setSaveError(errorText(caught)),
-      );
-    return () => controller.abort();
-  }, [allocateOpen, companyId, payment?.party_id, allocateDate]);
-
-  const allocationTotal = outstanding
-    .flatMap((row) => {
-      const documentId = String(row.document_id ?? row.invoice_id ?? row.id);
-      const value = allocateValues[documentId];
-      return value &&
-        /^\d+(?:\.\d{1,2})?$/.test(value) &&
-        compareMoney(value, "0") > 0
-        ? [value]
-        : [];
-    })
-    .reduce((sum, value) => addMoney(sum, value), "0.00");
-  const advance = payment?.unallocated_amount ?? "0.00";
-  const invalidAllocations = outstanding.some((row) => {
-    const documentId = String(row.document_id ?? row.invoice_id ?? row.id);
-    const value = allocateValues[documentId]?.trim();
-    return Boolean(
-      value &&
-      (!/^\d+(?:\.\d{1,2})?$/.test(value) ||
-        compareMoney(value, "0") <= 0 ||
-        compareMoney(value, row.balance ?? "0.00") > 0),
-    );
-  });
-  const saveAllocation = async () => {
-    if (!id || !payment || busy) return;
-    if (invalidAllocations) {
-      setSaveError("Enter a positive amount within each invoice's balance.");
-      return;
-    }
-    if (allocationTotal === "0.00") {
-      setSaveError("Enter an amount to allocate.");
-      return;
-    }
-    if (compareMoney(allocationTotal, advance) > 0) {
-      setSaveError(`Cannot exceed advance of ${advance}`);
-      return;
-    }
-    setBusy(true);
-    setSaveError("");
-    setAllocationConflict("");
-    const input = {
-      financial_year_id: String(payment.financial_year_id ?? ""),
-      allocation_date: allocateDate,
-      allocations: outstanding.flatMap((row) => {
-        const document_id = String(row.document_id ?? row.invoice_id ?? row.id);
-        const amount = allocateValues[document_id];
-        return amount?.trim() &&
-          /^\d+(?:\.\d{1,2})?$/.test(amount) &&
-          compareMoney(amount, "0") > 0
-          ? [{ document_id, amount }]
-          : [];
-      }),
-    };
-    const serialized = JSON.stringify(input);
-    const key =
-      allocationAttemptKey && allocationAttemptBody === serialized
-        ? allocationAttemptKey
-        : newIdempotencyKey();
-    setAllocationAttemptKey(key);
-    setAllocationAttemptBody(serialized);
-    try {
-      const { payment: result, refreshError } =
-        await allocateAdvanceAndRefreshInvoices(companyId, id, input, key);
-      setPayment(result);
-      setAllocateOpen(false);
-      setAllocateValues({});
-      setAllocationAttemptKey("");
-      setAllocationAttemptBody("");
-      if (refreshError) {
-        setInvoiceRefreshError(
-          `Allocation saved, but invoice details could not be refreshed: ${invoiceRefreshErrorText(refreshError)}`,
-        );
-      } else {
-        setInvoiceRefreshError("");
-      }
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        setAllocationConflict(getApiErrorMessage(caught));
-      } else {
-        setSaveError(errorText(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (loading)
     return (
       <section className="receipt-state-panel" role="status">
@@ -983,22 +843,9 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
     ...allocationRows.map((row) => row.amount ?? "0.00"),
   );
   const allocatedAmount = payment.allocated_amount ?? allocationBreakdownTotal;
-  const unallocatedAmount =
-    payment.unallocated_amount ??
-    (payment.amount !== undefined
-      ? subtractMoney(payment.amount, allocatedAmount)
-      : undefined);
   const allocationBreakdownMismatch =
     payment.allocated_amount !== undefined &&
     compareMoney(payment.allocated_amount, allocationBreakdownTotal) !== 0;
-  const receiptTotalsMismatch =
-    payment.amount !== undefined &&
-    (compareMoney(allocatedAmount, payment.amount) > 0 ||
-      (unallocatedAmount !== undefined &&
-        compareMoney(
-          addMoney(allocatedAmount, unallocatedAmount),
-          payment.amount,
-        ) !== 0));
   const outputReceiptPdf = async (action: "preview" | "download") => {
     if (receiptPdfAction) return;
     setReceiptPdfAction(action);
@@ -1023,7 +870,6 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
             ...payment,
             party,
             allocated_amount: allocatedAmount,
-            unallocated_amount: unallocatedAmount,
           },
         },
         { ...company, ...seller },
@@ -1106,20 +952,12 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               </button>
             </>
           ) : null}
-          {manage &&
-          compareMoney(payment.unallocated_amount ?? "0.00", "0.00") > 0 ? (
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => setAllocateOpen(true)}
-            >
-              Allocate advance
-            </button>
-          ) : null}
         </div>
       </header>
       {receiptPdfError ? <p role="alert">{receiptPdfError}</p> : null}
       {receiptPdfNotice ? <p role="status">{receiptPdfNotice}</p> : null}
+      {successMessage ? <p role="status">{successMessage}</p> : null}
+      {warningMessage ? <p role="alert">{warningMessage}</p> : null}
       <SavedPdfDocuments
         companyId={companyId}
         documentType="receipt"
@@ -1130,7 +968,6 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
         )}
         reloadKey={savedPdfReloadKey}
       />
-      {invoiceRefreshError ? <p role="alert">{invoiceRefreshError}</p> : null}
       {allocationBreakdownMismatch ? (
         <p role="alert">
           Receipt totals report {formatIndianRupees(allocatedAmount)} allocated,
@@ -1139,20 +976,13 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
           allocation details before relying on invoice balances.
         </p>
       ) : null}
-      {receiptTotalsMismatch ? (
-        <p role="alert">
-          The received, allocated, and advance amounts do not reconcile to the
-          receipt total. Verify the issued receipt before relying on these
-          balances.
-        </p>
-      ) : null}
       <div className="receipt-detail-grid">
         <div className="receipt-detail-main">
           <section className="receipt-card">
-            <h2>Allocations</h2>
+            <h2>Invoices paid</h2>
             <p className="receipt-subtitle">
-              Applied is the amount from this receipt. Invoice balances are
-              current balances loaded from the invoice.
+              Each selected invoice was paid in full. Balances below are the
+              latest values loaded from each invoice.
             </p>
             <div className="receipt-table-scroll">
               <table className="receipt-table is-compact receipt-allocation-detail-table">
@@ -1294,13 +1124,6 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
                 allocated, but no invoice references were returned. Invoice
                 links and balances cannot be verified.
               </p>
-            ) : allocationRows.length === 0 ? (
-              <p role="status">
-                No invoice is linked.{" "}
-                {unallocatedAmount !== undefined
-                  ? `${formatIndianRupees(unallocatedAmount)} remains as customer advance.`
-                  : "The remaining advance amount is unavailable."}
-              </p>
             ) : null}
           </section>
           <section className="receipt-card">
@@ -1327,14 +1150,6 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
             <div>
               <dt>Allocated</dt>
               <dd>{formatIndianRupees(allocatedAmount)}</dd>
-            </div>
-            <div>
-              <dt>Advance</dt>
-              <dd>
-                {unallocatedAmount !== undefined
-                  ? formatIndianRupees(unallocatedAmount)
-                  : "Unavailable"}
-              </dd>
             </div>
             <div>
               <dt>Payment date</dt>
@@ -1367,124 +1182,6 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
           </dl>
         </section>
       </div>
-      {allocateOpen ? (
-        <div className="receipt-dialog-backdrop">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="advance-title"
-            className="receipt-result"
-          >
-            <h2 id="advance-title">Allocate advance</h2>
-            <label className="receipt-field">
-              <span>Allocation date</span>
-              <input
-                type="date"
-                value={allocateDate}
-                onChange={(event) => setAllocateDate(event.target.value)}
-              />
-            </label>
-            <table className="receipt-table is-compact">
-              <thead>
-                <tr>
-                  <th>Invoice</th>
-                  <th className="receipt-numeric">Balance</th>
-                  <th>Allocate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {outstanding.map((row) => {
-                  const documentId = String(
-                    row.document_id ?? row.invoice_id ?? row.id,
-                  );
-                  const balance = row.balance ?? "0.00";
-                  const value = allocateValues[documentId] ?? "";
-                  const rowError = value
-                    ? !/^\d+(?:\.\d{1,2})?$/.test(value) ||
-                      compareMoney(value, "0") <= 0
-                      ? "Enter a positive amount."
-                      : compareMoney(value, balance) > 0
-                        ? `Cannot exceed balance of Rs ${balance}`
-                        : ""
-                    : "";
-                  return (
-                    <tr key={documentId}>
-                      <td>
-                        <Link
-                          to={`/invoices/${encodeURIComponent(documentId)}`}
-                        >
-                          {row.document_number ?? row.number}
-                        </Link>
-                      </td>
-                      <td className="receipt-numeric">
-                        {formatIndianRupees(balance)}
-                      </td>
-                      <td>
-                        <input
-                          className="receipt-allocation-input"
-                          inputMode="decimal"
-                          aria-label={`Allocate to ${row.document_number ?? row.number}`}
-                          aria-invalid={Boolean(rowError)}
-                          value={value}
-                          onChange={(event) =>
-                            setAllocateValues((current) => ({
-                              ...current,
-                              [documentId]: event.target.value,
-                            }))
-                          }
-                        />
-                        {rowError ? (
-                          <small className="receipt-field-error">
-                            {rowError}
-                          </small>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {allocationConflict ? (
-              <p role="alert">
-                {allocationConflict}{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAllocationAttemptKey("");
-                    setAllocationAttemptBody("");
-                    setAllocationConflict("");
-                  }}
-                >
-                  Start a new allocation
-                </button>
-              </p>
-            ) : null}
-            {saveError ? <p role="alert">{saveError}</p> : null}
-            <div className="receipt-allocation-actions">
-              <button
-                type="button"
-                className="danger-button"
-                onClick={() => setAllocateOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="primary-button"
-                disabled={
-                  busy ||
-                  invalidAllocations ||
-                  allocationTotal === "0.00" ||
-                  compareMoney(allocationTotal, advance) > 0
-                }
-                onClick={() => void saveAllocation()}
-              >
-                Allocate
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }
@@ -1540,7 +1237,6 @@ export function ReceiptFormPage({
   shellPageHeader = false,
   initialPartyId,
   initialInvoiceId,
-  initialAmount,
   onCancel,
   onComplete,
 }: ReceiptFormPageProps) {
@@ -1564,6 +1260,7 @@ export function ReceiptFormPage({
   const [partyLoadAttempt, setPartyLoadAttempt] = useState(0);
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [activePartyIndex, setActivePartyIndex] = useState(-1);
+  const [invoiceLoadAttempt, setInvoiceLoadAttempt] = useState(0);
   const [party, setParty] = useState<Party | null>(null);
   const [partyId, setPartyId] = useState(
     initialPartyId ?? params.get("party_id") ?? "",
@@ -1596,12 +1293,14 @@ export function ReceiptFormPage({
   const [method, setMethod] = useState("");
   const [methodLoadAttempt, setMethodLoadAttempt] = useState(0);
   const [reference, setReference] = useState("");
-  const [amount, setAmount] = useState(
-    initialAmount ?? params.get("amount") ?? "",
-  );
-  const [allocations, setAllocations] = useState<Record<string, string>>({});
+  const [allocationAmounts, setAllocationAmounts] = useState<
+    Record<string, string>
+  >({});
+  const [totalAmountDraft, setTotalAmountDraft] = useState<string | null>(null);
+  const [totalAmountError, setTotalAmountError] = useState("");
   const [invoices, setInvoices] = useState<ReceiptInvoice[]>([]);
   const [invoicesLoadedFor, setInvoicesLoadedFor] = useState("");
+  const [invoiceLoadError, setInvoiceLoadError] = useState("");
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -1610,6 +1309,7 @@ export function ReceiptFormPage({
   const [attemptBody, setAttemptBody] = useState("");
   const [conflict, setConflict] = useState("");
   const [retrySeconds, setRetrySeconds] = useState(0);
+  const saveInFlightRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const customerPickerRef = useRef<HTMLDivElement>(null);
   const customerSearchRef = useRef<HTMLInputElement>(null);
@@ -1631,6 +1331,12 @@ export function ReceiptFormPage({
   const paymentMethods = currentPaymentMethodResult?.methods ?? [];
   const methodLoading = currentPaymentMethodResult === null;
   const methodError = currentPaymentMethodResult?.error ?? "";
+  const preselectedInvoice = initialInvoiceId ?? params.get("invoice_id");
+  const resetAttempt = () => {
+    setAttemptKey("");
+    setAttemptBody("");
+    setConflict("");
+  };
 
   useEffect(() => {
     let active = true;
@@ -1743,9 +1449,14 @@ export function ReceiptFormPage({
   const selectCustomer = (selected: Party) => {
     if (selected.id !== partyId) {
       setPartyId(selected.id);
-      setAllocations({});
+      setAllocationAmounts({});
+      setTotalAmountDraft(null);
+      setTotalAmountError("");
       setInvoices([]);
       setInvoicesLoadedFor("");
+      setInvoiceLoadError("");
+      setError("");
+      resetAttempt();
     }
     setParty(selected);
     setPartyQuery("");
@@ -1853,29 +1564,42 @@ export function ReceiptFormPage({
     const controller = new AbortController();
     void getPaymentDataSource()
       .then((source) =>
-        source.outstanding(
-          companyId,
-          {
-            direction: "receivable",
-            party_id: partyId,
-            as_of_date: today,
-            per_page: "100",
-          },
-          controller.signal,
-        ),
+        source.outstandingInvoices(companyId, partyId, controller.signal),
       )
       .then((result) => {
         if (controller.signal.aborted) return;
-        setInvoices(result.data.map(normalizeOutstandingRow));
+        const nextInvoices = result.data.map(normalizeOutstandingRow);
+        const nextInvoiceIds = new Set(
+          nextInvoices.map((invoice) => invoice.id),
+        );
+        setAllocationAmounts((current) => {
+          const next = Object.fromEntries(
+            Object.entries(current).filter(([invoiceId]) =>
+              nextInvoiceIds.has(invoiceId),
+            ),
+          );
+          const preselected = nextInvoices.find(
+            (invoice) => invoice.id === preselectedInvoice,
+          );
+          if (preselected && next[preselected.id] === undefined) {
+            next[preselected.id] = roundMoney(preselected.balance);
+          }
+          return next;
+        });
+        setTotalAmountDraft(null);
+        setTotalAmountError("");
+        setInvoices(nextInvoices);
         setInvoicesLoadedFor(partyId);
       })
       .catch((caught) => {
         if (controller.signal.aborted) return;
-        setError(errorText(caught));
-        setInvoicesLoadedFor(partyId);
+        const message = errorText(caught);
+        setInvoiceLoadError(message);
+        setError(message);
+        setInvoicesLoadedFor("");
       });
     return () => controller.abort();
-  }, [companyId, partyId, today]);
+  }, [companyId, invoiceLoadAttempt, partyId, preselectedInvoice]);
 
   useEffect(() => {
     if (retrySeconds <= 0) return;
@@ -1886,43 +1610,40 @@ export function ReceiptFormPage({
     return () => window.clearInterval(timer);
   }, [retrySeconds]);
 
-  const validAllocations = invoices.flatMap((invoice) => {
-    const value = allocations[invoice.id];
-    if (!value?.trim()) return [];
-    if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return [];
-    if (compareMoney(value, "0") <= 0) return [];
-    if (compareMoney(value, invoice.balance) > 0) return [];
-    return [value];
+  const selectedInvoices = invoices.filter(
+    (invoice) => allocationAmounts[invoice.id] !== undefined,
+  );
+  const allInvoicesSelected =
+    invoices.length > 0 &&
+    invoices.every((invoice) => allocationAmounts[invoice.id] !== undefined);
+  const roundedSelectedAmounts = selectedInvoices
+    .map((invoice) => roundedPaymentAmount(allocationAmounts[invoice.id]))
+    .filter((amount): amount is string => amount !== undefined);
+  const totalReceived = addMoney(...roundedSelectedAmounts);
+  const hasInvalidAllocationAmount = selectedInvoices.some(
+    (invoice) =>
+      paymentAmountError(allocationAmounts[invoice.id], invoice.balance)
+        .length > 0,
+  );
+  const requestAllocations = selectedInvoices.flatMap((invoice) => {
+    const amount = roundedPaymentAmount(allocationAmounts[invoice.id]);
+    return amount ? [{ document_id: invoice.id, amount }] : [];
   });
-  const invalidReceiptAllocations = invoices.some((invoice) => {
-    const value = allocations[invoice.id]?.trim();
-    return Boolean(
-      value &&
-      (!/^\d+(?:\.\d{1,2})?$/.test(value) ||
-        compareMoney(value, "0") <= 0 ||
-        compareMoney(value, invoice.balance) > 0),
-    );
-  });
-  const amountValid =
-    /^\d+(?:\.\d{1,2})?$/.test(amount) && compareMoney(amount, "0") > 0;
-  const allocated = validAllocations.length
-    ? addMoney(...validAllocations)
-    : "0.00";
-  const unallocated = amountValid ? subtractMoney(amount, allocated) : "0.00";
-  const over = amountValid && compareMoney(allocated, amount) > 0;
-  const overAmount = over ? subtractMoney(allocated, amount) : "0.00";
-  const preselectedInvoice = initialInvoiceId ?? params.get("invoice_id");
-  useEffect(() => {
-    if (!preselectedInvoice || !amount) return;
-    const timer = window.setTimeout(() => {
-      setAllocations((current) => ({
-        ...current,
-        [preselectedInvoice]: amount,
-      }));
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [preselectedInvoice, amount]);
-
+  const handleTotalAmountChange = (value: string) => {
+    setTotalAmountDraft(value);
+    if (!value) {
+      setAllocationAmounts({});
+      setTotalAmountError("");
+    } else {
+      const distribution = distributeReceiptTotal(value, invoices);
+      setTotalAmountError(distribution.error);
+      if (!distribution.error) {
+        setAllocationAmounts(distribution.amounts);
+      }
+    }
+    setFieldErrors((current) => ({ ...current, allocations: "" }));
+    resetAttempt();
+  };
   useEffect(() => {
     if (!confirm) return;
     confirmReturnFocusRef.current =
@@ -1961,8 +1682,17 @@ export function ReceiptFormPage({
     setFieldErrors({});
     const nextErrors: Record<string, string> = {};
     if (!partyId) nextErrors.party_id = "Select a customer.";
+    if (!receiptDate) nextErrors.payment_date = "Select a payment date.";
     if (!yearId)
       nextErrors.financial_year_id = "Select an open financial year.";
+    if (!invoicesReady)
+      nextErrors.allocations = "Wait for outstanding invoices to load.";
+    else if (totalAmountError)
+      nextErrors.allocations = "Correct the total received amount.";
+    else if (selectedInvoices.length === 0)
+      nextErrors.allocations = "Select at least one outstanding invoice.";
+    else if (hasInvalidAllocationAmount)
+      nextErrors.allocations = "Correct the selected invoice amounts.";
     if (!accounting)
       nextErrors.account_id =
         "You need accounting access to choose the deposit account.";
@@ -1978,15 +1708,7 @@ export function ReceiptFormPage({
       nextErrors.account_id = "Select a valid deposit account.";
     if (!paymentMethods.some((paymentMethod) => paymentMethod.value === method))
       nextErrors.payment_method = "Select an active payment method.";
-    if (method !== "cash" && !reference.trim())
-      nextErrors.reference = "Reference is required for this payment method.";
-    if (!amountValid)
-      nextErrors.amount = "Enter a valid amount greater than zero.";
-    if (invalidReceiptAllocations)
-      nextErrors.allocations =
-        "Each invoice allocation must be positive and within its outstanding balance.";
-    if (over)
-      nextErrors.allocations = `Allocated amount exceeds the payment by ${formatIndianRupees(overAmount)}.`;
+    if (!reference.trim()) nextErrors.reference = "Reference is required.";
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
       summaryRef.current?.focus();
@@ -1996,7 +1718,21 @@ export function ReceiptFormPage({
   };
 
   const save = async () => {
-    if (busy) return;
+    if (busy || saveInFlightRef.current) return;
+    if (
+      selectedInvoices.length === 0 ||
+      Boolean(totalAmountError) ||
+      hasInvalidAllocationAmount ||
+      requestAllocations.length !== selectedInvoices.length
+    ) {
+      setConfirm(false);
+      setFieldErrors((current) => ({
+        ...current,
+        allocations: "Correct the total and selected invoice amounts.",
+      }));
+      return;
+    }
+    saveInFlightRef.current = true;
     setBusy(true);
     setError("");
     setConflict("");
@@ -2007,13 +1743,7 @@ export function ReceiptFormPage({
       account_id: Number(accountId),
       payment_method: method,
       reference: reference.trim(),
-      amount,
-      allocations: Object.entries(allocations).flatMap(
-        ([document_id, allocationAmount]) =>
-          allocationAmount.trim() && compareMoney(allocationAmount, "0") > 0
-            ? [{ document_id, amount: allocationAmount }]
-            : [],
-      ),
+      allocations: requestAllocations,
     };
     const serialized = JSON.stringify(body);
     const key =
@@ -2028,33 +1758,61 @@ export function ReceiptFormPage({
         body,
         key,
       );
-      if (refreshError) {
-        setError(
-          `Payment saved, but invoice details could not be refreshed: ${invoiceRefreshErrorText(refreshError)}`,
-        );
-        return;
-      }
+      const warningMessage = refreshError
+        ? `Payment was saved, but invoice details could not be refreshed: ${invoiceRefreshErrorText(refreshError)}`
+        : undefined;
       if (onComplete) onComplete();
-      else navigate(`/money/receipts/${encodeURIComponent(payment.id)}`);
+      else
+        navigate(`/money/receipts/${encodeURIComponent(payment.id)}`, {
+          state: {
+            successMessage: "Payment recorded successfully.",
+            warningMessage,
+          },
+        });
     } catch (caught) {
+      setInvoicesLoadedFor("");
+      setInvoiceLoadError("");
+      setInvoiceLoadAttempt((attempt) => attempt + 1);
       if (caught instanceof ApiError) {
         if (caught.status === 409) setConflict(getApiErrorMessage(caught));
-        if (caught.status === 422)
-          setFieldErrors(
-            Object.fromEntries(
-              Object.entries(caught.errors).map(([field, messages]) => [
-                field,
-                messages.join(" "),
-              ]),
-            ),
-          );
+        if (caught.status === 422) {
+          const validationErrors = Object.entries(caught.errors).reduce<
+            Record<string, string>
+          >((result, [field, messages]) => {
+            const key = field.startsWith("allocations.")
+              ? "allocations"
+              : field;
+            result[key] = [result[key], messages.join(" ")]
+              .filter(Boolean)
+              .join(" ");
+            return result;
+          }, {});
+          setFieldErrors(validationErrors);
+          if (Object.keys(validationErrors).length === 0)
+            setError(getApiErrorMessage(caught));
+          const validationText = Object.values(caught.errors)
+            .flat()
+            .join(" ")
+            .toLowerCase();
+          if (
+            Object.keys(caught.errors).some((field) =>
+              field.startsWith("allocations"),
+            ) ||
+            (/invoice/.test(validationText) &&
+              /(paid|draft|void|party|date|closed)/.test(validationText))
+          ) {
+            setError(
+              `${getApiErrorMessage(caught)} Outstanding invoices have been refreshed; review the selection and retry.`,
+            );
+          }
+        }
         if (caught.status === 429)
           setRetrySeconds(caught.retryAfterSeconds ?? 30);
-        setError(caught.status === 422 ? "" : getApiErrorMessage(caught));
+        if (caught.status !== 422) setError(getApiErrorMessage(caught));
       } else setError(errorText(caught));
     } finally {
       setBusy(false);
-      setConfirm(false);
+      saveInFlightRef.current = false;
     }
   };
 
@@ -2078,15 +1836,29 @@ export function ReceiptFormPage({
     "account_id",
     "payment_method",
     "reference",
-    "amount",
   ]);
   const allocationErrorCount = sectionErrorCount(["allocations"]);
   const paymentComplete =
-    amountValid &&
+    Boolean(receiptDate) &&
     Boolean(method) &&
     Boolean(yearId) &&
-    Boolean(accountId) &&
-    (method === "cash" || reference.trim() !== "");
+    accounts.some((account) => String(account.id) === accountId) &&
+    paymentMethods.some((paymentMethod) => paymentMethod.value === method) &&
+    reference.trim() !== "";
+  const canSave =
+    manage &&
+    accounting &&
+    invoicesReady &&
+    Boolean(partyId) &&
+    selectedInvoices.length > 0 &&
+    !totalAmountError &&
+    !hasInvalidAllocationAmount &&
+    paymentComplete &&
+    accounts.some((account) => String(account.id) === accountId) &&
+    paymentMethods.some((paymentMethod) => paymentMethod.value === method) &&
+    !methodLoading &&
+    !methodError &&
+    !busy;
   const receiptSteps = [
     {
       id: "receipt-party_id",
@@ -2102,20 +1874,20 @@ export function ReceiptFormPage({
     },
     {
       id: "receipt-allocations",
-      label: "Allocation",
-      done: amountValid && !over,
+      label: "Invoices",
+      done: selectedInvoices.length > 0,
       errors: allocationErrorCount,
     },
   ];
   const readiness: { tone: string; text: string } =
-    fieldErrorKeys.length > 0
+    fieldErrorKeys.length > 0 || Boolean(totalAmountError)
       ? { tone: "error", text: "Fix highlighted fields" }
-      : over
-        ? { tone: "error", text: "Over-allocated" }
-        : !partyId
-          ? { tone: "idle", text: "Choose a customer" }
-          : !amountValid
-            ? { tone: "idle", text: "Enter the amount" }
+      : !partyId
+        ? { tone: "idle", text: "Choose a customer" }
+        : selectedInvoices.length === 0
+          ? { tone: "idle", text: "Select invoices" }
+          : !paymentComplete
+            ? { tone: "idle", text: "Complete payment details" }
             : { tone: "ready", text: "Ready to post" };
   const scrollToSection = (sectionId: string) => {
     const reduceMotion =
@@ -2133,7 +1905,7 @@ export function ReceiptFormPage({
     ({ "--h": nameHue(name) }) as CSSProperties;
 
   return (
-    <section className="receipt-page" aria-label="Payment allocation">
+    <section className="receipt-page" aria-label="Record payment">
       {!embedded ? <MockModeBanner /> : null}
       {!embedded ? (
         <header className="page-header">
@@ -2195,7 +1967,6 @@ export function ReceiptFormPage({
           tabIndex={-1}
           ref={summaryRef}
         >
-          <h2>Check payment details before saving</h2>
           <ul>
             {Object.entries(fieldErrors).map(([field, message]) => (
               <li key={field}>
@@ -2217,7 +1988,7 @@ export function ReceiptFormPage({
               </span>
               <div className="rc-head-text">
                 <h2 id="receipt-details-title">Payment Details</h2>
-                <p>Who paid, how much, and how the payment was received.</p>
+                <p>Who paid and how the payment was received.</p>
               </div>
               {customerErrorCount + paymentErrorCount > 0 ? (
                 <span className="rc-badge-error">
@@ -2286,9 +2057,14 @@ export function ReceiptFormPage({
                       onChange={(event) => {
                         setPartyId("");
                         setParty(null);
-                        setAllocations({});
+                        setAllocationAmounts({});
+                        setTotalAmountDraft(null);
+                        setTotalAmountError("");
                         setInvoices([]);
                         setInvoicesLoadedFor("");
+                        setInvoiceLoadError("");
+                        setError("");
+                        resetAttempt();
                         setParties([]);
                         setPartyLoading(true);
                         setPartyLookupError("");
@@ -2502,26 +2278,53 @@ export function ReceiptFormPage({
               <div className="rc-gridwrap">
                 <div className="rc-grid rc-grid-3">
                   <div className="receipt-field receipt-amount-field rc-amount rc-span-all">
-                    <label htmlFor="receipt-amount">
-                      Amount (₹){" "}
-                      <span className="required-mark" aria-hidden="true">
-                        *
-                      </span>
+                    <label htmlFor="receipt-total-received">
+                      Total Received
                     </label>
-                    <span className="rc-amount-wrap">
+                    <div className="rc-amount-wrap">
                       <span className="rc-amount-mark" aria-hidden="true">
                         ₹
                       </span>
                       <input
-                        id="receipt-amount"
-                        aria-invalid={Boolean(fieldErrors.amount)}
+                        id="receipt-total-received"
+                        className="finance-control"
+                        type="number"
                         inputMode="decimal"
-                        placeholder="0.00"
-                        value={amount}
-                        onChange={(event) => setAmount(event.target.value)}
+                        min="0.01"
+                        max={outstandingTotal}
+                        step="0.01"
+                        aria-invalid={Boolean(totalAmountError)}
+                        aria-describedby={
+                          totalAmountError
+                            ? "receipt-total-received-error"
+                            : "receipt-total-received-hint"
+                        }
+                        value={totalAmountDraft ?? totalReceived}
+                        disabled={
+                          !invoicesReady || invoices.length === 0 || busy
+                        }
+                        onChange={(event) =>
+                          handleTotalAmountChange(event.target.value)
+                        }
+                        onBlur={() => {
+                          if (!totalAmountError) setTotalAmountDraft(null);
+                        }}
                       />
-                    </span>
-                    <small>Enter the total received from the customer.</small>
+                    </div>
+                    {totalAmountError ? (
+                      <small
+                        className="receipt-field-error"
+                        id="receipt-total-received-error"
+                        role="alert"
+                      >
+                        {totalAmountError}
+                      </small>
+                    ) : (
+                      <small id="receipt-total-received-hint">
+                        Entering a total selects invoices in display order,
+                        paying each balance before the next.
+                      </small>
+                    )}
                   </div>
                   <label className="receipt-field">
                     <span>
@@ -2535,8 +2338,16 @@ export function ReceiptFormPage({
                       aria-invalid={Boolean(fieldErrors.payment_date)}
                       type="date"
                       value={receiptDate}
-                      onChange={(event) => setReceiptDate(event.target.value)}
+                      onChange={(event) => {
+                        setReceiptDate(event.target.value);
+                        resetAttempt();
+                      }}
                     />
+                    {fieldErrors.payment_date ? (
+                      <small className="receipt-field-error">
+                        {fieldErrors.payment_date}
+                      </small>
+                    ) : null}
                   </label>
                   <div className="receipt-field">
                     <label htmlFor="receipt-payment_method">
@@ -2559,6 +2370,7 @@ export function ReceiptFormPage({
                         const value = event.target.value;
                         setMethod(value);
                         setAccountSelection(null);
+                        resetAttempt();
                         setFieldErrors((current) => {
                           const next = { ...current };
                           delete next.payment_method;
@@ -2624,13 +2436,14 @@ export function ReceiptFormPage({
                       id="receipt-account_id"
                       aria-invalid={Boolean(fieldErrors.account_id)}
                       value={accountId}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setAccountSelection({
                           companyId,
                           method,
                           accountId: event.target.value,
-                        })
-                      }
+                        });
+                        resetAttempt();
+                      }}
                       disabled={!accounting}
                     >
                       <option value="">Select deposit account</option>
@@ -2666,28 +2479,39 @@ export function ReceiptFormPage({
                         method. Choose an account.
                       </small>
                     ) : null}
+                    {fieldErrors.account_id ? (
+                      <small className="receipt-field-error">
+                        {fieldErrors.account_id}
+                      </small>
+                    ) : null}
                   </label>
                   <label className="receipt-field rc-span-2">
                     <span>
                       Reference{" "}
-                      {method !== "cash" ? (
-                        <span className="required-mark" aria-hidden="true">
-                          *
-                        </span>
-                      ) : null}
+                      <span className="required-mark" aria-hidden="true">
+                        *
+                      </span>
                     </span>
                     <input
                       id="receipt-reference"
                       aria-invalid={Boolean(fieldErrors.reference)}
                       value={reference}
-                      onChange={(event) => setReference(event.target.value)}
-                      required={method !== "cash"}
+                      onChange={(event) => {
+                        setReference(event.target.value);
+                        resetAttempt();
+                      }}
+                      required
                       placeholder={
                         method === "cash"
-                          ? "Optional for cash"
+                          ? "Reference number"
                           : "Transaction, UTR or cheque number"
                       }
                     />
+                    {fieldErrors.reference ? (
+                      <small className="receipt-field-error">
+                        {fieldErrors.reference}
+                      </small>
+                    ) : null}
                   </label>
                   <label className="receipt-field">
                     <span>
@@ -2700,7 +2524,10 @@ export function ReceiptFormPage({
                       id="receipt-financial_year_id"
                       aria-invalid={Boolean(fieldErrors.financial_year_id)}
                       value={yearId}
-                      onChange={(event) => setYearId(event.target.value)}
+                      onChange={(event) => {
+                        setYearId(event.target.value);
+                        resetAttempt();
+                      }}
                     >
                       <option value="">Select open financial year</option>
                       {years.map((year) => (
@@ -2712,6 +2539,11 @@ export function ReceiptFormPage({
                     {years.length === 0 ? (
                       <small>No open financial year.</small>
                     ) : null}
+                    {fieldErrors.financial_year_id ? (
+                      <small className="receipt-field-error">
+                        {fieldErrors.financial_year_id}
+                      </small>
+                    ) : null}
                   </label>
                 </div>
               </div>
@@ -2720,7 +2552,7 @@ export function ReceiptFormPage({
 
           <section
             id="receipt-allocations"
-            className="receipt-card receipt-outstanding"
+            className="receipt-card receipt-outstanding receipt-outstanding-card"
             aria-labelledby="receipt-invoices-title"
           >
             <div className="receipt-section-heading rc-head">
@@ -2729,10 +2561,29 @@ export function ReceiptFormPage({
               </span>
               <div className="rc-head-text">
                 <h2 id="receipt-invoices-title">Outstanding Invoices</h2>
-                <p>
-                  {invoicesReady && invoices.length > 0
-                    ? `${invoices.length} open · ${formatIndianRupees(outstandingTotal)} outstanding${validAllocations.length > 0 ? ` · ${validAllocations.length} allocated` : ""}`
-                    : "Match this receipt to the invoices it settles."}
+                <p
+                  className="receipt-outstanding-summary"
+                  aria-label={
+                    invoicesReady && invoices.length > 0
+                      ? `${invoices.length} open, ${formatIndianRupees(outstandingTotal)} outstanding`
+                      : undefined
+                  }
+                >
+                  {invoicesReady && invoices.length > 0 ? (
+                    <>
+                      <span>{invoices.length} open</span>
+                      <span
+                        className="receipt-outstanding-separator"
+                        aria-hidden="true"
+                      >
+                        ·
+                      </span>
+                      <strong>{formatIndianRupees(outstandingTotal)}</strong>
+                      <span>outstanding</span>
+                    </>
+                  ) : (
+                    "Enter a total or select invoices to pay."
+                  )}
                 </p>
               </div>
               {allocationErrorCount > 0 ? (
@@ -2740,44 +2591,39 @@ export function ReceiptFormPage({
                   {allocationErrorCount} to fix
                 </span>
               ) : null}
-              <div className="receipt-allocation-actions">
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={!amountValid || !partyId}
-                  onClick={() => {
-                    const result = allocateOldestFirst(amount, invoices);
-                    setAllocations(
-                      Object.fromEntries(
-                        result.allocations.map((row) => [
-                          row.invoiceId,
-                          row.amount,
-                        ]),
-                      ),
-                    );
-                  }}
-                >
-                  Allocate Oldest First
-                </button>
-                <button
-                  type="button"
-                  className="ghost-button"
-                  onClick={() => setAllocations({})}
-                >
-                  Clear Allocations
-                </button>
-              </div>
             </div>
+            {fieldErrors.allocations ? (
+              <small className="receipt-field-error" role="alert">
+                {fieldErrors.allocations}
+              </small>
+            ) : null}
             {partyId && !invoicesReady ? (
-              <div
-                className="rc-loading"
-                aria-busy="true"
-                aria-label="Loading invoices"
-              >
-                <span className="receipt-skeleton receipt-skeleton-row" />
-                <span className="receipt-skeleton receipt-skeleton-row" />
-                <span className="receipt-skeleton receipt-skeleton-row" />
-              </div>
+              invoiceLoadError ? (
+                <div className="finance-form-error" role="alert">
+                  <p>{invoiceLoadError}</p>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={() => {
+                      setInvoiceLoadError("");
+                      setError("");
+                      setInvoiceLoadAttempt((attempt) => attempt + 1);
+                    }}
+                  >
+                    Retry outstanding invoices
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className="rc-loading"
+                  aria-busy="true"
+                  aria-label="Loading invoices"
+                >
+                  <span className="receipt-skeleton receipt-skeleton-row" />
+                  <span className="receipt-skeleton receipt-skeleton-row" />
+                  <span className="receipt-skeleton receipt-skeleton-row" />
+                </div>
+              )
             ) : invoices.length === 0 ? (
               <div className="receipt-state-panel rc-empty finance-empty-state">
                 <span className="rc-empty-icon" aria-hidden="true">
@@ -2797,46 +2643,96 @@ export function ReceiptFormPage({
                 <table className="receipt-table rc-table finance-table">
                   <thead>
                     <tr>
+                      <th>
+                        <label className="receipt-select-all">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all invoices"
+                            checked={allInvoicesSelected}
+                            onChange={() => {
+                              setAllocationAmounts(
+                                allInvoicesSelected
+                                  ? {}
+                                  : Object.fromEntries(
+                                      invoices.map((invoice) => [
+                                        invoice.id,
+                                        roundMoney(invoice.balance),
+                                      ]),
+                                    ),
+                              );
+                              setFieldErrors((current) => ({
+                                ...current,
+                                allocations: "",
+                              }));
+                              setTotalAmountDraft(null);
+                              setTotalAmountError("");
+                              resetAttempt();
+                            }}
+                          />
+                          Select all
+                        </label>
+                      </th>
                       <th>Invoice Number</th>
                       <th>Date</th>
                       <th>Due Date</th>
-                      <th className="receipt-numeric">Total</th>
+                      <th className="receipt-numeric">Grand Total</th>
                       <th className="receipt-numeric">Balance</th>
-                      <th>Allocate</th>
+                      <th className="receipt-numeric">Amount to pay</th>
                     </tr>
                   </thead>
                   <tbody>
                     {invoices.map((invoice) => {
-                      const value = allocations[invoice.id] ?? "";
-                      const rowError = value
-                        ? !/^\d+(?:\.\d{1,2})?$/.test(value) ||
-                          compareMoney(value, "0") <= 0
-                          ? "Enter a positive amount."
-                          : compareMoney(value, invoice.balance) > 0
-                            ? `Cannot exceed balance of ${formatIndianRupees(invoice.balance)}`
-                            : ""
-                        : "";
-                      const rowState =
-                        !value || rowError
-                          ? null
-                          : compareMoney(value, invoice.balance) === 0
-                            ? "full"
-                            : "partial";
                       const rowOverdue =
                         Boolean(invoice.dueDate) &&
                         invoice.dueDate < today &&
                         compareMoney(invoice.balance, "0") > 0;
+                      const amount = allocationAmounts[invoice.id] ?? "";
+                      const selected =
+                        allocationAmounts[invoice.id] !== undefined;
+                      const amountError = selected
+                        ? paymentAmountError(amount, invoice.balance)
+                        : "";
+                      const roundedAmount = roundedPaymentAmount(amount);
+                      const isPartial =
+                        selected &&
+                        !amountError &&
+                        roundedAmount !== undefined &&
+                        compareMoney(
+                          roundedAmount,
+                          roundMoney(invoice.balance),
+                        ) < 0;
                       return (
                         <tr
                           key={invoice.id}
-                          className={
-                            rowError
-                              ? "has-error"
-                              : value
-                                ? "is-allocated"
-                                : undefined
-                          }
+                          className={selected ? "is-allocated" : undefined}
                         >
+                          <td data-label="Select">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select invoice ${invoice.number}`}
+                              checked={selected}
+                              onChange={() => {
+                                setAllocationAmounts((current) => {
+                                  const next = { ...current };
+                                  if (next[invoice.id] !== undefined) {
+                                    delete next[invoice.id];
+                                  } else {
+                                    next[invoice.id] = roundMoney(
+                                      invoice.balance,
+                                    );
+                                  }
+                                  return next;
+                                });
+                                setFieldErrors((current) => ({
+                                  ...current,
+                                  allocations: "",
+                                }));
+                                setTotalAmountDraft(null);
+                                setTotalAmountError("");
+                                resetAttempt();
+                              }}
+                            />
+                          </td>
                           <td
                             className="receipt-monospace rc-number-cell"
                             data-label="Invoice"
@@ -2846,11 +2742,9 @@ export function ReceiptFormPage({
                             >
                               {invoice.number}
                             </Link>
-                            {rowState ? (
-                              <span className={`rc-row-state is-${rowState}`}>
-                                {rowState === "full"
-                                  ? "Settles invoice"
-                                  : "Part payment"}
+                            {isPartial ? (
+                              <span className="receipt-partial-badge">
+                                Partial
                               </span>
                             ) : null}
                           </td>
@@ -2863,67 +2757,110 @@ export function ReceiptFormPage({
                               <span className="rc-overdue">Overdue</span>
                             ) : null}
                           </td>
-                          <td className="receipt-numeric" data-label="Total">
+                          <td
+                            className="receipt-numeric"
+                            data-label="Grand Total"
+                          >
                             {formatIndianRupees(invoice.total)}
                           </td>
                           <td className="receipt-numeric" data-label="Balance">
-                            {formatIndianRupees(invoice.balance)}
+                            <strong>
+                              {formatIndianRupees(invoice.balance)}
+                            </strong>
                           </td>
-                          <td className="rc-alloc-cell" data-label="Allocate">
-                            <label
-                              className="sr-only"
-                              htmlFor={`receipt-allocation-${invoice.id}`}
-                            >
-                              Allocate to {invoice.number}
-                            </label>
-                            <span className="rc-affix">
-                              <span
-                                className="rc-affix-mark"
-                                aria-hidden="true"
-                              >
-                                ₹
-                              </span>
+                          <td
+                            className="receipt-numeric receipt-payment-amount-cell"
+                            data-label="Amount to pay"
+                          >
+                            <div className="receipt-payment-amount-control">
                               <input
-                                id={`receipt-allocation-${invoice.id}`}
-                                className="receipt-allocation-input"
-                                inputMode="decimal"
-                                placeholder="0.00"
-                                value={value}
-                                onChange={(event) =>
-                                  setAllocations((current) => ({
-                                    ...current,
-                                    [invoice.id]: event.target.value,
-                                  }))
+                                aria-label={`Amount to pay for invoice ${invoice.number}`}
+                                aria-invalid={Boolean(amountError)}
+                                aria-describedby={
+                                  amountError
+                                    ? `receipt-amount-error-${invoice.id}`
+                                    : undefined
                                 }
+                                type="number"
+                                inputMode="decimal"
+                                min="0.01"
+                                max={invoice.balance}
+                                step="0.01"
+                                value={amount}
+                                disabled={!selected}
+                                onChange={(event) => {
+                                  const value = event.target.value;
+                                  setAllocationAmounts((current) => ({
+                                    ...current,
+                                    [invoice.id]: value,
+                                  }));
+                                  setFieldErrors((current) => ({
+                                    ...current,
+                                    allocations: "",
+                                  }));
+                                  setTotalAmountDraft(null);
+                                  setTotalAmountError("");
+                                  resetAttempt();
+                                }}
+                                onBlur={() => {
+                                  const rounded = roundedPaymentAmount(
+                                    allocationAmounts[invoice.id],
+                                  );
+                                  if (rounded) {
+                                    setAllocationAmounts((current) => ({
+                                      ...current,
+                                      [invoice.id]: rounded,
+                                    }));
+                                  }
+                                }}
                               />
-                            </span>
-                            {rowError ? (
-                              <small className="receipt-field-error">
-                                {rowError}
-                              </small>
-                            ) : null}
-                            <span className="rc-alloc-tools">
+                              {isPartial && roundedAmount ? (
+                                <span className="receipt-remaining-balance">
+                                  Remaining{" "}
+                                  {formatIndianRupees(
+                                    subtractMoney(
+                                      roundMoney(invoice.balance),
+                                      roundedAmount,
+                                    ),
+                                  )}
+                                </span>
+                              ) : null}
+                              {amountError ? (
+                                <span
+                                  className="receipt-field-error"
+                                  id={`receipt-amount-error-${invoice.id}`}
+                                  role="alert"
+                                >
+                                  {amountError}
+                                </span>
+                              ) : null}
                               <button
                                 type="button"
-                                className="receipt-fill-balance"
-                                onClick={() =>
-                                  setAllocations((current) => ({
-                                    ...current,
-                                    [invoice.id]: invoice.balance,
-                                  }))
+                                className={
+                                  selected
+                                    ? "receipt-pay-balance-button"
+                                    : "receipt-pay-balance-button is-reserved"
                                 }
+                                disabled={!selected}
+                                aria-hidden={!selected}
+                                tabIndex={selected ? 0 : -1}
+                                onClick={() => {
+                                  setAllocationAmounts((current) => ({
+                                    ...current,
+                                    [invoice.id]: roundMoney(invoice.balance),
+                                  }));
+                                  setFieldErrors((current) => ({
+                                    ...current,
+                                    allocations: "",
+                                  }));
+                                  setTotalAmountDraft(null);
+                                  setTotalAmountError("");
+                                  resetAttempt();
+                                }}
                               >
-                                Fill Balance
+                                Fill balance
                               </button>
-                            </span>
-                            {rowState === "partial" ? (
-                              <small className="rc-remaining">
-                                Remaining{" "}
-                                {formatIndianRupees(
-                                  subtractMoney(invoice.balance, value),
-                                )}
-                              </small>
-                            ) : null}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2935,41 +2872,15 @@ export function ReceiptFormPage({
           </section>
         </div>
         <div className="receipt-dock">
-          <aside
-            className={`receipt-summary-bar${over ? " is-over" : !amountValid ? "" : compareMoney(unallocated, "0") === 0 ? " is-exact" : " is-advance"}`}
-            aria-label="Payment summary"
-          >
+          <aside className="receipt-summary-bar" aria-label="Payment summary">
             <div className="receipt-summary-value">
-              <span>Received</span>
-              <strong>{amountValid ? formatIndianRupees(amount) : "—"}</strong>
+              <span>Invoices selected</span>
+              <strong>{selectedInvoices.length}</strong>
             </div>
             <div className="receipt-summary-value">
-              <span>Allocated</span>
-              <strong>{formatIndianRupees(allocated)}</strong>
+              <span>Total Amount</span>
+              <strong>{formatIndianRupees(totalReceived)}</strong>
             </div>
-            <div className="receipt-summary-value">
-              <span>Unallocated</span>
-              <strong>{formatIndianRupees(unallocated)}</strong>
-            </div>
-            {!over && amountValid && compareMoney(unallocated, "0") === 0 ? (
-              <p className="receipt-summary-message" role="status">
-                ✓ Fully allocated.
-              </p>
-            ) : !over && amountValid ? (
-              <p className="receipt-summary-message" role="status">
-                i <strong>Advance.</strong> This amount will be held as an
-                advance on the customer&apos;s account.
-              </p>
-            ) : over ? (
-              <p className="receipt-summary-message" role="alert">
-                Allocated amount exceeds the payment by{" "}
-                {formatIndianRupees(overAmount)}.
-              </p>
-            ) : null}
-            <AllocationMeter
-              allocated={allocated}
-              total={amountValid ? amount : "0"}
-            />
           </aside>
           <footer className="receipt-action-bar">
             <div>
@@ -2990,17 +2901,7 @@ export function ReceiptFormPage({
             <button
               type="submit"
               className="primary-button"
-              disabled={
-                !manage ||
-                !accounting ||
-                busy ||
-                over ||
-                methodLoading ||
-                Boolean(methodError) ||
-                !paymentMethods.some(
-                  (paymentMethod) => paymentMethod.value === method,
-                )
-              }
+              disabled={!canSave}
             >
               Save Payment
             </button>
@@ -3053,39 +2954,34 @@ export function ReceiptFormPage({
                 </div>
               ) : null}
               <div>
-                <dt>Paid toward invoices</dt>
+                <dt>Invoices selected</dt>
                 <dd>
-                  {formatIndianRupees(allocated)}
-                  {validAllocations.length > 0
-                    ? ` · ${validAllocations.length} invoice${validAllocations.length === 1 ? "" : "s"}`
+                  {selectedInvoices.length > 0
+                    ? `${selectedInvoices.length} invoice${selectedInvoices.length === 1 ? "" : "s"}`
                     : ""}
                 </dd>
               </div>
-              {compareMoney(unallocated, "0") > 0 ? (
-                <div>
-                  <dt>Remaining credit</dt>
-                  <dd>{formatIndianRupees(unallocated)}</dd>
-                </div>
-              ) : null}
               <div className="rc-confirm-total">
-                <dt>Amount received</dt>
-                <dd>{amountValid ? formatIndianRupees(amount) : "—"}</dd>
+                <dt>Total Received</dt>
+                <dd>{formatIndianRupees(totalReceived)}</dd>
               </div>
             </dl>
+            {Object.entries(fieldErrors).length > 0 ? (
+              <ul className="receipt-field-error" role="alert">
+                {Object.entries(fieldErrors).map(([field, message]) => (
+                  <li key={field}>{message}</li>
+                ))}
+              </ul>
+            ) : null}
             {conflict ? (
               <p role="alert">
                 {conflict}{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAttemptKey("");
-                    setConflict("");
-                  }}
-                >
+                <button type="button" onClick={resetAttempt}>
                   Start a new save
                 </button>
               </p>
             ) : null}
+            {error ? <p role="alert">{error}</p> : null}
             {retrySeconds > 0 ? (
               <p>Retry available in {retrySeconds}s</p>
             ) : null}
@@ -3094,6 +2990,7 @@ export function ReceiptFormPage({
                 ref={confirmCancelRef}
                 type="button"
                 className="danger-button"
+                disabled={busy}
                 onClick={() => setConfirm(false)}
               >
                 Cancel
@@ -3101,7 +2998,7 @@ export function ReceiptFormPage({
               <button
                 type="button"
                 className="primary-button"
-                disabled={busy || retrySeconds > 0}
+                disabled={!canSave || retrySeconds > 0 || Boolean(conflict)}
                 onClick={() => void save()}
               >
                 Save Payment
