@@ -2504,7 +2504,7 @@ describe("sales screens", () => {
     fireEvent.submit(form);
 
     expect(
-      await screen.findByText("Enter a due date for this invoice."),
+      await screen.findByText("Add a due date to save this invoice."),
     ).toBeVisible();
     expect(screen.getByText("Enter a due date.")).toBeVisible();
     expect(mocks.create).not.toHaveBeenCalled();

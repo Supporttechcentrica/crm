@@ -273,7 +273,9 @@
 }
 
 .invoice-status.draft {
-  color: var(--color-muted);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
 }
 
 .invoice-status.pending {
@@ -1910,39 +1912,14 @@
   gap: 16px;
 }
 
-.invoice-builder-page .ib-save-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  color: var(--color-muted);
-  background: var(--color-surface);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
+.invoice-builder-page .sx-status.is-draft {
+  color: var(--sx-warning);
+  background: var(--sx-warning-soft);
+  box-shadow: inset 0 0 0 1px var(--sx-warning-line);
 }
 
-.invoice-builder-page .ib-save-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-border-strong);
-}
-
-.invoice-builder-page .ib-save-pill.is-saved .ib-save-dot {
-  background: var(--color-success, #16a34a);
-}
-
-.invoice-builder-page .ib-save-pill.is-dirty {
-  border-color: var(--color-warning-border);
-  color: var(--color-warning);
-  background: var(--color-warning-tint);
-}
-
-.invoice-builder-page .ib-save-pill.is-dirty .ib-save-dot {
-  background: var(--color-warning);
+.invoice-builder-page .sx-status.is-draft .sx-status-dot {
+  background: var(--sx-warning);
 }
 
 /* Section jump bar */
@@ -2037,6 +2014,15 @@
 
 .invoice-builder-page .ib-items-head > .sx-btn {
   margin-left: auto;
+}
+
+.invoice-builder-page .ib-items-head > .sx-btn-secondary {
+  border-color: color-mix(in srgb, var(--sx-accent) 40%, var(--sx-line-strong));
+  color: var(--sx-accent);
+}
+
+.invoice-builder-page .ib-items-head > .sx-btn-secondary:hover:not(:disabled) {
+  border-color: var(--sx-accent);
 }
 
 .invoice-builder-page .ib-items-head .ib-badge-error + .sx-btn {
@@ -2303,14 +2289,17 @@
   gap: 4px;
 }
 
-.invoice-builder-page .ib-row-actions .sx-btn {
-  opacity: 0.6;
+.invoice-builder-page .ib-row-actions .sx-btn:not(:disabled) {
+  opacity: 1;
   transition: opacity 120ms ease;
 }
 
-.invoice-builder-page .ib-line-card:hover .ib-row-actions .sx-btn,
-.invoice-builder-page .ib-line-card:focus-within .ib-row-actions .sx-btn {
-  opacity: 1;
+.invoice-builder-page .ib-row-actions .sx-btn-icon {
+  color: var(--sx-accent);
+}
+
+.invoice-builder-page .ib-row-actions .sx-btn-icon.is-danger {
+  color: var(--sx-danger);
 }
 
 .invoice-builder-page .ib-line-grid {

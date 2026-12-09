@@ -5431,7 +5431,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       return;
     }
     if (documentType === "sales_invoice" && !dueDate) {
-      const message = "Enter a due date for this invoice.";
+      const message = "Add a due date to save this invoice.";
       setFieldErrors({ due_date: "Enter a due date." });
       setError(message);
       setBusy(false);
@@ -5839,10 +5839,6 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
             </p>
           ) : null}
         </div>
-        <span className={`ib-save-pill is-${saveStatus.tone}`}>
-          <span className="ib-save-dot" aria-hidden="true" />
-          {saveStatus.text}
-        </span>
       </header>
       <nav className="ib-section-nav" aria-label="Form sections">
         {sectionNav.map((item, navIndex) => (
@@ -5871,7 +5867,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
       <MockModeBanner />
       {error ? (
         <div className="sx-alert is-danger" role="alert" tabIndex={-1}>
-          <strong>Could not save</strong>
+          <strong>Could not save invoice</strong>
           <p>{error}</p>
         </div>
       ) : null}
@@ -6600,7 +6596,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                           </button>
                           <button
                             type="button"
-                            className="sx-btn sx-btn-icon"
+                            className="sx-btn sx-btn-icon is-danger"
                             aria-label="Remove"
                             title={`Remove line ${index + 1}`}
                             disabled={lines.length === 1}
