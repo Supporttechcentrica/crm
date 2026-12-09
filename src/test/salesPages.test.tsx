@@ -971,6 +971,50 @@ describe("sales screens", () => {
     expect(mocks.list).toHaveBeenCalledTimes(1);
   });
 
+  it("refreshes the overdue invoice list after a successful cancellation", async () => {
+    const cancelledInvoice = {
+      ...unpaidIssuedInvoice,
+      due_date: "2000-01-01",
+      status: "cancelled" as const,
+    };
+    mocks.list
+      .mockResolvedValueOnce({
+        data: [{ ...unpaidIssuedInvoice, due_date: "2000-01-01" }],
+        next_cursor: null,
+        prev_cursor: null,
+      })
+      .mockResolvedValueOnce({
+        data: [],
+        next_cursor: null,
+        prev_cursor: null,
+      });
+    mocks.cancel.mockResolvedValueOnce(cancelledInvoice);
+    renderSales("/invoices?status=overdue", null);
+
+    const invoiceRow = await screen.findByRole("row", {
+      name: /SI-2026-27-000001/,
+    });
+    fireEvent.mouseEnter(
+      within(invoiceRow).getByLabelText("More actions for SI-2026-27-000001"),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cancel Invoice" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm cancellation" }),
+    );
+
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+    expect(mocks.list).toHaveBeenLastCalledWith(
+      "C-1",
+      expect.objectContaining({ status: "overdue" }),
+      expect.any(AbortSignal),
+    );
+    expect(
+      screen.queryByRole("row", { name: /SI-2026-27-000001/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it.each([
     ["partially paid", "500.00", "680.00"],
     ["fully paid", "0.00", "1180.00"],
@@ -1268,6 +1312,75 @@ describe("sales screens", () => {
       }
     },
   );
+
+  it("uses the invoice status in the URL and keeps the selected tab in sync", async () => {
+    const paidInvoice: SalesDocument = {
+      ...issuedDocument,
+      id: "paid-invoice",
+      document_number: "SI-PAID",
+      paid_amount: "1180.00",
+      balance: "0.00",
+    };
+    mocks.list.mockImplementation(
+      async (_companyId: string, params: { status?: string }) => ({
+        data: params.status === "paid" ? [paidInvoice] : [],
+        next_cursor: null,
+        prev_cursor: null,
+      }),
+    );
+
+    renderBuilder("/invoices?status=paid", "C-1", [
+      "sales.view",
+      "sales.manage",
+    ]);
+
+    expect(await screen.findByText("SI-PAID")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Paid" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/invoices?status=paid",
+    );
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith(
+        "C-1",
+        expect.objectContaining({ status: "paid" }),
+        expect.any(AbortSignal),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Pending" }));
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/invoices?status=pending",
+    );
+    expect(
+      await screen.findByRole("heading", { name: "No data found" }),
+    ).toBeVisible();
+    expect(mocks.list).toHaveBeenLastCalledWith(
+      "C-1",
+      expect.objectContaining({ status: "pending" }),
+      expect.any(AbortSignal),
+    );
+
+    const emptyState = screen
+      .getByRole("heading", { name: "No data found" })
+      .closest(".invoice-state-panel");
+    if (!emptyState) throw new Error("Invoice empty state was not rendered.");
+    fireEvent.click(
+      within(emptyState).getByRole("button", { name: "Clear Filters" }),
+    );
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/invoices",
+    );
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "C-1",
+        expect.objectContaining({ status: "all" }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
 
   it("limits the missing due date view to issued invoices without a due date", async () => {
     const noDueDateDocument: SalesDocument = {

@@ -992,6 +992,23 @@ function invoiceTabFromPaymentStatus(
     : undefined;
 }
 
+function invoiceTabFromStatus(value: string | null): InvoiceTab | undefined {
+  return value === "paid" || value === "pending" || value === "overdue"
+    ? value
+    : undefined;
+}
+
+function isInvoiceStatusFilter(
+  value: string | null,
+): value is "paid" | "pending" | "overdue" | "cancelled" {
+  return (
+    value === "paid" ||
+    value === "pending" ||
+    value === "overdue" ||
+    value === "cancelled"
+  );
+}
+
 type InvoiceSortKey =
   "latest" | "oldest" | "amount-high" | "amount-low" | "due-soon";
 
@@ -1431,10 +1448,14 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const statusQuery = searchParams.get("status");
+  const invoiceStatusFilter = isInvoiceStatusFilter(statusQuery)
+    ? statusQuery
+    : undefined;
   const isCancelledInvoicesPage =
     location.pathname === "/invoices" &&
     (searchParams.get("view") === "cancelled" ||
-      searchParams.get("status") === "cancelled");
+      invoiceStatusFilter === "cancelled");
   const requestedType = isCancelledInvoicesPage
     ? "sales_invoice"
     : (searchParams.get("document_type") ?? "sales_invoice");
@@ -1449,6 +1470,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const requestedPaymentTab = invoiceTabFromPaymentStatus(
     searchParams.get("payment_status"),
   );
+  const requestedStatusTab = invoiceTabFromStatus(statusQuery);
   const requestedAttention = searchParams.get("attention");
   const attentionFilter =
     !isCancelledInvoicesPage &&
@@ -1467,7 +1489,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(25);
   const [selectedTab, setSelectedTab] = useState<InvoiceTab>("all");
-  const activeTab = requestedPaymentTab ?? selectedTab;
+  const activeTab = requestedStatusTab ?? requestedPaymentTab ?? selectedTab;
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<InvoiceSortKey>("latest");
   const [hiddenColumns, setHiddenColumns] = useState<Set<InvoiceColumn>>(
@@ -1568,7 +1590,12 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           companyId,
           {
             document_type: typeParam as SalesDocument["document_type"] | "all",
-            status: statusParam as SalesDocument["status"] | "all",
+            status: statusParam as
+              | SalesDocument["status"]
+              | "paid"
+              | "pending"
+              | "overdue"
+              | "all",
             party_id: partyParam || undefined,
             from_date: fromDate || undefined,
             to_date: toDate || undefined,
@@ -1669,12 +1696,18 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   };
 
   const selectInvoiceTab = (tab: InvoiceTab) => {
-    setSelectedTab(tab);
-    if (searchParams.has("payment_status")) {
-      const next = new URLSearchParams(searchParams);
-      next.delete("payment_status");
-      setSearchParams(next);
+    const next = new URLSearchParams(searchParams);
+    next.delete("payment_status");
+    if (tab === "paid" || tab === "pending" || tab === "overdue") {
+      next.set("status", tab);
+      setSelectedTab("all");
+    } else {
+      if (isInvoiceStatusFilter(next.get("status"))) next.delete("status");
+      setSelectedTab(tab);
     }
+    setSearchParams(next);
+    setCursor("");
+    setPreviousCursors([]);
   };
 
   const panelFilterCount =
@@ -1701,6 +1734,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       "to_date",
       "attention",
       "payment_status",
+      "view",
     ].forEach((key) => next.delete(key));
     setSearchParams(next);
     setSelectedTab("all");
@@ -1803,6 +1837,11 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       }),
     );
   };
+  const refreshFilteredInvoiceList = () => {
+    if (activeTab === "pending" || activeTab === "overdue") {
+      setReload((value) => value + 1);
+    }
+  };
   const cancelInvoice = async () => {
     const target = invoiceToCancel;
     if (
@@ -1826,6 +1865,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       );
       if (attempt.status === "cancelled") {
         applyInvoiceUpdate(attempt.document);
+        refreshFilteredInvoiceList();
         setInvoiceToCancel(null);
         setCancelDialogOpen(false);
         setCancelStatusCheckNeeded(false);
@@ -1858,6 +1898,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       setInvoiceToCancel(current);
       setCancelStatusCheckNeeded(false);
       if (current.status === "cancelled") {
+        refreshFilteredInvoiceList();
         setInvoiceToCancel(null);
         setCancelDialogOpen(false);
         setCancelNotice(cancellationSuccessMessage(current, true));
@@ -1884,12 +1925,16 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     ready &&
     invoiceOverview.count > 0 &&
     (typeParam === "all" || typeParam === "sales_invoice") &&
-    (statusParam === "all" || statusParam === "issued");
+    (statusParam === "all" ||
+      statusParam === "issued" ||
+      (invoiceStatusFilter !== undefined &&
+        invoiceStatusFilter !== "cancelled"));
 
   const searchTerm = search.trim().toLowerCase();
   const shownRows = sortInvoices(
     visibleRows.filter((row) => {
       if (
+        !invoiceStatusFilter &&
         !matchesInvoiceTab(
           row,
           isCancelledInvoicesPage ? "all" : activeTab,
@@ -2014,8 +2059,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   </span>
                 </div>
                 <p
-                  className={`invoice-stat-trend ${good === null ? "" : good ? "is-good" : "is-bad"
-                    }`}
+                  className={`invoice-stat-trend ${
+                    good === null ? "" : good ? "is-good" : "is-bad"
+                  }`}
                 >
                   {trend ? (
                     <>
@@ -3283,12 +3329,13 @@ function EmailDialog({
           {message ? (
             <p
               role="status"
-              className={`sx-alert ${uploadOutcome === true
-                ? "is-success"
-                : uploadOutcome === false
-                  ? "is-warning"
-                  : "is-info"
-                }`}
+              className={`sx-alert ${
+                uploadOutcome === true
+                  ? "is-success"
+                  : uploadOutcome === false
+                    ? "is-warning"
+                    : "is-info"
+              }`}
             >
               {message}
             </p>

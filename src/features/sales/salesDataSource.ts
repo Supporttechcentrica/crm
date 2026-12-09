@@ -60,7 +60,7 @@ const salesIssueResponseSchema = z
 
 export type SalesListParams = {
   document_type?: SalesDocument["document_type"] | "all";
-  status?: SalesDocument["status"] | "all";
+  status?: SalesDocument["status"] | "paid" | "pending" | "overdue" | "all";
   party_id?: string;
   from_date?: string;
   to_date?: string;
@@ -240,6 +240,30 @@ function cursorPayload<T>(
 
 export class RealSalesDataSource implements SalesDataSource {
   async list(companyId: string, params: SalesListParams, signal?: AbortSignal) {
+    if (
+      params.status === "paid" ||
+      params.status === "pending" ||
+      params.status === "overdue" ||
+      params.status === "cancelled"
+    ) {
+      const query = new URLSearchParams({ status: params.status });
+      if (params.party_id) query.set("party_id", params.party_id);
+      if (params.from_date) query.set("from_date", params.from_date);
+      if (params.to_date) query.set("to_date", params.to_date);
+      query.set("per_page", String(params.per_page ?? 25));
+      if (params.cursor) query.set("cursor", params.cursor);
+      const response = await apiRequest<unknown>(`/api/v1/invoices?${query}`, {
+        scope: "company",
+        companyId,
+        signal,
+      });
+      return cursorPayload(
+        salesCursorSchema,
+        response,
+        "The server returned a malformed invoice list.",
+      );
+    }
+
     const query = new URLSearchParams();
     if (params.document_type && params.document_type !== "all")
       query.set("document_type", params.document_type);

@@ -532,6 +532,37 @@ describe("real sales data source", () => {
     });
   });
 
+  it("requests dashboard invoice statuses from the invoice endpoint", async () => {
+    respond(200, {
+      data: [sampleDocument],
+      next_cursor: "next",
+      prev_cursor: null,
+    });
+    const result = await new RealSalesDataSource().list("C-7", {
+      document_type: "sales_invoice",
+      status: "paid",
+      per_page: 10,
+      cursor: "cursor-1",
+    });
+
+    expect(result.data).toHaveLength(1);
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe("/api/v1/invoices");
+    expect(Object.fromEntries(parsedUrl(url).searchParams)).toEqual({
+      status: "paid",
+      per_page: "10",
+      cursor: "cursor-1",
+    });
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer test-token",
+    );
+    expect(new Headers(init.headers).get("X-Company-ID")).toBe("C-7");
+    expect(result.next_cursor).toBe("next");
+  });
+
   it("covers bare and wrapped detail plus all document mutations and payload headers", async () => {
     const source = new RealSalesDataSource();
     respond(200, sampleDocument);

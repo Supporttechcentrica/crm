@@ -91,6 +91,25 @@ export function resetSalesMockData(): void {
   mockShares.length = 0;
 }
 
+function matchesInvoiceStatus(
+  row: SalesDocument,
+  status: "paid" | "pending" | "overdue",
+): boolean {
+  if (row.status !== "issued") return false;
+  const total = Number(row.totals?.grand_total ?? row.totals?.total ?? 0);
+  const paid = Number(
+    row.paid_amount ??
+      (row.balance == null ? 0 : Math.max(0, total - Number(row.balance))),
+  );
+  const balance = Number(row.balance ?? Math.max(0, total - paid));
+  const dueDate = row.due_date ?? row.document_date;
+
+  if (status === "paid") return total > 0 && paid >= total;
+  if (balance <= 0) return false;
+  const overdue = dueDate < new Date().toISOString().slice(0, 10);
+  return status === "overdue" ? overdue : !overdue;
+}
+
 export class MockSalesDataSource implements SalesDataSource {
   async list(
     _companyId: string,
@@ -99,8 +118,12 @@ export class MockSalesDataSource implements SalesDataSource {
     let rows = [...documents];
     if (params.document_type && params.document_type !== "all")
       rows = rows.filter((row) => row.document_type === params.document_type);
-    if (params.status && params.status !== "all")
-      rows = rows.filter((row) => row.status === params.status);
+    const status = params.status;
+    if (status === "paid" || status === "pending" || status === "overdue") {
+      rows = rows.filter((row) => matchesInvoiceStatus(row, status));
+    } else if (status && status !== "all") {
+      rows = rows.filter((row) => row.status === status);
+    }
     if (params.party_id)
       rows = rows.filter((row) => row.party_id === params.party_id);
     return { data: rows, next_cursor: null, prev_cursor: null };

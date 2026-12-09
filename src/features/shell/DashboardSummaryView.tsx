@@ -2462,28 +2462,28 @@ function DashboardPageContent({
       count: statusCounts?.paid,
       sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.paid, statusTotal) : "—"}% of total`,
       dot: "green",
-      to: "/invoices?status=issued&payment_status=paid",
+      to: "/invoices?status=paid",
     },
     {
       label: "Pending",
       count: statusCounts?.pending,
       sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.pending, statusTotal) : "—"}% of total`,
       dot: "amber",
-      to: "/invoices?status=issued&payment_status=pending",
+      to: "/invoices?status=pending",
     },
     {
       label: "Overdue",
       count: statusCounts?.overdue,
       sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.overdue, statusTotal) : "—"}% of total`,
       dot: "red",
-      to: "/invoices?status=issued&payment_status=overdue",
+      to: "/invoices?status=overdue",
     },
     {
       label: "Cancelled",
       count: statusCounts?.cancelled,
       sub: `${statusCounts ? invoiceStatusPercentage(statusCounts.cancelled, statusTotal) : "—"}% of total`,
       dot: "blue",
-      to: "/invoices?view=cancelled",
+      to: "/invoices?status=cancelled",
     },
   ];
 

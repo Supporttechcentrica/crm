@@ -266,14 +266,11 @@ describe("dashboard page", () => {
     });
     expect(paid).toHaveTextContent("1");
     expect(paid).toHaveTextContent("25% of total");
-    expect(paid).toHaveAttribute(
-      "href",
-      "/invoices?status=issued&payment_status=paid",
-    );
+    expect(paid).toHaveAttribute("href", "/invoices?status=paid");
     for (const [label, destination] of [
-      ["Pending", "/invoices?status=issued&payment_status=pending"],
-      ["Overdue", "/invoices?status=issued&payment_status=overdue"],
-      ["Cancelled", "/invoices?view=cancelled"],
+      ["Pending", "/invoices?status=pending"],
+      ["Overdue", "/invoices?status=overdue"],
+      ["Cancelled", "/invoices?status=cancelled"],
     ]) {
       const card = within(invoiceOverview).getByRole("link", {
         name: new RegExp(label),
