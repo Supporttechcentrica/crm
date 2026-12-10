@@ -1141,6 +1141,44 @@ describe("sales screens", () => {
     ).toBeVisible();
   });
 
+  it("places the monthly comparison caption below its percentage", async () => {
+    const asOfDate = new Date().toISOString().slice(0, 10);
+    const [year, month] = asOfDate.slice(0, 7).split("-").map(Number);
+    const previousMonth =
+      month === 1
+        ? `${year - 1}-12`
+        : `${year}-${String(month - 1).padStart(2, "0")}`;
+    mocks.list.mockResolvedValueOnce({
+      data: [
+        {
+          ...issuedDocument,
+          id: "current-month",
+          document_date: `${asOfDate.slice(0, 7)}-01`,
+        },
+        {
+          ...issuedDocument,
+          id: "previous-month",
+          document_date: `${previousMonth}-01`,
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    renderBuilder("/invoices");
+
+    const overview = await screen.findByRole("region", {
+      name: "Invoice Summary",
+    });
+    const captions = await within(overview).findAllByText("from last month");
+    expect(captions.length).toBeGreaterThan(0);
+    captions.forEach((caption) => {
+      expect(caption).toHaveClass("invoice-stat-trend-caption");
+      expect(caption.previousElementSibling).toHaveClass(
+        "invoice-stat-trend-value",
+      );
+    });
+  });
+
   it("renders list totals, filters, and cursor navigation", async () => {
     renderBuilder("/invoices?status=issued");
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
@@ -1165,7 +1203,7 @@ describe("sales screens", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByText(/Page 1 · \d+ documents?/)).toBeVisible();
+    expect(screen.getByText(/Page 1 · \d+ Invoices?/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
@@ -3539,6 +3577,7 @@ it("links to customer receipts when payment access is allowed", async () => {
   const receiptsLink = await screen.findByRole("link", {
     name: "View receipts for this customer",
   });
+  expect(screen.getByText("Party Name")).toBeVisible();
   expect(receiptsLink).toHaveClass("sx-btn", "sx-btn-secondary");
   expect(receiptsLink).toHaveAttribute(
     "href",

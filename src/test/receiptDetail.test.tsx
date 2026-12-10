@@ -187,6 +187,22 @@ afterEach(() => {
 });
 
 describe("receipt detail invoice allocations", () => {
+  it("prefixes references in the receipt list with TXN", async () => {
+    mocks.listPayments.mockResolvedValue({
+      data: [receipt({ reference: "UTR-123456" })],
+    });
+    renderReceiptList();
+
+    expect(await screen.findByText("TXN: UTR-123456")).toBeVisible();
+  });
+
+  it("prefixes references in receipt details with TXN", async () => {
+    mocks.getPayment.mockResolvedValue(receipt({ reference: "UTR-123456" }));
+    renderReceipt();
+
+    expect(await screen.findByText("TXN: UTR-123456")).toBeVisible();
+  });
+
   it("shows issued instead of posted in payment records", async () => {
     renderReceiptList();
 

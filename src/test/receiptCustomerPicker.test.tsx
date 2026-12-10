@@ -116,6 +116,9 @@ describe("receipt customer picker", () => {
     expect(
       screen.getByRole("heading", { name: "Record Payment", level: 1 }),
     ).toBeVisible();
+    expect(
+      screen.queryByText("Choose a customer to see what they owe."),
+    ).not.toBeInTheDocument();
   });
 
   describe("receipts list pagination", () => {
@@ -143,7 +146,7 @@ describe("receipt customer picker", () => {
 
       expect(await screen.findByText("PMT-1")).toBeVisible();
       expect(screen.queryByText("PMT-11")).not.toBeInTheDocument();
-      expect(screen.getByText("Page 1 · 10 payments")).toBeVisible();
+      expect(screen.getByText("Page 1 · 10 Payments")).toBeVisible();
 
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
 

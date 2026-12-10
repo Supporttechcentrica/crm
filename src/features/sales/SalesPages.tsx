@@ -581,12 +581,9 @@ function InvoiceIssuanceConfirmationMessage() {
   return (
     <span className="sx-invoice-issuance-message">
       Once issued, this invoice will receive a permanent invoice number, and the
-      corresponding accounting entries will be posted. The invoice will be
-      locked against further editing, and its assigned number cannot be reused.
-      Any corrections will require issuing a Credit Note.
+      corresponding accounting entries will be Issued. The invoice will be
+      locked against further editing.
       <br />
-      <br />
-      Would you like to proceed with issuing this invoice?
     </span>
   );
 }
@@ -2075,8 +2072,10 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                           size={14}
                         />
                         {trend.percent.toFixed(2)}%
-                      </span>{" "}
-                      from last month
+                      </span>
+                      <span className="invoice-stat-trend-caption">
+                        from last month
+                      </span>
                     </>
                   ) : (
                     "No data for last month"
@@ -2423,7 +2422,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                 ) : null}
                 {showColumn("balance") ? (
                   <th scope="col" className="is-numeric">
-                    Balance
+                    Outstanding
                   </th>
                 ) : null}
                 {showColumn("status") ? (
@@ -2762,8 +2761,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           page={previousCursors.length + 1}
           pageSize={pageSize}
           itemCount={rows.length}
-          itemLabel="documents"
-          itemLabelSingular="document"
+          itemLabel="Invoices"
+          itemLabelSingular="Invoice"
           canPrevious={previousCursors.length > 0}
           canNext={Boolean(nextCursor)}
           onPageSizeChange={(size) => {
@@ -2804,7 +2803,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       ) : null}
       {invoiceToIssue ? (
         <SalesConfirmationDialog
-          title="Confirm Invoice Issuance?"
+          title="Would you like to proceed with issuing this invoice?"
           description={<InvoiceIssuanceConfirmationMessage />}
           cancelLabel="Keep draft"
           confirmLabel="Issue Invoice"
@@ -4405,7 +4404,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
           <div className="sx-card">
             <div className="sx-detail-top">
               <div className="sx-bill-to">
-                <span className="sx-label">Party</span>
+                <span className="sx-label">Party Name</span>
                 <div className="sx-party sx-party-lg">
                   <span className="sx-avatar sx-avatar-lg" aria-hidden="true">
                     {initials(String(partyName))}
@@ -4659,7 +4658,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         <SalesConfirmationDialog
           title={
             document.document_type === "sales_invoice"
-              ? "Confirm Invoice Issuance?"
+              ? "Would you like to proceed with issuing this invoice?"
               : "Issue this document?"
           }
           description={
@@ -7302,7 +7301,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               disabled={busy}
               onClick={() => void saveDraft()}
             >
-              {savedDocument ? "Save changes" : "Save"}
+              {savedDocument ? "Save Changes" : "Save"}
             </button>
             {savedDocument ? (
               <button
@@ -7332,7 +7331,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         <SalesConfirmationDialog
           title={
             documentType === "sales_invoice"
-              ? "Confirm Invoice Issuance?"
+              ? "Would you like to proceed with issuing this invoice?"
               : "Issue this document?"
           }
           description={

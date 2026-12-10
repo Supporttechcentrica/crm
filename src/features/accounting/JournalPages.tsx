@@ -918,8 +918,8 @@ export function JournalListPage({ companyId, permissions }: Props) {
         pageSize={params.per_page}
         pageSizes={[25, 50, 100]}
         itemCount={page?.data.length ?? 0}
-        itemLabel="vouchers"
-        itemLabelSingular="voucher"
+        itemLabel="Vouchers"
+        itemLabelSingular="Voucher"
         canPrevious={pageNumber > 1 && !loading}
         canNext={pageNumber < pageCount && !loading}
         onPageSizeChange={(size) => update("per_page", String(size))}

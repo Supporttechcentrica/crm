@@ -511,6 +511,19 @@ describe("journal voucher list and permissions", () => {
     expect(row.querySelectorAll("td")).toHaveLength(8);
   });
 
+  it("uses the plural Vouchers label in journal pagination", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [baseEntry, { ...baseEntry, id: "journal-2" }],
+      current_page: 1,
+      last_page: 1,
+      per_page: 25,
+      total: 2,
+    });
+    renderAt("/accounting/journals");
+
+    expect(await screen.findByText("Page 1 · 2 Vouchers")).toBeVisible();
+  });
+
   it("shows page filters, server totals, and date-safe voucher values", async () => {
     mocks.list.mockResolvedValueOnce({
       data: [{ ...baseEntry, payment_method: "bank_transfer" }],
@@ -528,7 +541,7 @@ describe("journal voucher list and permissions", () => {
     expect(screen.getAllByText("Draft").length).toBeGreaterThan(0);
     expect(screen.getByText("02 Apr 2026")).toBeVisible();
     expect(screen.getByText("Bank transfer")).toBeVisible();
-    expect(screen.getByText("Page 2 · 1 voucher")).toBeVisible();
+    expect(screen.getByText("Page 2 · 1 Voucher")).toBeVisible();
     expect(mocks.list).toHaveBeenCalledWith(
       "company-1",
       expect.objectContaining({

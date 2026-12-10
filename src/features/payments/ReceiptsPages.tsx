@@ -109,6 +109,15 @@ function displayPaymentStatus(status: string | null | undefined): string {
     .replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
 }
 
+function displayPaymentReference(
+  value: string | null | undefined,
+): string | undefined {
+  const reference = value?.trim();
+  if (!reference) return undefined;
+  const number = reference.replace(/^TXN:\s*/i, "").trim();
+  return number ? `TXN: ${number}` : undefined;
+}
+
 function roundedPaymentAmount(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed && /^\d+(?:\.\d+)?$/.test(trimmed)
@@ -607,7 +616,10 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
                                   <MethodIcon method={row.method} />
                                   {displayMethod(row.method)}
                                 </span>
-                                <small>{row.reference || "No reference"}</small>
+                                <small>
+                                  {displayPaymentReference(row.reference) ??
+                                    "No reference"}
+                                </small>
                               </div>
                             </td>
                           ) : null}
@@ -651,8 +663,8 @@ export function ReceiptsListPage({ companyId, permissions }: Props) {
               pageSize={pageSize}
               pageSizes={[10, 25]}
               itemCount={pageRows.length}
-              itemLabel="payments"
-              itemLabelSingular="payment"
+              itemLabel="Payments"
+              itemLabelSingular="Payment"
               canPrevious={page > 1}
               canNext={page < pageCount}
               onPageSizeChange={(size) => {
@@ -907,7 +919,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               >
                 {receiptPdfAction === "preview"
                   ? "Preparing preview…"
-                  : "Preview receipt"}
+                  : "Preview Rweceipt"}
               </button>
               <button
                 type="button"
@@ -1134,7 +1146,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
             </div>
             <div>
               <dt>Reference</dt>
-              <dd>{payment.reference ?? "—"}</dd>
+              <dd>{displayPaymentReference(payment.reference) ?? "—"}</dd>
             </div>
             <div>
               <dt>Account</dt>
@@ -2255,11 +2267,7 @@ export function ReceiptFormPage({
                       </small>
                     </div>
                   </div>
-                ) : (
-                  <small className="rc-hint">
-                    Choose a customer to see what they owe.
-                  </small>
-                )}
+                ) : null}
               </div>
             </div>
 
@@ -2940,7 +2948,9 @@ export function ReceiptFormPage({
               {reference.trim() ? (
                 <div>
                   <dt>Reference</dt>
-                  <dd className="receipt-monospace">{reference.trim()}</dd>
+                  <dd className="receipt-monospace">
+                    {displayPaymentReference(reference)}
+                  </dd>
                 </div>
               ) : null}
               <div>
