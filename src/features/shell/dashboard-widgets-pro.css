@@ -233,6 +233,7 @@
 }
 
 .dashboard-body .na-row.is-active,
+.dashboard-body .na-row.na-amber,
 .dashboard-body .na-row.na-red {
   border-color: color-mix(in srgb, var(--t2) 35%, var(--color-border));
   background: linear-gradient(
@@ -244,6 +245,7 @@
 }
 
 .dashboard-body .na-row.is-active::before,
+.dashboard-body .na-row.na-amber::before,
 .dashboard-body .na-row.na-red::before {
   opacity: 1;
 }
@@ -287,6 +289,7 @@
 }
 
 .dashboard-body .na-row.is-active .na-icon,
+.dashboard-body .na-row.na-amber .na-icon,
 .dashboard-body .na-row.na-red .na-icon {
   color: #fff;
   background: linear-gradient(135deg, var(--t1), var(--t2));
@@ -306,6 +309,7 @@
 .dashboard-body .na-copy strong {
   font-size: 14px;
   font-weight: 650;
+  text-transform: capitalize;
 }
 
 .dashboard-body .na-copy > span {
@@ -329,6 +333,7 @@
 }
 
 .dashboard-body .na-row.is-active .na-count,
+.dashboard-body .na-row.na-amber .na-count,
 .dashboard-body .na-row.na-red .na-count {
   color: #fff;
   background: linear-gradient(135deg, var(--t1), var(--t2));
@@ -345,6 +350,7 @@
   animation: pro-ping 2.4s ease-out infinite;
 }
 
+.dashboard-body .na-row.na-amber .na-go,
 .dashboard-body .na-row.na-red .na-go {
   color: #fff;
   background: linear-gradient(135deg, var(--t1), var(--t2));

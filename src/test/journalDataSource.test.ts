@@ -143,6 +143,88 @@ afterEach(() => {
 });
 
 describe("RealJournalDataSource", () => {
+  it("loads every page of journal transactions for the selected party", async () => {
+    let responseCount = 0;
+    const fetchMock = stubFetch(() => {
+      responseCount += 1;
+      return response(
+        200,
+        responseCount === 1
+          ? {
+              current_page: 1,
+              data: [
+                {
+                  id: 101,
+                  source: "journal",
+                  source_type: "journal",
+                  date: "2026-12-10",
+                  amount: "2500.00",
+                  reference_no: "JV-2026-0101",
+                  description: "Customer invoice settlement",
+                  party_id: 42,
+                  status: "posted",
+                },
+              ],
+              last_page: 2,
+              total: 2,
+            }
+          : {
+              current_page: 2,
+              data: [
+                {
+                  id: 102,
+                  source: "journal",
+                  source_type: "journal",
+                  date: "2026-12-11",
+                  amount: "500.00",
+                  reference_no: "JV-2026-0102",
+                  party_id: 42,
+                  status: "posted",
+                },
+              ],
+              last_page: 2,
+              total: 2,
+            },
+      );
+    });
+
+    const rows = await new RealJournalDataSource().listPartyTransactions(
+      "company-1",
+      "42",
+      "customer",
+    );
+
+    expect(rows).toMatchObject([
+      {
+        id: "101",
+        reference_no: "JV-2026-0101",
+        amount: "2500.00",
+        party_id: "42",
+      },
+      { id: "102", reference_no: "JV-2026-0102", party_id: "42" },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [url, init] of fetchMock.mock.calls) {
+      const requestUrl = parsedUrl(url);
+      expect(requestUrl.pathname).toBe("/api/v1/transactions");
+      expect(Object.fromEntries(requestUrl.searchParams)).toEqual({
+        party_id: "42",
+        party_type: "customer",
+        source: "journal",
+        per_page: "100",
+        page: requestUrl.searchParams.get("page"),
+      });
+      const headers = new Headers(init?.headers);
+      expect(headers.get("Authorization")).toBe("Bearer session-token");
+      expect(headers.get("X-Company-ID")).toBe("company-1");
+    }
+    expect(
+      fetchMock.mock.calls.map(([url]) =>
+        parsedUrl(url).searchParams.get("page"),
+      ),
+    ).toEqual(["1", "2"]);
+  });
+
   it("uses page-number filters and authenticated company-scoped headers", async () => {
     const fetchMock = stubFetch(() =>
       response(200, {

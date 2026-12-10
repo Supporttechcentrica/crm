@@ -62,6 +62,14 @@ export interface PaymentDataSource {
     params: Record<string, string | undefined>,
     signal?: AbortSignal,
   ): Promise<PaymentCursor>;
+  listPartyPayments(
+    companyId: string,
+    partyId: string,
+    partyType: "customer" | "vendor",
+    direction: "receipt" | "payment",
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<PaymentCursor>;
   get(companyId: string, id: string, signal?: AbortSignal): Promise<Payment>;
   createReceipt(
     companyId: string,
@@ -132,6 +140,26 @@ export class RealPaymentDataSource implements PaymentDataSource {
       paymentCursorSchema,
       response,
       "The server returned a malformed payment list.",
+    );
+  }
+  async listPartyPayments(
+    companyId: string,
+    partyId: string,
+    partyType: "customer" | "vendor",
+    direction: "receipt" | "payment",
+    cursor?: string,
+    signal?: AbortSignal,
+  ) {
+    return this.list(
+      companyId,
+      {
+        direction,
+        party_id: partyId,
+        party_type: partyType,
+        per_page: "100",
+        cursor,
+      },
+      signal,
     );
   }
   async get(companyId: string, id: string, signal?: AbortSignal) {

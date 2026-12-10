@@ -24,6 +24,33 @@ afterEach(() => {
 });
 
 describe("RealPaymentDataSource", () => {
+  it("loads party payment history with the required party context", async () => {
+    const fetchMock = stubFetch(
+      response(200, {
+        data: [{ id: 21, party_id: 8, direction: "receipt", amount: "50.00" }],
+        next_cursor: "next-page",
+      }),
+    );
+
+    const result = await new RealPaymentDataSource().listPartyPayments(
+      "company-12",
+      "8",
+      "customer",
+      "receipt",
+    );
+
+    expect(result.data).toMatchObject([
+      { id: "21", party_id: "8", direction: "receipt", amount: "50.00" },
+    ]);
+    expect(result.next_cursor).toBe("next-page");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/payments?direction=receipt&party_id=8&party_type=customer&per_page=100",
+    );
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
+    expect(headers.get("Authorization")).toBe("Bearer session-token");
+    expect(headers.get("X-Company-ID")).toBe("company-12");
+  });
+
   it("loads active methods and preserves backend-generated values", async () => {
     const fetchMock = stubFetch(
       response(200, {

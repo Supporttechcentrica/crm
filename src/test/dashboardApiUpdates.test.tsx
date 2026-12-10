@@ -195,11 +195,13 @@ describe("dashboard and sales API updates", () => {
     );
 
     const firstCustomer = await screen.findByRole("link", {
-      name: /Acme Ltd\. Revenue: ₹ 15,000\.00\. Rank 1/,
+      name: /Acme Ltd\. Revenue: ₹ 15,000\.00\. Outstanding: ₹ 300\.00\. Rank 1/,
     });
     await screen.findByRole("link", {
-      name: /Northwind Traders\. Revenue: ₹ 10,000\.00\. Rank 2/,
+      name: /Northwind Traders\. Revenue: ₹ 10,000\.00\. Outstanding: ₹ 900\.00\. Rank 2/,
     });
+    expect(screen.getByText("Outstanding: ₹ 300.00")).toBeVisible();
+    expect(screen.getByText("Outstanding: ₹ 900.00")).toBeVisible();
     const customerLinks = screen
       .getAllByRole("link")
       .filter((link) =>

@@ -35,6 +35,17 @@ export class MockPaymentDataSource implements PaymentDataSource {
       rows = rows.filter((row) => row.party_id === params.party_id);
     return { data: rows, next_cursor: null, prev_cursor: null };
   }
+  async listPartyPayments(
+    companyId: string,
+    partyId: string,
+    _partyType: "customer" | "vendor",
+    direction: "receipt" | "payment",
+  ): Promise<PaymentCursor> {
+    return this.list(companyId, {
+      direction,
+      party_id: partyId,
+    });
+  }
   async get(_companyId: string, id: string): Promise<Payment> {
     const payment = payments.find((row) => row.id === id);
     if (!payment) throw new Error("404");

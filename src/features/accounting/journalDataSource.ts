@@ -36,6 +36,16 @@ export type JournalPage = {
   total: number;
 };
 
+export type PartyJournalTransaction = {
+  id: string;
+  date?: string;
+  amount?: string;
+  reference_no?: string | null;
+  description?: string | null;
+  status?: string;
+  party_id?: string;
+};
+
 export type JournalAccountsResult = {
   data: JournalAccount[];
   capped: boolean;
@@ -60,6 +70,12 @@ export interface JournalDataSource {
     params: JournalListParams,
     signal?: AbortSignal,
   ): Promise<JournalPage>;
+  listPartyTransactions(
+    companyId: string,
+    partyId: string,
+    partyType: "customer" | "vendor",
+    signal?: AbortSignal,
+  ): Promise<PartyJournalTransaction[]>;
   listAccounts(
     companyId: string,
     signal?: AbortSignal,
@@ -211,6 +227,42 @@ function pageParts(
   };
 }
 
+const partyJournalTransactionSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    date: z.string().optional(),
+    amount: z.union([z.string(), z.number()]).transform(String).optional(),
+    reference_no: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
+    status: z.string().optional(),
+    party_id: z.union([z.string(), z.number()]).transform(String).optional(),
+  })
+  .passthrough();
+
+function partyTransactionPage(value: unknown): {
+  data: PartyJournalTransaction[];
+  lastPage: number;
+} {
+  const root = isRecord(value) ? value : null;
+  const nested = isRecord(root?.data) ? root.data : null;
+  const rows = Array.isArray(root?.data)
+    ? root.data
+    : Array.isArray(nested?.data)
+      ? nested.data
+      : null;
+  const lastPage = numberField(root?.last_page, nested?.last_page);
+  const parsedRows = z.array(partyJournalTransactionSchema).safeParse(rows);
+  if (!parsedRows.success || lastPage === undefined) {
+    throw contractError(
+      "The server returned a malformed party transaction list.",
+    );
+  }
+  return {
+    data: parsedRows.data,
+    lastPage: Math.max(1, lastPage),
+  };
+}
+
 function parseAccountPage(value: unknown): {
   rows: JournalAccount[];
   lastPage?: number;
@@ -263,6 +315,34 @@ export class RealJournalDataSource implements JournalDataSource {
       signal,
     });
     return pageParts(response, params.page, params.per_page);
+  }
+
+  async listPartyTransactions(
+    companyId: string,
+    partyId: string,
+    partyType: "customer" | "vendor",
+    signal?: AbortSignal,
+  ): Promise<PartyJournalTransaction[]> {
+    const transactions: PartyJournalTransaction[] = [];
+    let lastPage = 1;
+    for (let page = 1; page <= lastPage; page += 1) {
+      if (signal?.aborted) return transactions;
+      const query = new URLSearchParams({
+        party_id: partyId,
+        party_type: partyType,
+        source: "journal",
+        per_page: "100",
+        page: String(page),
+      });
+      const response = await apiRequest<unknown>(
+        `/api/v1/transactions?${query}`,
+        { scope: "company", companyId, signal },
+      );
+      const result = partyTransactionPage(response);
+      transactions.push(...result.data);
+      lastPage = result.lastPage;
+    }
+    return transactions;
   }
 
   async listAccounts(

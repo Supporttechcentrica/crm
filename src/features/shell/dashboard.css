@@ -1109,11 +1109,6 @@
   gap: 2px;
 }
 
-.dashboard-body .attention-label {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
 .dashboard-body .attention-hint {
   color: var(--color-muted);
   font-size: 12px;
@@ -3884,6 +3879,7 @@
   font-size: 16px;
   font-weight: 650;
   line-height: 1.25;
+  text-transform: capitalize;
 }
 
 .dashboard-body .dx-activity-copy span {
@@ -3916,7 +3912,7 @@
 .dashboard-body .dx-quick {
   --q: var(--dx-purple);
   display: grid;
-  min-height: 67px;
+  min-height: 78px;
   grid-template-columns: 38px minmax(0, 1fr) 32px;
   align-items: center;
   gap: 14px;
@@ -4351,7 +4347,7 @@
 /* ---- trio row ---- */
 .dashboard-body .dx-trio {
   gap: 14px;
-  align-items: start;
+  align-items: stretch;
 }
 .dashboard-body .dx-card {
   padding: 16px 16px 18px;

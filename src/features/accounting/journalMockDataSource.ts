@@ -9,6 +9,7 @@ import type {
   JournalListParams,
   JournalPage,
   JournalPostResult,
+  PartyJournalTransaction,
 } from "./journalDataSource";
 import type {
   JournalAccount,
@@ -200,6 +201,32 @@ export class MockJournalDataSource implements JournalDataSource {
       per_page: params.per_page,
       total: rows.length,
     };
+  }
+
+  async listPartyTransactions(
+    _companyId: string,
+    partyId: string,
+    partyType: "customer" | "vendor",
+  ): Promise<PartyJournalTransaction[]> {
+    void _companyId;
+    return journals
+      .filter((journal) => journal.status === "posted")
+      .filter((journal) =>
+        journal.lines?.some(
+          (line) =>
+            line.party_id === partyId &&
+            (line.party?.type === partyType || line.party?.type === "both"),
+        ),
+      )
+      .map((journal) => ({
+        id: journal.id,
+        date: journal.entry_date,
+        amount: journal.total_debit,
+        reference_no: journal.document_number,
+        description: journal.narration,
+        status: journal.status,
+        party_id: partyId,
+      }));
   }
 
   async listAccounts(_companyId: string): Promise<JournalAccountsResult> {

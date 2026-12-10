@@ -1142,6 +1142,11 @@ function DashboardTopCustomers({
               >
                 Revenue: {formatIndianCompact(customer.revenue)}
               </span>
+              <span
+                title={`Exact value: ${formatIndianRupees(customer.outstanding_amount)}`}
+              >
+                Outstanding: {formatIndianCompact(customer.outstanding_amount)}
+              </span>
             </span>
             {count === undefined ? null : (
               <>
@@ -1158,7 +1163,7 @@ function DashboardTopCustomers({
               <Link
                 className={className}
                 to={`/masters/parties/${customer.party_id}`}
-                aria-label={`${customer.name}. Revenue: ${formatIndianRupees(customer.revenue)}. Rank ${customer.rank}`}
+                aria-label={`${customer.name}. Revenue: ${formatIndianRupees(customer.revenue)}. Outstanding: ${formatIndianRupees(customer.outstanding_amount)}. Rank ${customer.rank}`}
               >
                 {row}
               </Link>
@@ -1805,7 +1810,6 @@ function RecentInvoicesWidget({
                 <th scope="col">Payment Mode</th>
                 <th scope="col">Lifecycle</th>
                 <th scope="col">Payment Status</th>
-                <th scope="col">Due Status</th>
                 <th scope="col">Due Date</th>
               </tr>
             </thead>
@@ -1850,18 +1854,6 @@ function RecentInvoicesWidget({
                           ? "Partially paid"
                           : row.paymentStatus[0].toUpperCase() +
                             row.paymentStatus.slice(1)
-                        : row.status === "issued"
-                          ? "Unavailable"
-                          : "—"}
-                    </span>
-                  </td>
-                  <td>
-                    <span
-                      className={`dx-status is-${row.dueStatus ?? "unavailable"}`}
-                    >
-                      {row.dueStatus
-                        ? row.dueStatus[0].toUpperCase() +
-                          row.dueStatus.slice(1)
                         : row.status === "issued"
                           ? "Unavailable"
                           : "—"}

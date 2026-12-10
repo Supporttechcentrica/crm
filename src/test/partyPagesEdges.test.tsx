@@ -18,7 +18,12 @@ const sourceMocks = vi.hoisted(() => ({
 const activityMocks = vi.hoisted(() => ({
   salesList: vi.fn(),
   paymentList: vi.fn(),
+  paymentHistoryList: vi.fn(),
   outstanding: vi.fn(),
+}));
+
+const journalMocks = vi.hoisted(() => ({
+  listPartyTransactions: vi.fn(),
 }));
 
 const documentMocks = vi.hoisted(() => ({
@@ -51,7 +56,14 @@ vi.mock("../features/sales/salesDataSource", () => ({
 vi.mock("../features/payments/paymentDataSource", () => ({
   getPaymentDataSource: vi.fn(async () => ({
     list: activityMocks.paymentList,
+    listPartyPayments: activityMocks.paymentHistoryList,
     outstanding: activityMocks.outstanding,
+  })),
+}));
+
+vi.mock("../features/accounting/journalDataSource", () => ({
+  getJournalDataSource: vi.fn(async () => ({
+    listPartyTransactions: journalMocks.listPartyTransactions,
   })),
 }));
 
@@ -120,10 +132,15 @@ beforeEach(() => {
     data: [],
     next_cursor: null,
   });
+  activityMocks.paymentHistoryList.mockReset().mockResolvedValue({
+    data: [],
+    next_cursor: null,
+  });
   activityMocks.outstanding.mockReset().mockResolvedValue({
     data: [],
     next_cursor: null,
   });
+  journalMocks.listPartyTransactions.mockReset().mockResolvedValue([]);
   documentMocks.summary.mockReset().mockResolvedValue({
     party_type: "customer",
     financial_overview: {
@@ -1052,31 +1069,31 @@ describe("Party page edge states", () => {
       async (_companyId: string, params: { cursor?: string }) =>
         params.cursor === "sales-next"
           ? {
-            data: [
-              {
-                id: "invoice-2",
-                party_id: "party-1",
-                document_type: "sales_invoice",
-                status: "issued",
-                document_date: "2026-04-02",
-                totals: { grand_total: "500.00" },
-              },
-            ],
-            next_cursor: null,
-          }
+              data: [
+                {
+                  id: "invoice-2",
+                  party_id: "party-1",
+                  document_type: "sales_invoice",
+                  status: "issued",
+                  document_date: "2026-04-02",
+                  totals: { grand_total: "500.00" },
+                },
+              ],
+              next_cursor: null,
+            }
           : {
-            data: [
-              {
-                id: "invoice-1",
-                party_id: "party-1",
-                document_type: "sales_invoice",
-                status: "issued",
-                document_date: "2026-04-01",
-                totals: { grand_total: "1000.00" },
-              },
-            ],
-            next_cursor: "sales-next",
-          },
+              data: [
+                {
+                  id: "invoice-1",
+                  party_id: "party-1",
+                  document_type: "sales_invoice",
+                  status: "issued",
+                  document_date: "2026-04-01",
+                  totals: { grand_total: "1000.00" },
+                },
+              ],
+              next_cursor: "sales-next",
+            },
     );
     activityMocks.paymentList.mockImplementation(
       async (
@@ -1085,33 +1102,33 @@ describe("Party page edge states", () => {
       ) =>
         params.cursor === "receipt-next"
           ? {
-            data: [
-              {
-                id: "receipt-2",
-                direction: "receipt",
-                status: "posted",
-                party_id: "party-1",
-                amount: "400.00",
-                allocated_amount: "250.00",
-              },
-            ],
-            next_cursor: null,
-          }
+              data: [
+                {
+                  id: "receipt-2",
+                  direction: "receipt",
+                  status: "posted",
+                  party_id: "party-1",
+                  amount: "400.00",
+                  allocated_amount: "250.00",
+                },
+              ],
+              next_cursor: null,
+            }
           : {
-            data: [
-              {
-                id: "receipt-1",
-                direction: "receipt",
-                status: "posted",
-                party_id: "party-1",
-                amount: "300.00",
-                allocated_amount: "300.00",
-                unallocated_amount: "0.00",
-              },
-            ],
-            next_cursor:
-              params.direction === "receipt" ? "receipt-next" : null,
-          },
+              data: [
+                {
+                  id: "receipt-1",
+                  direction: "receipt",
+                  status: "posted",
+                  party_id: "party-1",
+                  amount: "300.00",
+                  allocated_amount: "300.00",
+                  unallocated_amount: "0.00",
+                },
+              ],
+              next_cursor:
+                params.direction === "receipt" ? "receipt-next" : null,
+            },
     );
     activityMocks.outstanding.mockResolvedValueOnce({
       data: [
@@ -1160,12 +1177,11 @@ describe("Party page edge states", () => {
     expect(within(overview).getByText("Receipts received")).toBeVisible();
     expect(within(overview).getByText("₹ 700.00")).toBeVisible();
     expect(
-      within(overview).getByRole("heading", { name: "Advances" }),
-    ).toBeVisible();
+      within(overview).queryByRole("heading", { name: "Advances" }),
+    ).toBeNull();
     expect(
-      within(overview).getByText("Customer advances available"),
-    ).toBeVisible();
-    expect(within(overview).getByText("₹ 150.00")).toBeVisible();
+      within(overview).queryByText("Customer advances available"),
+    ).toBeNull();
     expect(within(overview).getByText("Outstanding receivable")).toBeVisible();
     expect(within(overview).getByText("₹ 350.00")).toBeVisible();
     expect(within(overview).getByText("Overdue receivable")).toBeVisible();
@@ -1230,8 +1246,118 @@ describe("Party page edge states", () => {
     expect(screen.queryByText("₹ 999,999.00")).not.toBeInTheDocument();
   });
 
+  it("shows all customer receipts and party-linked journal vouchers", async () => {
+    activityMocks.paymentHistoryList.mockImplementation(
+      async (
+        _companyId: string,
+        _partyId: string,
+        _partyType: string,
+        _direction: string,
+        cursor?: string,
+      ) => {
+        if (cursor === "receipts-next") {
+          return {
+            data: [
+              {
+                id: "receipt-2",
+                party_id: "party-1",
+                direction: "receipt",
+                number: "RCT-002",
+                payment_date: "2026-12-09",
+                amount: "250.00",
+                status: "posted",
+              },
+            ],
+            next_cursor: null,
+          };
+        }
+        return {
+          data: [
+            {
+              id: "receipt-1",
+              party_id: "party-1",
+              direction: "receipt",
+              number: "RCT-001",
+              payment_date: "2026-12-08",
+              amount: "500.00",
+              status: "posted",
+            },
+          ],
+          next_cursor: "receipts-next",
+        };
+      },
+    );
+    journalMocks.listPartyTransactions.mockResolvedValue([
+      {
+        id: "journal-101",
+        date: "2026-12-10",
+        amount: "2500.00",
+        reference_no: "JV-2026-0101",
+        description: "Customer invoice settlement",
+        status: "posted",
+        party_id: "party-1",
+      },
+    ]);
+
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "payment.view", "accounting.view"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("link", { name: "RCT-001" }),
+    ).toHaveAttribute("href", "/money/receipts/receipt-1");
+    expect(screen.getByRole("link", { name: "RCT-002" })).toHaveAttribute(
+      "href",
+      "/money/receipts/receipt-2",
+    );
+    expect(screen.getByRole("link", { name: "JV-2026-0101" })).toHaveAttribute(
+      "href",
+      "/accounting/journals/journal-101",
+    );
+    expect(activityMocks.paymentHistoryList).toHaveBeenCalledWith(
+      "C-101",
+      "party-1",
+      "customer",
+      "receipt",
+      undefined,
+      expect.any(AbortSignal),
+    );
+    expect(journalMocks.listPartyTransactions).toHaveBeenCalledWith(
+      "C-101",
+      "party-1",
+      "customer",
+      expect.any(AbortSignal),
+    );
+  });
+
   it("shows supplier payments and payable balances for vendors", async () => {
     sourceMocks.get.mockResolvedValueOnce({ ...party, type: "vendor" });
+    activityMocks.paymentHistoryList.mockResolvedValueOnce({
+      data: [
+        {
+          id: "payment-1",
+          party_id: "party-1",
+          direction: "payment",
+          number: "PAY-001",
+          payment_date: "2026-12-10",
+          amount: "800.00",
+          status: "posted",
+        },
+      ],
+      next_cursor: null,
+    });
     documentMocks.summary.mockResolvedValueOnce({
       party_type: "vendor",
       financial_overview: {
@@ -1277,11 +1403,22 @@ describe("Party page edge states", () => {
     expect(within(overview).getByText("Overdue payable")).toBeVisible();
     expect(within(overview).getByText("₹ 250.00")).toBeVisible();
     expect(within(overview).getByText("1 overdue document")).toBeVisible();
+    expect(
+      await screen.findByRole("link", { name: "PAY-001" }),
+    ).toHaveAttribute("href", "/money/receipts/payment-1");
     expect(screen.getAllByText("₹ 300.00")).toHaveLength(2);
     expect(within(overview).queryByText(/posted payment/)).toBeNull();
     expect(within(overview).queryByText(/outstanding bill/)).toBeNull();
     expect(activityMocks.salesList).not.toHaveBeenCalled();
     expect(activityMocks.paymentList).not.toHaveBeenCalled();
+    expect(activityMocks.paymentHistoryList).toHaveBeenCalledWith(
+      "C-101",
+      "party-1",
+      "vendor",
+      "payment",
+      undefined,
+      expect.any(AbortSignal),
+    );
     expect(activityMocks.outstanding).not.toHaveBeenCalled();
     expect(documentMocks.summary).toHaveBeenCalledTimes(1);
     expect(documentMocks.summary).toHaveBeenCalledWith(
