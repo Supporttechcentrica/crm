@@ -189,11 +189,23 @@ afterEach(() => {
 describe("receipt detail invoice allocations", () => {
   it("prefixes references in the receipt list with TXN", async () => {
     mocks.listPayments.mockResolvedValue({
-      data: [receipt({ reference: "UTR-123456" })],
+      data: [
+        receipt({
+          reference: "UTR-123456",
+          payment_method: "bank_transfer",
+        }),
+      ],
     });
     renderReceiptList();
 
     expect(await screen.findByText("TXN: UTR-123456")).toBeVisible();
+    const methods = await screen.findAllByText("Net Banking", {
+      selector: ".receipt-method",
+    });
+    expect(methods.length).toBeGreaterThan(0);
+    methods.forEach((method) =>
+      expect(method).toHaveAttribute("data-method", "bank_transfer"),
+    );
   });
 
   it("prefixes references in receipt details with TXN", async () => {
@@ -230,7 +242,7 @@ describe("receipt detail invoice allocations", () => {
     expect(screen.getByText("RC-001")).toBeVisible();
   });
 
-  it("shows a linked posted journal as issued", async () => {
+  it("does not render a separate issued journal card", async () => {
     mocks.getPayment.mockResolvedValue(
       receipt({
         journal: {
@@ -242,10 +254,11 @@ describe("receipt detail invoice allocations", () => {
     );
     renderReceipt();
 
+    expect(await screen.findByText("RC-001")).toBeVisible();
     expect(
-      await screen.findByRole("heading", { name: "Issued journal" }),
-    ).toBeVisible();
-    expect(screen.getByText("JV-2026-27-000001 · Issued")).toBeVisible();
+      screen.queryByRole("heading", { name: "Issued journal" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("JV-2026-27-000001")).not.toBeInTheDocument();
   });
 
   it("links allocated invoices and shows their current totals and balance", async () => {
@@ -364,7 +377,7 @@ describe("receipt detail invoice allocations", () => {
     renderReceipt();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Preview receipt" }),
+      await screen.findByRole("button", { name: "Preview Receipt" }),
     );
     await waitFor(() =>
       expect(mocks.buildReceiptPdfHtml).toHaveBeenCalledWith(

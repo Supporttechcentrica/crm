@@ -1995,9 +1995,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   </span>
                 </div>
                 <p
-                  className={`invoice-stat-trend ${
-                    good === null ? "" : good ? "is-good" : "is-bad"
-                  }`}
+                  className={`invoice-stat-trend ${good === null ? "" : good ? "is-good" : "is-bad"
+                    }`}
                 >
                   {trend ? (
                     <>
@@ -3283,13 +3282,12 @@ function EmailDialog({
           {message ? (
             <p
               role="status"
-              className={`sx-alert ${
-                uploadOutcome === true
-                  ? "is-success"
-                  : uploadOutcome === false
-                    ? "is-warning"
-                    : "is-info"
-              }`}
+              className={`sx-alert ${uploadOutcome === true
+                ? "is-success"
+                : uploadOutcome === false
+                  ? "is-warning"
+                  : "is-info"
+                }`}
             >
               {message}
             </p>
@@ -4288,8 +4286,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         </div>
       </header>
       {can("payment.manage", permissions) &&
-      document.document_type === "sales_invoice" &&
-      document.status === "draft" ? (
+        document.document_type === "sales_invoice" &&
+        document.status === "draft" ? (
         <p className="sx-field-hint" role="note">
           Issue this invoice first to record a payment.
         </p>
@@ -4371,7 +4369,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                     className="sx-btn sx-btn-secondary sx-view-receipts"
                     to={`/money/receipts?party_id=${encodeURIComponent(document.party_id)}`}
                   >
-                    View receipts for this customer
+                    View Invoice
                   </Link>
                 ) : null}
               </div>

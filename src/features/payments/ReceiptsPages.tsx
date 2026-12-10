@@ -64,7 +64,7 @@ type CustomerPartyType = (typeof customerPartyTypes)[number];
 type CustomerPartyPages = Record<CustomerPartyType, number>;
 const defaultPaymentMethodLabels: Record<string, string> = {
   upi: "UPI",
-  bank_transfer: "Bank transfer",
+  bank_transfer: "Net Banking",
   credit_card: "Credit card",
   cheque: "Cheque",
   cash: "Cash",
@@ -72,6 +72,7 @@ const defaultPaymentMethodLabels: Record<string, string> = {
 };
 
 function paymentMethodLabel(method: PaymentMethod): string {
+  if (method.value === "bank_transfer") return "Net Banking";
   return (
     method.label?.trim() ||
     method.name?.trim() ||
@@ -919,7 +920,7 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
               >
                 {receiptPdfAction === "preview"
                   ? "Preparing preview…"
-                  : "Preview Rweceipt"}
+                  : "Preview Receipt"}
               </button>
               <button
                 type="button"
@@ -1106,15 +1107,6 @@ export function ReceiptDetailPage({ companyId, permissions }: Props) {
                 links and balances cannot be verified.
               </p>
             ) : null}
-          </section>
-          <section className="receipt-card">
-            <h2>Issued journal</h2>
-            <p>
-              {payment.journal?.number ?? "—"} ·{" "}
-              {payment.journal?.status === "posted"
-                ? "Issued"
-                : (payment.journal?.status ?? "Issued")}
-            </p>
           </section>
         </div>
         <section className="receipt-card receipt-detail-facts">
@@ -2867,7 +2859,7 @@ export function ReceiptFormPage({
         <div className="receipt-dock">
           <aside className="receipt-summary-bar" aria-label="Payment summary">
             <div className="receipt-summary-value">
-              <span>Invoices selected</span>
+              <span>Invoices Selected</span>
               <strong>{selectedInvoices.length}</strong>
             </div>
             <div className="receipt-summary-value">
@@ -2949,7 +2941,7 @@ export function ReceiptFormPage({
                 </div>
               ) : null}
               <div>
-                <dt>Invoices selected</dt>
+                <dt>Invoices Selected</dt>
                 <dd>
                   {selectedInvoices.length > 0
                     ? `${selectedInvoices.length} invoice${selectedInvoices.length === 1 ? "" : "s"}`

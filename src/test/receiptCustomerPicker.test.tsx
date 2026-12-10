@@ -347,6 +347,9 @@ describe("receipt customer picker", () => {
 
     const select = screen.getByLabelText(/^Payment Method/);
     expect(
+      await screen.findByRole("option", { name: "Net Banking" }),
+    ).toHaveValue("bank_transfer");
+    expect(
       await screen.findByRole("option", { name: "Custom wire method" }),
     ).toBeInTheDocument();
     expect(select).toHaveValue("bank_transfer");

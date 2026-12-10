@@ -188,6 +188,7 @@ describe("receipt outstanding invoice selection", () => {
     fireEvent.click(await screen.findByRole("option", { name: "Acme Retail" }));
 
     expect(await screen.findByText("3 open")).toBeVisible();
+    expect(screen.getByText("Invoices Selected")).toBeVisible();
     expect(
       screen.getByLabelText("3 open, ₹ 1,17,500.00 outstanding"),
     ).toBeVisible();
