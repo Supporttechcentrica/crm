@@ -488,7 +488,9 @@ describe("journal voucher list and permissions", () => {
   it("keeps the voucher name visible while optional columns can be hidden", async () => {
     renderAt("/accounting/journals");
     await screen.findByText("Opening journal");
-    expect(screen.getByRole("columnheader", { name: "Name" })).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Voucher Name" }),
+    ).toBeVisible();
     expect(
       screen.queryByRole("columnheader", { name: "Narration" }),
     ).not.toBeInTheDocument();
@@ -496,7 +498,7 @@ describe("journal voucher list and permissions", () => {
     expect(
       screen
         .getByRole("button", { name: "Columns" })
-        .closest(".jv-filter-panel"),
+        .closest(".jv-list-controls"),
     ).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Columns" }));
@@ -505,8 +507,12 @@ describe("journal voucher list and permissions", () => {
     expect(
       screen.queryByRole("columnheader", { name: "Reference" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Number" })).toBeVisible();
-    expect(screen.getByRole("columnheader", { name: "Name" })).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Voucher ID" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Voucher Name" }),
+    ).toBeVisible();
     const row = screen.getAllByRole("row")[1];
     expect(row.querySelectorAll("td")).toHaveLength(8);
   });
@@ -536,7 +542,9 @@ describe("journal voucher list and permissions", () => {
       "/accounting/journals?status=draft&page=2&per_page=50&financial_year_id=fy-1&from_date=2026-04-01&to_date=2026-04-30",
     );
     expect(await screen.findByText("Opening journal")).toBeVisible();
-    expect(screen.getByRole("columnheader", { name: "Name" })).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Voucher Name" }),
+    ).toBeVisible();
     expect(screen.getByText("Opening journal")).toBeVisible();
     expect(screen.getAllByText("Draft").length).toBeGreaterThan(0);
     expect(screen.getByText("02 Apr 2026")).toBeVisible();
@@ -570,6 +578,9 @@ describe("journal voucher list and permissions", () => {
     expect(screen.queryByLabelText("From date")).not.toBeInTheDocument();
     fireEvent.click(filterButton);
     expect(screen.getByLabelText("From date")).toBeInTheDocument();
+    expect(screen.getByText("Financial Year")).toBeVisible();
+    expect(screen.getByText("From Date")).toBeVisible();
+    expect(screen.getByText("To Date")).toBeVisible();
 
     search.focus();
     fireEvent.change(search, { target: { value: "April adjustment" } });
@@ -842,7 +853,7 @@ describe("journal voucher list and permissions", () => {
 
 describe("journal voucher create and edit", () => {
   it("shows a form skeleton while journal data is loading", () => {
-    mocks.getDataSource.mockReturnValue(new Promise(() => {}));
+    mocks.getDataSource.mockReturnValue(new Promise(() => { }));
     renderAt("/accounting/journals/new");
 
     expect(screen.getByText("Loading journal voucher…")).toBeVisible();
@@ -859,14 +870,18 @@ describe("journal voucher create and edit", () => {
     expect(
       await screen.findByRole("heading", { name: "Create journal voucher" }),
     ).toBeVisible();
+    expect(screen.queryByText("Save a draft first.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/The company line is fixed/),
+    ).not.toBeInTheDocument();
     expect(
       await screen.findByText(/No open financial year is available/),
     ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Manage financial years" }),
     ).toHaveAttribute("href", "/admin/financial-years");
-    expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Post voucher" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save Draft" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Post Voucher" })).toBeDisabled();
   });
 
   it("uses the current open year and warns when today's date is outside it", async () => {
@@ -936,7 +951,7 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(secondLine, {
       target: { value: "party-customer:party-customer" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
 
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
     expect(mocks.update.mock.calls[0]?.[2].lines).toMatchObject([
@@ -954,7 +969,7 @@ describe("journal voucher create and edit", () => {
 
     fireEvent.change(methodSelect, { target: { value: "bank_transfer" } });
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
 
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
     expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({
@@ -975,7 +990,7 @@ describe("journal voucher create and edit", () => {
       target: { value: "Supporting schedule" },
     });
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
 
     await waitFor(() =>
       expect(mocks.uploadDocument).toHaveBeenCalledWith(
@@ -1034,7 +1049,7 @@ describe("journal voucher create and edit", () => {
       target: { value: "party-customer:party-customer" },
     });
     await fillBalancedDraft("party-customer:party-customer");
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
 
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
     const input = mocks.create.mock.calls[0]?.[1];
@@ -1083,7 +1098,7 @@ describe("journal voucher create and edit", () => {
   it("creates with POST, then updates the full lines with PUT", async () => {
     renderAt("/accounting/journals/new");
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     expect(await screen.findByText("Draft saved.")).toBeVisible();
     await waitFor(() =>
       expect(screen.getByLabelText("Current route").textContent).toBe(
@@ -1123,7 +1138,7 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(screen.getByLabelText(/^Voucher name/), {
       target: { value: "Updated name" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
     const updatePayload = mocks.update.mock.calls[0]?.[2];
     expect(updatePayload).not.toHaveProperty("financial_year_id");
@@ -1153,7 +1168,7 @@ describe("journal voucher create and edit", () => {
     fireEvent.change(screen.getByLabelText(/^Narration/), {
       target: { value: "Updated before posting" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(screen.getByLabelText("Current route").textContent).toBe(
@@ -1211,8 +1226,8 @@ describe("journal voucher create and edit", () => {
       target: { value: "10.00" },
     });
     expect(screen.getByText(/Out of balance by/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Post voucher" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(screen.getByRole("button", { name: "Post Voucher" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     expect(await screen.findByText("Draft saved.")).toBeVisible();
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(mocks.post).not.toHaveBeenCalled();
@@ -1233,7 +1248,7 @@ describe("journal voucher create and edit", () => {
   it("validates the narration and focuses an error summary", async () => {
     renderAt("/accounting/journals/new");
     await screen.findByLabelText(/^Narration/);
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
       "Review the highlighted fields before saving this draft.",
@@ -1256,7 +1271,7 @@ describe("journal voucher create and edit", () => {
     });
     renderAt("/accounting/journals/new");
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     expect(window.confirm).toHaveBeenCalledWith(
       "Posting assigns a voucher number, records the entry in the ledger and locks it. Issued vouchers cannot be edited or deleted.",
     );
@@ -1268,8 +1283,8 @@ describe("journal voucher create and edit", () => {
         "This voucher remains a draft. Nothing is posted until an approver approves it. Editing, posting, and deletion are disabled while this request is pending.",
       ),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Post voucher" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save Draft" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Post Voucher" })).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Delete draft" }),
     ).not.toBeInTheDocument();
@@ -1289,7 +1304,7 @@ describe("journal voucher create and edit", () => {
     });
     renderAt("/accounting/journals/new");
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     expect(await screen.findByText("Submitted for approval")).toBeVisible();
     expect(screen.getByText("journal.post")).toBeVisible();
     expect(screen.getByText("journal-created")).toBeVisible();
@@ -1300,7 +1315,7 @@ describe("journal voucher create and edit", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     renderAt("/accounting/journals/new");
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     expect(window.confirm).toHaveBeenCalled();
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.post).not.toHaveBeenCalled();
@@ -1317,7 +1332,7 @@ describe("journal voucher create and edit", () => {
       );
       renderAt("/accounting/journals/new");
       await fillBalancedDraft();
-      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
       expect(
         await screen.findByText(
           "The draft may have been created. Check the draft list before saving again.",
@@ -1342,7 +1357,7 @@ describe("journal voucher create and edit", () => {
     );
     renderAt("/accounting/journals/new");
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     expect(
       (
         await screen.findAllByText(
@@ -1366,7 +1381,7 @@ describe("journal voucher create and edit", () => {
     );
     renderAt("/accounting/journals/new");
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     expect(
       await screen.findByText("The financial year is closed."),
     ).toBeVisible();
@@ -1387,12 +1402,12 @@ describe("journal voucher create and edit", () => {
     );
     renderAt("/accounting/journals/new");
     await fillBalancedDraft();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
     expect(await screen.findByText("Too many requests.")).toBeVisible();
     expect(
       screen.getAllByText("Retry available in 30 seconds.").length,
     ).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save Draft" })).toBeDisabled();
   });
 
   it("confirms internal navigation when the draft is dirty", async () => {
@@ -1530,7 +1545,7 @@ describe("journal voucher details", () => {
   });
 
   it("shows a detail skeleton while a voucher is loading", () => {
-    mocks.getDataSource.mockReturnValue(new Promise(() => {}));
+    mocks.getDataSource.mockReturnValue(new Promise(() => { }));
     renderAt("/accounting/journals/journal-1", ["accounting.view"]);
 
     expect(screen.getByText("Loading journal voucher…")).toBeVisible();
@@ -1546,16 +1561,16 @@ describe("journal voucher details", () => {
       lines: baseEntry.lines.map((line, index) =>
         index === 1
           ? {
-              ...line,
-              account: accounts[4],
-              party_id: "party-vendor-1",
-              party: {
-                id: "party-vendor-1",
-                display_name: "C.B.S Enterprises",
-                type: "vendor",
-              },
-              display_account_name: "C.B.S Enterprises",
-            }
+            ...line,
+            account: accounts[4],
+            party_id: "party-vendor-1",
+            party: {
+              id: "party-vendor-1",
+              display_name: "C.B.S Enterprises",
+              type: "vendor",
+            },
+            display_account_name: "C.B.S Enterprises",
+          }
           : line,
       ),
     });
@@ -1956,7 +1971,7 @@ describe("journal voucher details", () => {
       screen.queryByRole("link", { name: "Edit draft" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Post voucher" }),
+      screen.queryByRole("button", { name: "Post Voucher" }),
     ).not.toBeInTheDocument();
     fireEvent.click(printButton);
     await waitFor(() =>
@@ -1987,7 +2002,7 @@ describe("journal voucher details", () => {
     renderAt("/accounting/journals/journal-1");
     expect(await screen.findByText("Opening entry")).toBeVisible();
     expect(screen.getByRole("link", { name: "Edit draft" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     await waitFor(() =>
       expect(screen.getAllByText("JV-2026-27-000001").length).toBeGreaterThan(
         0,
@@ -2023,7 +2038,7 @@ describe("journal voucher details", () => {
     );
     renderAt("/accounting/journals/journal-1");
     await screen.findByText("Opening entry");
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     expect(await screen.findByText("This period is locked.")).toBeVisible();
     expect(screen.getByText("Reference: request-locked")).toBeVisible();
     expect(screen.getByLabelText("Current route").textContent).toBe(
@@ -2035,7 +2050,7 @@ describe("journal voucher details", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     renderAt("/accounting/journals/journal-1");
     await screen.findByText("Opening entry");
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     expect(window.confirm).toHaveBeenCalled();
     expect(mocks.post).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Current route").textContent).toBe(
@@ -2053,13 +2068,13 @@ describe("journal voucher details", () => {
     );
     renderAt("/accounting/journals/journal-1");
     await screen.findByText("Opening entry");
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     expect(await screen.findByText("Too many requests.")).toBeVisible();
     expect(
       screen.getAllByText("Retry available in 30 seconds.").length,
     ).toBeGreaterThan(0);
     expect(
-      screen.queryByRole("button", { name: "Post voucher" }),
+      screen.queryByRole("button", { name: "Post Voucher" }),
     ).not.toBeInTheDocument();
   });
 
@@ -2077,11 +2092,11 @@ describe("journal voucher details", () => {
     });
     renderAt("/accounting/journals/journal-1");
     await screen.findByText("Opening entry");
-    fireEvent.click(screen.getByRole("button", { name: "Post voucher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Voucher" }));
     expect(await screen.findByText("Submitted for approval")).toBeVisible();
     expect(screen.getByText("approval-detail")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Post voucher" }),
+      screen.queryByRole("button", { name: "Post Voucher" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Delete draft" }),
@@ -2232,7 +2247,7 @@ describe("journal voucher details", () => {
         "This saved draft is not balanced. Edit the voucher before posting.",
       ),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Post voucher" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Post Voucher" })).toBeDisabled();
   });
 
   it("shows a non-retriable server detail error without a back action", async () => {

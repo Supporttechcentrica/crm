@@ -1,9 +1,3 @@
-/* ==========================================================================
-   Journal vouchers — v4 "calm finance" (Stripe / Mercury / Zoho-style)
-   Flat white surfaces, hairline borders, underline status tabs, dense table,
-   one accent colour. CSS-only: no TSX changes needed.
-   ========================================================================== */
-
 .journal-vouchers {
   --jv-ink: var(--color-text, #101828);
   --jv-muted: var(--color-muted, #667085);
@@ -22,7 +16,7 @@
   --jv-mono: var(--app-font);
 
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
   min-width: 0;
   color: var(--jv-ink);
 }
@@ -82,7 +76,7 @@
 }
 
 .jv-page-heading h2 {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
 }
 
 .jv-page-heading p,
@@ -108,11 +102,11 @@
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  min-height: 2rem;
+  min-height: 2.25rem;
   padding: 0 0.85rem;
   border-radius: 7px;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -136,14 +130,14 @@
 }
 
 .journal-vouchers .jv-record-voucher {
-  min-height: 40px;
-  padding: 7px 12px;
+  min-height: 38px;
+  padding: 0 12px;
   border-color: var(--color-accent-strong);
   border-radius: var(--radius-control);
   color: var(--color-on-accent);
   background: var(--color-accent-strong);
   box-shadow: none;
-  font-size: inherit;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -241,7 +235,7 @@
 .jv-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
   overflow: visible;
   border: 0;
   background: transparent;
@@ -283,7 +277,7 @@
 
 .jv-stat > span {
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -305,7 +299,7 @@
 .jv-stat > small {
   margin-top: 4px;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .jv-stat::after {
@@ -337,7 +331,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -346,8 +340,9 @@
 }
 
 .jv-name-search-wrap {
-  flex: 1 1 260px;
-  max-width: 520px;
+  flex: 0 1 280px;
+  width: min(100%, 280px);
+  max-width: 280px;
   min-width: 220px;
 }
 
@@ -355,12 +350,12 @@
   display: flex;
   flex: 1 1 420px;
   align-items: center;
-  gap: 0.6rem;
+  gap: 10px;
   min-width: 0;
 }
 
 .jv-search-controls .jv-name-search-wrap {
-  flex: 1 1 260px;
+  flex: 0 1 280px;
 }
 
 .jv-filter-toggle {
@@ -406,18 +401,28 @@
   gap: 0.3rem;
   min-width: 0;
   color: var(--jv-muted);
-  font-size: 0.68rem;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
-.jv-filter-panel .jv-name-search-field {
+.jv-search-controls .jv-name-search-field {
   width: 100%;
+  height: 38px;
+  gap: 8px;
+  padding: 0 12px;
+  border-color: var(--color-border-strong);
+  border-radius: 8px;
+  box-shadow: none;
 }
 
-.jv-filter-panel .jv-name-search-field input {
-  height: 40px;
+.jv-search-controls .jv-name-search-field > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.jv-search-controls .jv-name-search-field input {
+  height: 36px;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -427,43 +432,25 @@
   font-size: 13px;
 }
 
-.jv-filter-panel .jv-name-search-field input:focus-visible {
+.jv-search-controls .jv-name-search-field input:focus-visible {
   outline: 0;
   border: 0;
   box-shadow: none;
 }
 
-.jv-filter-panel > .jv-list-controls {
-  align-self: center;
-  margin-left: auto;
-  padding: 0;
-}
-
-.jv-filter-panel > label,
-.jv-filter-group,
 .jv-form-grid > label {
   display: grid;
   gap: 0.25rem;
   min-width: 9rem;
   color: var(--jv-muted);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-.jv-filter-group {
-  min-width: 0;
-  /* tabs hug the top-left of the toolbar like Stripe */
-  margin-right: 0.5rem;
-}
-
-.jv-filter-group > span {
-  display: none;
-}
-
-.jv-filter-panel input,
-.jv-filter-panel select,
+.jv-advanced-filters input,
+.jv-advanced-filters select,
 .jv-form input,
 .jv-form select,
 .jv-form textarea {
@@ -485,15 +472,17 @@
     box-shadow 0.15s ease;
 }
 
-.jv-filter-panel input,
-.jv-filter-panel select {
-  min-height: 2.1rem;
-  padding: 0.25rem 0.6rem;
-  font-size: 0.82rem;
+.jv-advanced-filters input,
+.jv-advanced-filters select {
+  min-height: 38px;
+  padding: 0 12px;
+  border-color: var(--color-border-strong);
+  border-radius: 8px;
+  font-size: 13px;
 }
 
-.jv-filter-panel input:hover,
-.jv-filter-panel select:hover,
+.jv-advanced-filters input:hover,
+.jv-advanced-filters select:hover,
 .jv-form input:hover:not(:disabled):not([readonly]),
 .jv-form select:hover:not(:disabled),
 .jv-form textarea:hover:not(:disabled):not([readonly]) {
@@ -517,8 +506,8 @@
 .jv-form input:focus-visible,
 .jv-form select:focus-visible,
 .jv-form textarea:focus-visible,
-.jv-filter-panel input:focus-visible,
-.jv-filter-panel select:focus-visible {
+.jv-advanced-filters input:focus-visible,
+.jv-advanced-filters select:focus-visible {
   outline: 0;
   border-color: var(--jv-brand);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--jv-brand) 15%, transparent);
@@ -549,30 +538,35 @@
 
 /* status filter -> underline tabs */
 .jv-status-filter {
-  display: inline-flex;
-  gap: 1.25rem;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
   padding: 0;
   border: 0;
   background: transparent;
+  border-bottom: 1px solid var(--color-border);
+  scrollbar-width: none;
+}
+
+.jv-status-filter::-webkit-scrollbar {
+  display: none;
 }
 
 .jv-status-filter button {
-  min-height: 2.6rem;
-  padding: 0.1rem 0.1rem 0;
+  position: relative;
+  flex: none;
+  padding: 11px 16px;
   border: 0;
-  border-bottom: 2px solid transparent;
   border-radius: 0;
   color: var(--jv-muted);
   background: transparent;
   cursor: pointer;
   font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
-  transition:
-    color 0.15s ease,
-    border-color 0.15s ease;
+  transition: color 120ms ease;
 }
 
 .jv-status-filter button:hover {
@@ -580,24 +574,39 @@
 }
 
 .jv-status-filter button[aria-pressed="true"] {
-  color: var(--jv-brand-text);
-  border-bottom-color: var(--jv-brand);
+  color: var(--jv-ink);
+  font-weight: 650;
+}
+
+.jv-status-filter button[aria-pressed="true"]::after {
+  position: absolute;
+  right: 10px;
+  bottom: -1px;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-accent-strong);
+  content: "";
 }
 
 /* ---------- Tables ---------- */
 
 .jv-list-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  justify-content: flex-end;
+  justify-content: flex-start;
+  width: 100%;
   padding: 0;
 }
 
 .jv-list-controls .invoice-controls-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  margin-left: auto;
 }
 
 .jv-list-controls .invoice-menu {
@@ -680,6 +689,14 @@
   accent-color: var(--color-accent-strong);
 }
 
+.journal-vouchers .finance-page-controls button {
+  min-height: 46px;
+  gap: 8px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
 .jv-table-wrap {
   min-width: 0;
   max-width: 100%;
@@ -738,7 +755,7 @@
   padding-block: 0.6rem;
   color: var(--jv-muted);
   background: var(--jv-soft);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: none;
@@ -759,12 +776,12 @@
 /* ---------- LIST TABLE: dense, flat rows ---------- */
 
 .jv-list-table {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .jv-list-table thead th {
-  padding: 8px 12px;
-  font-size: 11px;
+  padding: 10px 12px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
   white-space: normal;
@@ -794,8 +811,8 @@
 }
 
 .jv-list-table tbody td {
-  padding: 8px 12px;
-  font-size: 13px;
+  padding: 10px 12px;
+  font-size: 14px;
 }
 
 .jv-list-table .jv-clickable-row td {
@@ -834,7 +851,7 @@
 }
 
 .jv-list-table .jv-docno {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .jv-clickable-row:hover .jv-docno {
@@ -869,7 +886,7 @@
 }
 
 .jv-list-table .jv-method {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .jv-amount {
@@ -892,7 +909,7 @@
 }
 
 .jv-list-table .jv-datetime small {
-  font-size: 12.2px;
+  font-size: 13px;
 }
 
 .jv-truncated {
@@ -1184,14 +1201,8 @@
 
 .jv-page-heading .jv-entry-title-row h2 {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.5rem;
   line-height: 1.25;
-}
-
-.jv-page-heading .jv-entry-note {
-  max-width: 24rem;
-  margin: 0;
-  text-align: right;
 }
 
 .jv-detail-head > .jv-alert {
@@ -1211,10 +1222,10 @@
 .jv-form select,
 .jv-form textarea {
   box-sizing: border-box;
-  min-height: 2.25rem;
-  padding: 0.3rem 0.7rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.75rem;
   border-radius: 6px;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   box-shadow: none;
 }
 
@@ -1276,7 +1287,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem 1rem;
-  padding: 0.7rem 1rem;
+  padding: 0.8rem 1rem;
   border-bottom: 1px solid var(--jv-line);
 }
 
@@ -1285,7 +1296,7 @@
   align-items: center;
   gap: 0.5rem;
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 650;
   letter-spacing: -0.005em;
 }
@@ -1305,7 +1316,7 @@
 }
 
 .jv-panel-body {
-  padding: 1rem 1rem 1.1rem;
+  padding: 1rem 1.25rem 1.1rem;
 }
 
 .jv-count {
@@ -1358,7 +1369,7 @@
 .jv-details-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.95rem 1.1rem;
+  gap: 1rem 1.25rem;
 }
 
 .jv-details-grid > label,
@@ -1376,7 +1387,7 @@
 
 .jv-label {
   color: var(--jv-ink);
-  font-size: 0.78rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -1633,21 +1644,21 @@
 .jv-lines-table {
   min-width: 52rem;
   table-layout: fixed;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 
 .jv-lines-table th,
 .jv-lines-table td {
-  padding: 0.35rem 0.45rem;
+  padding: 0.5rem 0.65rem;
   vertical-align: top;
 }
 
 .jv-lines-table thead th {
-  padding-block: 0.55rem;
+  padding-block: 0.65rem;
   color: var(--jv-muted);
   background: var(--jv-soft);
   border-bottom-color: var(--jv-line);
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -1685,7 +1696,7 @@
 /* Spreadsheet-style cells: borders appear on hover and focus */
 .jv-lines-table td > input,
 .jv-lines-table td > select {
-  min-height: 2.15rem;
+  min-height: 2.5rem;
   border-color: transparent;
   background-color: transparent;
 }
@@ -1852,8 +1863,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem 1.25rem;
-  padding: 0.65rem 0.7rem 0.65rem 1rem;
+  gap: 0.75rem 1.25rem;
+  padding: 0.75rem 1rem;
   border: 1px solid var(--jv-line);
   border-radius: var(--jv-radius);
   background: color-mix(in srgb, var(--jv-surface) 95%, transparent);
@@ -1890,7 +1901,7 @@
 
 .jv-balance strong {
   display: block;
-  font-size: 0.84rem;
+  font-size: 0.875rem;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
@@ -1898,7 +1909,7 @@
 .jv-balance small {
   display: block;
   color: var(--jv-muted);
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
 }
 
 .jv-balance.is-balanced strong {
@@ -1924,6 +1935,13 @@
   flex-wrap: wrap;
   gap: 0.4rem;
   margin-left: auto;
+}
+
+.jv-actionbar-buttons > button {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 
 .jv-actionbar-buttons .danger-button {
@@ -2211,6 +2229,66 @@
   min-height: 2.25rem;
 }
 
+@media screen {
+  .jv-detail-actions .primary-button,
+  .jv-detail-actions .secondary-button,
+  .jv-detail-actions .danger-button {
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  .jv-voucher-meta dt,
+  .jv-voucher-audit dt {
+    font-size: 12px;
+  }
+
+  .jv-voucher-meta dd,
+  .jv-voucher-audit dd {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .jv-voucher-sheet .jv-table {
+    font-size: 14px;
+  }
+
+  .jv-voucher-sheet .jv-table th,
+  .jv-voucher-sheet .jv-table td {
+    padding: 11px 14px;
+  }
+
+  .jv-voucher-sheet .jv-table thead th {
+    padding-block: 10px;
+    font-size: 12px;
+  }
+
+  .jv-voucher-sheet .jv-table tfoot th {
+    font-size: 14px;
+  }
+
+  .jv-supporting-documents .jv-section-heading h3 {
+    font-size: 16px;
+  }
+
+  .jv-supporting-documents > p {
+    font-size: 14px;
+  }
+
+  .journal-vouchers .jv-document-upload-button,
+  .jv-document-actions .secondary-button {
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .jv-server-authority {
+    padding: 10px 16px;
+    font-size: 12px;
+  }
+}
+
 .jv-document-upload-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2477,10 +2555,6 @@
   .jv-section-heading {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .jv-page-heading .jv-entry-note {
-    text-align: left;
   }
 
   .jv-details-grid,

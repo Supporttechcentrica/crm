@@ -686,30 +686,26 @@ export function JournalListPage({ companyId, permissions }: Props) {
         </div>
       </div>
 
-      <div className="jv-filter-panel" aria-label="Journal voucher filters">
-        <div className="jv-filter-group">
-          <span id="jv-status-label">Status</span>
-          <div
-            className="jv-status-filter"
-            role="group"
-            aria-labelledby="jv-status-label"
-          >
-            {(["all", "draft", "posted"] as const).map((value) => (
-              <button
-                type="button"
-                key={value}
-                aria-pressed={status === value}
-                onClick={() => update("status", value === "all" ? "" : value)}
-              >
-                {value === "all"
-                  ? "All"
-                  : value === "draft"
-                    ? "Draft"
-                    : "Issued"}
-              </button>
-            ))}
-          </div>
+      <div className="jv-filter-panel" aria-label="Journal voucher statuses">
+        <div className="jv-status-filter" role="group" aria-label="Status">
+          {(["all", "draft", "posted"] as const).map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={status === value}
+              onClick={() => update("status", value === "all" ? "" : value)}
+            >
+              {value === "all"
+                ? "All"
+                : value === "draft"
+                  ? "Draft"
+                  : "Issued"}
+            </button>
+          ))}
         </div>
+      </div>
+
+      <div className="invoice-controls jv-list-controls">
         <div className="jv-search-controls">
           <JournalNameSearch
             initialValue={params.name ?? ""}
@@ -717,7 +713,7 @@ export function JournalListPage({ companyId, permissions }: Props) {
           />
           <button
             type="button"
-            className="secondary-button jv-filter-toggle"
+            className="invoice-control-button jv-filter-toggle"
             aria-expanded={filtersOpen}
             aria-controls="jv-advanced-filters"
             onClick={() => setFiltersOpen((open) => !open)}
@@ -733,86 +729,37 @@ export function JournalListPage({ companyId, permissions }: Props) {
             ) : null}
           </button>
         </div>
-        {filtersOpen ? (
-          <div
-            className="jv-advanced-filters"
-            id="jv-advanced-filters"
-            aria-label="Voucher filters"
-          >
-            <label>
-              Financial year
-              <select
-                aria-label="Filter by financial year"
-                value={params.financial_year_id ?? ""}
-                onChange={(event) =>
-                  update("financial_year_id", event.currentTarget.value)
-                }
-              >
-                <option value="">All financial years</option>
-                {years.map((year) => (
-                  <option key={year.id} value={year.id}>
-                    {year.name}
-                  </option>
+        <div className="invoice-controls-right">
+          <div className="invoice-menu">
+            <button
+              type="button"
+              className="invoice-control-button"
+              aria-haspopup="menu"
+              aria-expanded={columnsOpen}
+              onClick={() => setColumnsOpen((open) => !open)}
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path d="M3 3h14v14H3zM8 3v14m4-14v14" />
+              </svg>
+              Columns
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="m4 6 4 4 4-4" />
+              </svg>
+            </button>
+            {columnsOpen ? (
+              <div className="invoice-menu-panel" role="menu">
+                {journalColumnOptions.map((option) => (
+                  <label key={option.value} className="invoice-menu-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={showColumn(option.value)}
+                      onChange={() => toggleColumn(option.value)}
+                    />
+                    {option.label}
+                  </label>
                 ))}
-              </select>
-            </label>
-            <label>
-              From
-              <input
-                type="date"
-                aria-label="From date"
-                value={params.from_date ?? ""}
-                onChange={(event) =>
-                  update("from_date", event.currentTarget.value)
-                }
-              />
-            </label>
-            <label>
-              To
-              <input
-                type="date"
-                aria-label="To date"
-                value={params.to_date ?? ""}
-                onChange={(event) =>
-                  update("to_date", event.currentTarget.value)
-                }
-              />
-            </label>
-          </div>
-        ) : null}
-        <div className="invoice-controls jv-list-controls">
-          <div className="invoice-controls-right">
-            <div className="invoice-menu">
-              <button
-                type="button"
-                className="invoice-control-button"
-                aria-haspopup="menu"
-                aria-expanded={columnsOpen}
-                onClick={() => setColumnsOpen((open) => !open)}
-              >
-                <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                  <path d="M3 3h14v14H3zM8 3v14m4-14v14" />
-                </svg>
-                Columns
-                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                  <path d="m4 6 4 4 4-4" />
-                </svg>
-              </button>
-              {columnsOpen ? (
-                <div className="invoice-menu-panel" role="menu">
-                  {journalColumnOptions.map((option) => (
-                    <label key={option.value} className="invoice-menu-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={showColumn(option.value)}
-                        onChange={() => toggleColumn(option.value)}
-                      />
-                      {option.label}
-                    </label>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
           {canManage ? (
             <Link
@@ -828,6 +775,51 @@ export function JournalListPage({ companyId, permissions }: Props) {
         </div>
       </div>
 
+      {filtersOpen ? (
+        <div
+          className="jv-advanced-filters"
+          id="jv-advanced-filters"
+          aria-label="Voucher filters"
+        >
+          <label>
+            Financial Year
+            <select
+              aria-label="Filter by financial year"
+              value={params.financial_year_id ?? ""}
+              onChange={(event) =>
+                update("financial_year_id", event.currentTarget.value)
+              }
+            >
+              <option value="">All Financial Years</option>
+              {years.map((year) => (
+                <option key={year.id} value={year.id}>
+                  {year.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            From Date
+            <input
+              type="date"
+              aria-label="From date"
+              value={params.from_date ?? ""}
+              onChange={(event) =>
+                update("from_date", event.currentTarget.value)
+              }
+            />
+          </label>
+          <label>
+            To Date
+            <input
+              type="date"
+              aria-label="To date"
+              value={params.to_date ?? ""}
+              onChange={(event) => update("to_date", event.currentTarget.value)}
+            />
+          </label>
+        </div>
+      ) : null}
       {failure ? (
         <ListError
           error={failure}
@@ -892,11 +884,6 @@ export function JournalListPage({ companyId, permissions }: Props) {
                       ▤
                     </span>
                     <strong>No journal vouchers found</strong>
-                    <p>
-                      {canManage
-                        ? "Create a draft voucher to record an accounting entry."
-                        : "Try changing the filters or date range."}
-                    </p>
                     {canManage ? (
                       <Link
                         className="primary-button"
@@ -1703,7 +1690,7 @@ export function JournalFormPage({
           </nav>
           <div className="jv-entry-title-row">
             <h2>
-              {currentId ? "Edit journal voucher" : "Create journal voucher"}
+              {currentId ? "Edit journal voucher" : "Create Journal Voucher"}
             </h2>
             {documentLabel ? (
               <span className="jv-docno">{documentLabel}</span>
@@ -1711,9 +1698,6 @@ export function JournalFormPage({
             {statusChip("draft")}
           </div>
         </div>
-        <p className="jv-entry-note">
-          Save a draft first. Posting is a separate action and cannot be undone.
-        </p>
       </header>
 
       {error ? (
@@ -1978,10 +1962,6 @@ export function JournalFormPage({
               <h3 id="jv-lines-heading">
                 Journal lines <span className="jv-count">{lineCount}</span>
               </h3>
-              <p>
-                The company line is fixed. Select a customer or vendor for every
-                other line, including existing drafts.
-              </p>
             </div>
             <div className="jv-line-heading-actions">
               <button
@@ -2149,11 +2129,8 @@ export function JournalFormPage({
                   setError(null);
                 }}
                 disabled={readOnly || busy}
-                aria-describedby="jv-document-help jv-document-error"
+                aria-describedby="jv-document-error"
               />
-              <small id="jv-document-help" className="jv-inline-hint">
-                Files are uploaded to this journal voucher when you save.
-              </small>
               <small
                 id="jv-document-error"
                 className="jv-field-error"
@@ -2232,7 +2209,7 @@ export function JournalFormPage({
                 (!years.length && !record?.financial_year)
               }
             >
-              {busy ? "Saving…" : "Save draft"}
+              {busy ? "Saving…" : "Save Draft"}
             </button>
             <button
               type="button"
@@ -2240,7 +2217,7 @@ export function JournalFormPage({
               onClick={() => void handlePost()}
               disabled={!postEnabled}
             >
-              Post voucher
+              Post Voucher
             </button>
           </div>
         </div>
@@ -3207,7 +3184,7 @@ export function JournalDetailPage({ companyId, permissions }: Props) {
                 onClick={() => void postEntry()}
                 disabled={!totalsBalanced || busy || retry.remaining > 0}
               >
-                Post voucher
+                Post Voucher
               </button>
               <button
                 type="button"

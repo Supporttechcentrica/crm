@@ -275,10 +275,6 @@ describe("ui foundations", () => {
       "Add a payment and choose which invoices it covers.",
     ],
     ["/accounting", "Track every payment with accuracy and confidence."],
-    [
-      "/accounting/journals",
-      "Record daily transactions with precision and ease.",
-    ],
     ["/insights", "Compare financial performance, working capital and risk."],
   ])("shows the requested page description on %s", (path, description) => {
     render(
@@ -288,6 +284,21 @@ describe("ui foundations", () => {
     );
 
     expect(screen.getByText(description)).toBeInTheDocument();
+  });
+
+  it("omits the journal list tagline", () => {
+    render(
+      <MemoryRouter initialEntries={["/accounting/journals"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Journal vouchers" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Record daily transactions with precision and ease."),
+    ).not.toBeInTheDocument();
   });
 
   it("does not render the duplicate shell page header on the invoice builder", () => {
@@ -300,6 +311,21 @@ describe("ui foundations", () => {
     );
 
     expect(document.querySelector(".page-header")).not.toBeInTheDocument();
+  });
+
+  it("keeps journal voucher pages free of duplicate shell headings", () => {
+    render(
+      <MemoryRouter initialEntries={["/accounting/journals/new"]}>
+        <AppShell userName="Finance Admin" onLogout={vi.fn()}>
+          <h2></h2>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(document.querySelector(".page-header")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "" }),
+    ).toBeInTheDocument();
   });
 
   it("uses a stable avatar fallback for an empty display name", () => {

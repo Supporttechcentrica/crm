@@ -378,7 +378,7 @@ const pageDetails: Record<
   },
   "/accounting/journals": {
     title: "Journal vouchers",
-    description: "Record daily transactions with precision and ease.",
+    description: "",
     group: "Payments",
   },
   "/insights": {
@@ -506,9 +506,9 @@ export function AppShell({
             title: location.pathname.endsWith("/edit")
               ? "Edit journal voucher"
               : "Journal voucher",
-            description:
-              "Review or update a draft journal voucher for this company.",
+            description: "",
             group: "Payments",
+            showShellHeading: false,
           }
         : location.pathname.startsWith("/invoices/")
           ? {
