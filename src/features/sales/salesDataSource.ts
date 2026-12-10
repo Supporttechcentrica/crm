@@ -60,13 +60,34 @@ const salesIssueResponseSchema = z
 
 export type SalesListParams = {
   document_type?: SalesDocument["document_type"] | "all";
-  status?: SalesDocument["status"] | "paid" | "pending" | "overdue" | "all";
+  status?:
+    | SalesDocument["status"]
+    | "paid"
+    | "partially_paid"
+    | "unpaid"
+    | "upcoming"
+    | "pending"
+    | "overdue"
+    | "all";
   party_id?: string;
   from_date?: string;
   to_date?: string;
   per_page?: number;
   cursor?: string;
 };
+
+function isPersistedInvoiceStatusFilter(
+  status: SalesListParams["status"],
+): boolean {
+  return (
+    status === "paid" ||
+    status === "partially_paid" ||
+    status === "unpaid" ||
+    status === "upcoming" ||
+    status === "pending" ||
+    status === "overdue"
+  );
+}
 
 type SalesCreateCommon = {
   financial_year_id: string;
@@ -241,12 +262,15 @@ function cursorPayload<T>(
 export class RealSalesDataSource implements SalesDataSource {
   async list(companyId: string, params: SalesListParams, signal?: AbortSignal) {
     if (
-      params.status === "paid" ||
-      params.status === "pending" ||
-      params.status === "overdue" ||
-      params.status === "cancelled"
+      params.document_type === "sales_invoice" ||
+      isPersistedInvoiceStatusFilter(params.status) ||
+      (params.document_type === undefined &&
+        params.status !== undefined &&
+        params.status !== "all")
     ) {
-      const query = new URLSearchParams({ status: params.status });
+      const query = new URLSearchParams();
+      if (params.status && params.status !== "all")
+        query.set("status", params.status);
       if (params.party_id) query.set("party_id", params.party_id);
       if (params.from_date) query.set("from_date", params.from_date);
       if (params.to_date) query.set("to_date", params.to_date);

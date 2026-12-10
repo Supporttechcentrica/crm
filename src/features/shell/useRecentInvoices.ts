@@ -5,7 +5,10 @@ import {
 } from "../sales/salesDataSource";
 
 export type RecentInvoiceStatus =
-  "paid" | "partial" | "unpaid" | "overdue" | "draft" | "cancelled";
+  | SalesDocument["status"]
+  | NonNullable<SalesDocument["payment_status"]>
+  | NonNullable<SalesDocument["due_status"]>
+  | "unavailable";
 
 export type RecentInvoiceRow = {
   id: string;
@@ -15,36 +18,23 @@ export type RecentInvoiceRow = {
   amount: string;
   paid: string;
   paymentMode?: string;
-  status: RecentInvoiceStatus;
+  status: SalesDocument["status"];
+  paymentStatus?: SalesDocument["payment_status"];
+  dueStatus?: SalesDocument["due_status"];
   dueDate?: string;
 };
-
-function deriveStatus(
-  status: SalesDocument["status"],
-  amount: number,
-  paid: number,
-  dueDate: string | undefined,
-  asOf: string,
-): RecentInvoiceStatus {
-  if (status === "draft") return "draft";
-  if (status === "cancelled") return "cancelled";
-  if (amount > 0 && paid >= amount) return "paid";
-  if (dueDate && dueDate < asOf) return "overdue";
-  if (paid > 0) return "partial";
-  return "unpaid";
-}
 
 export function mapRecentInvoice(
   row: SalesDocument,
   asOf: string,
 ): RecentInvoiceRow {
+  void asOf;
   const amount = row.totals?.grand_total ?? row.totals?.total ?? "0.00";
-  const amountValue = Number(amount);
   const paid =
     row.paid_amount ??
     (row.balance == null
       ? "0.00"
-      : String(Math.max(0, amountValue - Number(row.balance)).toFixed(2)));
+      : String(Math.max(0, Number(amount) - Number(row.balance)).toFixed(2)));
   const dueDate = row.due_date ?? undefined;
   const customer = row.party?.display_name?.trim() || "—";
   return {
@@ -55,7 +45,9 @@ export function mapRecentInvoice(
     amount,
     paid,
     paymentMode: row.payment_mode ?? undefined,
-    status: deriveStatus(row.status, amountValue, Number(paid), dueDate, asOf),
+    status: row.status,
+    paymentStatus: row.payment_status,
+    dueStatus: row.due_status,
     dueDate,
   };
 }

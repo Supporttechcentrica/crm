@@ -4166,18 +4166,26 @@
 .dashboard-body .dx-status.is-paid {
   background: #1fa45a;
 }
+.dashboard-body .dx-status.is-partially-paid,
+.dashboard-body .dx-status.is-pending {
+  background: #c98a0a;
+}
+.dashboard-body .dx-status.is-upcoming,
+.dashboard-body .dx-status.is-issued {
+  background: #2563eb;
+}
 .dashboard-body .dx-status.is-unpaid,
 .dashboard-body .dx-status.is-overdue {
   background: #e02424;
-}
-.dashboard-body .dx-status.is-partial {
-  background: #c98a0a;
 }
 .dashboard-body .dx-status.is-draft {
   background: #6b7280;
 }
 .dashboard-body .dx-status.is-cancelled {
   background: #4b5563;
+}
+.dashboard-body .dx-status.is-unavailable {
+  background: #6b7280;
 }
 
 .dashboard-body .dx-invoices-note {

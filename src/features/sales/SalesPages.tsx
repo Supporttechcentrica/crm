@@ -910,6 +910,36 @@ function invoicePaymentStatus(document: SalesDocument): string {
   return "Unavailable";
 }
 
+function invoicePaymentStatusLabel(document: SalesDocument): string {
+  if (document.document_type !== "sales_invoice") return "Not applicable";
+  if (document.status === "draft") return "Not applicable";
+  switch (document.payment_status) {
+    case "paid":
+      return "Paid";
+    case "partially_paid":
+      return "Partially paid";
+    case "unpaid":
+      return "Unpaid";
+    default:
+      return "Unavailable";
+  }
+}
+
+function invoiceDueStatusLabel(document: SalesDocument): string {
+  if (document.document_type !== "sales_invoice" || document.status !== "issued")
+    return "Not applicable";
+  switch (document.due_status) {
+    case "upcoming":
+      return "Upcoming";
+    case "pending":
+      return "Pending";
+    case "overdue":
+      return "Overdue";
+    default:
+      return "Unavailable";
+  }
+}
+
 function invoiceTotal(document: SalesDocument): string | undefined {
   const total = document.totals?.grand_total ?? document.totals?.total;
   return typeof total === "string" ? total : undefined;
@@ -961,49 +991,35 @@ function sumKnownMoney(values: Array<string | undefined>): string | undefined {
 type InvoiceTab =
   | "all"
   | "paid"
+  | "partially_paid"
+  | "unpaid"
+  | "upcoming"
   | "pending"
   | "overdue"
-  | "upcoming"
-  | "partially-paid"
-  | "unpaid"
-  | "refunded"
-  | "draft";
+  | "draft"
+  | "issued";
 
 const invoiceTabs: Array<{ value: InvoiceTab; label: string }> = [
   { value: "all", label: "All" },
   { value: "paid", label: "Paid" },
+  { value: "partially_paid", label: "Partially Paid" },
+  { value: "unpaid", label: "Unpaid" },
+  { value: "upcoming", label: "Upcoming" },
   { value: "pending", label: "Pending" },
   { value: "overdue", label: "Overdue" },
-  { value: "upcoming", label: "Upcoming" },
-  { value: "partially-paid", label: "Partially Paid" },
-  { value: "unpaid", label: "Unpaid" },
-  { value: "refunded", label: "Refunded" },
   { value: "draft", label: "Draft" },
+  { value: "issued", label: "Issued" },
 ];
 
-function invoiceTabFromPaymentStatus(
-  value: string | null,
-): InvoiceTab | undefined {
-  return value === "paid" || value === "pending" || value === "overdue"
-    ? value
-    : undefined;
-}
-
 function invoiceTabFromStatus(value: string | null): InvoiceTab | undefined {
-  return value === "paid" || value === "pending" || value === "overdue"
-    ? value
-    : undefined;
+  const tab = invoiceTabs.find((item) => item.value === value);
+  return tab && tab.value !== "all" ? tab.value : undefined;
 }
 
 function isInvoiceStatusFilter(
   value: string | null,
-): value is "paid" | "pending" | "overdue" | "cancelled" {
-  return (
-    value === "paid" ||
-    value === "pending" ||
-    value === "overdue" ||
-    value === "cancelled"
-  );
+): value is Exclude<InvoiceTab, "all"> | "cancelled" {
+  return value === "cancelled" || invoiceTabFromStatus(value) !== undefined;
 }
 
 type InvoiceSortKey =
@@ -1018,7 +1034,13 @@ const invoiceSortOptions: Array<{ value: InvoiceSortKey; label: string }> = [
 ];
 
 type InvoiceColumn =
-  "due_date" | "amount" | "paid" | "balance" | "status" | "payment_status";
+  | "due_date"
+  | "amount"
+  | "paid"
+  | "balance"
+  | "status"
+  | "payment_status"
+  | "due_status";
 
 const invoiceColumnOptions: Array<{ value: InvoiceColumn; label: string }> = [
   { value: "due_date", label: "Due Date" },
@@ -1027,68 +1049,8 @@ const invoiceColumnOptions: Array<{ value: InvoiceColumn; label: string }> = [
   { value: "balance", label: "Balance" },
   { value: "status", label: "Status" },
   { value: "payment_status", label: "Payment Status" },
+  { value: "due_status", label: "Due Status" },
 ];
-
-function isOverdueInvoice(row: SalesDocument, today: string): boolean {
-  return (
-    row.status === "issued" &&
-    typeof row.due_date === "string" &&
-    row.due_date !== "" &&
-    row.due_date < today &&
-    row.balance !== undefined &&
-    row.balance !== null &&
-    compareMoney(row.balance, "0.00") > 0
-  );
-}
-
-function isUpcomingInvoice(row: SalesDocument, today: string): boolean {
-  return (
-    row.status === "issued" &&
-    typeof row.due_date === "string" &&
-    row.due_date !== "" &&
-    row.due_date >= today &&
-    row.balance !== undefined &&
-    row.balance !== null &&
-    compareMoney(row.balance, "0.00") > 0
-  );
-}
-
-function matchesInvoiceTab(
-  row: SalesDocument,
-  tab: InvoiceTab,
-  today: string,
-): boolean {
-  switch (tab) {
-    case "all":
-      return true;
-    case "paid":
-      return row.status === "issued" && invoicePaymentStatus(row) === "Paid";
-    case "pending":
-      return (
-        row.status === "issued" &&
-        !isOverdueInvoice(row, today) &&
-        ["Partially paid", "Unpaid"].includes(invoicePaymentStatus(row))
-      );
-    case "partially-paid":
-      return (
-        row.status === "issued" &&
-        invoicePaymentStatus(row) === "Partially paid"
-      );
-    case "unpaid":
-      return row.status === "issued" && invoicePaymentStatus(row) === "Unpaid";
-    case "overdue":
-      return isOverdueInvoice(row, today);
-    case "upcoming":
-      return isUpcomingInvoice(row, today);
-    case "draft":
-      return row.status === "draft";
-    case "refunded":
-      return (
-        row.document_type === "sales_return" ||
-        row.document_type === "sales_credit_note"
-      );
-  }
-}
 
 function sortInvoices(
   rows: SalesDocument[],
@@ -1149,7 +1111,7 @@ function invoicePageSummary(
     paid: sumOrZero(list.map(invoicePaidAmount)),
     pending: sumOrZero(list.map(invoiceBalance)),
     overdue: sumOrZero(
-      list.filter((row) => isOverdueInvoice(row, asOfDate)).map(invoiceBalance),
+      list.filter((row) => row.due_status === "overdue").map(invoiceBalance),
     ),
   });
   const inMonth = (key: string) =>
@@ -1461,13 +1423,12 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     : historyOnlyDocumentTypes.includes(requestedType)
       ? "all"
       : "sales_invoice";
+  const requestedStatusTab = invoiceTabFromStatus(statusQuery);
   const statusParam = isCancelledInvoicesPage
     ? "cancelled"
-    : (searchParams.get("status") ?? "all");
-  const requestedPaymentTab = invoiceTabFromPaymentStatus(
-    searchParams.get("payment_status"),
-  );
-  const requestedStatusTab = invoiceTabFromStatus(statusQuery);
+    : isInvoiceStatusFilter(statusQuery)
+      ? statusQuery
+      : "all";
   const requestedAttention = searchParams.get("attention");
   const attentionFilter =
     !isCancelledInvoicesPage &&
@@ -1485,8 +1446,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const [previousCursors, setPreviousCursors] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(25);
-  const [selectedTab, setSelectedTab] = useState<InvoiceTab>("all");
-  const activeTab = requestedStatusTab ?? requestedPaymentTab ?? selectedTab;
+  const activeTab = requestedStatusTab ?? "all";
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<InvoiceSortKey>("latest");
   const [hiddenColumns, setHiddenColumns] = useState<Set<InvoiceColumn>>(
@@ -1570,7 +1530,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       return row.status === "draft" && row.approval_status === "pending";
     if (attentionFilter === "no-due-date")
       return row.status === "issued" && !row.due_date;
-    if (attentionFilter === "overdue") return isOverdueInvoice(row, today);
+    if (attentionFilter === "overdue") return row.due_status === "overdue";
     return true;
   });
   const error =
@@ -1587,12 +1547,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           companyId,
           {
             document_type: typeParam as SalesDocument["document_type"] | "all",
-            status: statusParam as
-              | SalesDocument["status"]
-              | "paid"
-              | "pending"
-              | "overdue"
-              | "all",
+            status: statusParam,
             party_id: partyParam || undefined,
             from_date: fromDate || undefined,
             to_date: toDate || undefined,
@@ -1682,10 +1637,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     else next.set(key, value);
     if (key === "status" || key === "document_type") {
       next.delete("attention");
-      if (next.has("payment_status")) {
-        next.delete("payment_status");
-        setSelectedTab("all");
-      }
+      next.delete("payment_status");
     }
     setSearchParams(next);
     setCursor("");
@@ -1695,13 +1647,10 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const selectInvoiceTab = (tab: InvoiceTab) => {
     const next = new URLSearchParams(searchParams);
     next.delete("payment_status");
-    if (tab === "paid" || tab === "pending" || tab === "overdue") {
-      next.set("status", tab);
-      setSelectedTab("all");
-    } else {
-      if (isInvoiceStatusFilter(next.get("status"))) next.delete("status");
-      setSelectedTab(tab);
-    }
+    next.delete("attention");
+    next.delete("view");
+    if (tab === "all") next.delete("status");
+    else next.set("status", tab);
     setSearchParams(next);
     setCursor("");
     setPreviousCursors([]);
@@ -1734,7 +1683,6 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
       "view",
     ].forEach((key) => next.delete(key));
     setSearchParams(next);
-    setSelectedTab("all");
     setSearch("");
     setCursor("");
     setPreviousCursors([]);
@@ -1930,15 +1878,6 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const searchTerm = search.trim().toLowerCase();
   const shownRows = sortInvoices(
     visibleRows.filter((row) => {
-      if (
-        !invoiceStatusFilter &&
-        !matchesInvoiceTab(
-          row,
-          isCancelledInvoicesPage ? "all" : activeTab,
-          today,
-        )
-      )
-        return false;
       if (!searchTerm) return true;
       return [
         row.document_number,
@@ -2435,6 +2374,11 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                     Payment Status
                   </th>
                 ) : null}
+                {showColumn("due_status") ? (
+                  <th scope="col" className="column-status">
+                    Due Status
+                  </th>
+                ) : null}
                 <th scope="col" className="column-actions">
                   Actions
                 </th>
@@ -2453,6 +2397,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                     ? subtractMoney(amount, paidAmount)
                     : undefined);
                 const paidStatus = invoicePaymentStatus(row);
+                const paidStatusLabel = invoicePaymentStatusLabel(row);
+                const dueStatusLabel = invoiceDueStatusLabel(row);
                 const unexpectedAdminApproval = adminIssueMismatchIds.has(
                   row.id,
                 );
@@ -2460,7 +2406,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   row.status === "draft" &&
                   row.approval_status === "pending" &&
                   !unexpectedAdminApproval;
-                const overdue = isOverdueInvoice(row, today);
+                const overdue = row.due_status === "overdue";
                 const detailPath = `/invoices/${encodeURIComponent(row.id)}`;
                 return (
                   <tr key={row.id}>
@@ -2550,9 +2496,18 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                     {showColumn("payment_status") ? (
                       <td className="column-status">
                         <span
-                          className={`status-chip invoice-payment-status finance-status ${paidStatus.toLowerCase().replaceAll(" ", "-")}`}
+                          className={`status-chip invoice-payment-status finance-status ${paidStatusLabel.toLowerCase().replaceAll(" ", "-")}`}
                         >
-                          {paidStatus}
+                          {paidStatusLabel}
+                        </span>
+                      </td>
+                    ) : null}
+                    {showColumn("due_status") ? (
+                      <td className="column-status">
+                        <span
+                          className={`status-chip invoice-due-status finance-status ${dueStatusLabel.toLowerCase().replaceAll(" ", "-")}`}
+                        >
+                          {dueStatusLabel}
                         </span>
                       </td>
                     ) : null}
@@ -4133,14 +4088,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
     document.balance !== undefined && document.balance !== null
       ? document.balance
       : null;
-  const invoicePaidStatus =
-    invoiceBalance !== null
-      ? compareMoney(invoiceBalance, "0") === 0
-        ? "Paid"
-        : compareMoney(paidAmount, "0") === 0
-          ? "Unpaid"
-          : "Partially paid"
-      : null;
+  const invoicePaidStatus = invoicePaymentStatusLabel(document);
   const canRecordReceipt =
     document.document_type === "sales_invoice" &&
     document.status === "issued" &&

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
-import { getSalesDataSource } from "../sales/salesDataSource";
 import {
-  mapRecentInvoice,
-  type RecentInvoiceStatus,
-} from "./useRecentInvoices";
+  getSalesDataSource,
+  type SalesDocument,
+} from "../sales/salesDataSource";
 
 export type InvoiceStatusStats = {
+  total: number;
   paid: number;
   pending: number;
   overdue: number;
@@ -20,6 +20,7 @@ type StatsResult = {
 } | null;
 
 const emptyStats: InvoiceStatusStats = {
+  total: 0,
   paid: 0,
   pending: 0,
   overdue: 0,
@@ -28,23 +29,22 @@ const emptyStats: InvoiceStatusStats = {
 
 function incrementStatus(
   stats: InvoiceStatusStats,
-  status: RecentInvoiceStatus,
+  invoice: Pick<SalesDocument, "payment_status" | "due_status">,
 ): void {
-  if (status === "paid") stats.paid += 1;
-  else if (status === "overdue") stats.overdue += 1;
-  else if (status === "cancelled") stats.cancelled += 1;
-  else if (status === "partial" || status === "unpaid") stats.pending += 1;
+  if (invoice.payment_status === "paid") stats.paid += 1;
+  if (invoice.due_status === "pending") stats.pending += 1;
+  if (invoice.due_status === "overdue") stats.overdue += 1;
 }
 
 async function loadInvoiceStatusStats(
   companyId: string,
-  asOfDate: string,
   fromDate: string,
   toDate: string,
   signal: AbortSignal,
 ): Promise<InvoiceStatusStats> {
   const source = await getSalesDataSource();
   const stats = { ...emptyStats };
+  const seenInvoiceIds = new Set<string>();
   let cursor: string | undefined;
   const visitedCursors = new Set<string>();
 
@@ -61,7 +61,11 @@ async function loadInvoiceStatusStats(
       signal,
     );
     for (const invoice of result.data) {
-      incrementStatus(stats, mapRecentInvoice(invoice, asOfDate).status);
+      if (!seenInvoiceIds.has(invoice.id)) {
+        stats.total += 1;
+        seenInvoiceIds.add(invoice.id);
+      }
+      incrementStatus(stats, invoice);
     }
 
     cursor = result.next_cursor ?? undefined;
@@ -69,6 +73,44 @@ async function loadInvoiceStatusStats(
       throw new Error("Invoice pagination returned a repeated cursor.");
     }
     if (cursor) visitedCursors.add(cursor);
+  } while (cursor && !signal.aborted);
+
+  if (signal.aborted) return stats;
+
+  cursor = undefined;
+  const cancelledCursors = new Set<string>();
+  const cancelledInvoiceIds = new Set<string>();
+  do {
+    const result = await source.list(
+      companyId,
+      {
+        document_type: "sales_invoice",
+        status: "cancelled",
+        from_date: fromDate,
+        to_date: toDate,
+        per_page: 100,
+        cursor,
+      },
+      signal,
+    );
+    for (const invoice of result.data) {
+      if (invoice.status !== "cancelled" || cancelledInvoiceIds.has(invoice.id))
+        continue;
+      stats.cancelled += 1;
+      cancelledInvoiceIds.add(invoice.id);
+      if (!seenInvoiceIds.has(invoice.id)) {
+        stats.total += 1;
+        seenInvoiceIds.add(invoice.id);
+      }
+    }
+
+    cursor = result.next_cursor ?? undefined;
+    if (cursor && cancelledCursors.has(cursor)) {
+      throw new Error(
+        "Cancelled invoice pagination returned a repeated cursor.",
+      );
+    }
+    if (cursor) cancelledCursors.add(cursor);
   } while (cursor && !signal.aborted);
 
   return stats;
@@ -88,13 +130,7 @@ export function useInvoiceStatusStats(
   useEffect(() => {
     if (!enabled || !companyId) return undefined;
     const controller = new AbortController();
-    void loadInvoiceStatusStats(
-      companyId,
-      asOfDate,
-      fromDate,
-      toDate,
-      controller.signal,
-    )
+    void loadInvoiceStatusStats(companyId, fromDate, toDate, controller.signal)
       .then((stats) => {
         if (!controller.signal.aborted) setResult({ key, stats });
       })

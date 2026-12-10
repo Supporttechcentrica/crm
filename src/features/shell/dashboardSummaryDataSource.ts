@@ -98,6 +98,26 @@ const topCustomerSchema = z.union([
     })),
 ]);
 
+const dashboardTopCustomerSchema = z
+  .object({
+    rank: countSchema,
+    customer_id: customerIdSchema,
+    name: z.string(),
+    invoice_count: countSchema,
+    revenue: moneySchema,
+    invoice_total: moneySchema,
+    invoice_paid_amount: moneySchema,
+    outstanding_amount: moneySchema,
+    overdue_amount: moneySchema,
+    payment_count: countSchema,
+    payment_total: moneySchema,
+  })
+  .passthrough()
+  .transform(({ customer_id, ...customer }) => ({
+    ...customer,
+    party_id: customer_id,
+  }));
+
 const cashFlowValueSchema = z
   .object({
     amount: moneySchema,
@@ -255,7 +275,6 @@ const summaryMetricSchemas = {
       .passthrough(),
   ]),
   attention_items: metricSchema(z.array(z.unknown())),
-  recent_activity: metricSchema(z.array(recentActivityEventSchema)),
   reconciliation_exceptions: metricSchema(z.array(z.unknown())),
   compliance_items: metricSchema(z.array(z.unknown())),
 };
@@ -321,6 +340,26 @@ export type RecentActivityResponse = z.infer<
   typeof recentActivityResponseSchema
 >;
 
+const dashboardTopCustomersResponseSchema = z
+  .object({
+    period: z
+      .object({
+        from_date: dateSchema,
+        to_date: dateSchema,
+      })
+      .passthrough(),
+    as_of_date: dateSchema,
+    sort_by: z.literal("revenue"),
+    currency: z.string(),
+    data: z.array(dashboardTopCustomerSchema),
+  })
+  .passthrough();
+
+export type DashboardTopCustomer = z.infer<typeof dashboardTopCustomerSchema>;
+export type DashboardTopCustomersResponse = z.infer<
+  typeof dashboardTopCustomersResponseSchema
+>;
+
 export type DashboardSummaryFilters = {
   from_date?: string;
   to_date?: string;
@@ -328,6 +367,12 @@ export type DashboardSummaryFilters = {
   financial_year_id?: string;
   include_all_financial_years?: boolean;
   legal_entity_id?: string;
+};
+
+export type DashboardTopCustomersFilters = {
+  from_date?: string;
+  to_date?: string;
+  as_of_date?: string;
 };
 
 function contractError(invalidPaths: string[] = []): ApiError {
@@ -355,6 +400,40 @@ export async function getRecentActivity(
     },
   );
   const parsed = recentActivityResponseSchema.safeParse(response);
+  if (!parsed.success) {
+    const invalidPaths = [
+      ...new Set(
+        parsed.error.issues
+          .slice(0, 8)
+          .map((issue) =>
+            issue.path.length ? issue.path.map(String).join(".") : "response",
+          ),
+      ),
+    ];
+    throw contractError(invalidPaths);
+  }
+  return parsed.data;
+}
+
+export async function getDashboardTopCustomers(
+  companyId: string,
+  filters: DashboardTopCustomersFilters,
+  signal?: AbortSignal,
+): Promise<DashboardTopCustomersResponse> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined) query.set(key, value);
+  }
+  const suffix = query.size > 0 ? `?${query}` : "";
+  const response = await apiRequest<unknown>(
+    `/api/v1/dashboard/top-customers${suffix}`,
+    {
+      scope: "company",
+      companyId,
+      signal,
+    },
+  );
+  const parsed = dashboardTopCustomersResponseSchema.safeParse(response);
   if (!parsed.success) {
     const invalidPaths = [
       ...new Set(

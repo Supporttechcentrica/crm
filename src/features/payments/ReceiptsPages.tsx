@@ -1181,6 +1181,7 @@ function normalizeOutstandingRow(row: OutstandingRow): ReceiptInvoice {
     total: row.grand_total ?? row.total ?? "0.00",
     balance: row.balance ?? "0.00",
     status: "issued",
+    dueStatus: row.due_status,
   };
 }
 
@@ -1822,10 +1823,7 @@ export function ReceiptFormPage({
     : "0.00";
   const invoicesReady = Boolean(partyId) && invoicesLoadedFor === partyId;
   const overdueCount = invoices.filter(
-    (invoice) =>
-      Boolean(invoice.dueDate) &&
-      invoice.dueDate < today &&
-      compareMoney(invoice.balance, "0") > 0,
+    (invoice) => invoice.dueStatus === "overdue",
   ).length;
   const fieldErrorKeys = Object.keys(fieldErrors);
   const sectionErrorCount = (keys: string[]) =>
@@ -2680,10 +2678,7 @@ export function ReceiptFormPage({
                   </thead>
                   <tbody>
                     {invoices.map((invoice) => {
-                      const rowOverdue =
-                        Boolean(invoice.dueDate) &&
-                        invoice.dueDate < today &&
-                        compareMoney(invoice.balance, "0") > 0;
+                      const rowOverdue = invoice.dueStatus === "overdue";
                       const amount = allocationAmounts[invoice.id] ?? "";
                       const selected =
                         allocationAmounts[invoice.id] !== undefined;

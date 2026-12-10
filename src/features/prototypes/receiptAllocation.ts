@@ -16,6 +16,7 @@ export type ReceiptInvoice = {
   total: string;
   balance: string;
   status: "draft" | "issued" | "cancelled";
+  dueStatus?: "upcoming" | "pending" | "overdue" | null;
 };
 
 export type ReceiptDraft = {

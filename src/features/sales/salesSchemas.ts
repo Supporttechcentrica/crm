@@ -29,6 +29,16 @@ export function isSalesDocumentCreationType(
 }
 
 export const salesStatusSchema = z.enum(["draft", "issued", "cancelled"]);
+export const invoicePaymentStatusSchema = z.enum([
+  "paid",
+  "partially_paid",
+  "unpaid",
+]);
+export const invoiceDueStatusSchema = z.enum([
+  "upcoming",
+  "pending",
+  "overdue",
+]);
 
 function objectValue(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -166,6 +176,8 @@ export const salesDocumentSchema = z.preprocess(
       approval_status: z.string().nullable().optional(),
       document_date: z.string(),
       due_date: z.string().nullable().optional(),
+      payment_status: invoicePaymentStatusSchema.nullable().optional(),
+      due_status: invoiceDueStatusSchema.nullable().optional(),
       valid_until: z.string().nullable().optional(),
       financial_year_id: id.optional(),
       party_id: id,
@@ -203,6 +215,7 @@ export const salesDocumentSchema = z.preprocess(
       paid_amount: decimal.nullable().optional(),
       balance: decimal.nullable().optional(),
       payment_mode: z.string().nullable().optional(),
+      payment_mode_name: z.string().nullable().optional(),
       paid_on: z.string().nullable().optional(),
       totals: z.union([salesTotalsSchema, z.null()]).optional().default({}),
     })

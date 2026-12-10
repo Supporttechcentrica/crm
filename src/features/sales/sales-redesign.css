@@ -2084,6 +2084,31 @@
   background: var(--color-surface-muted);
 }
 
+.invoice-due-status.upcoming {
+  border-color: var(--color-info-border);
+  color: var(--color-info);
+  background: var(--color-info-tint);
+}
+
+.invoice-due-status.pending {
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+  background: var(--color-warning-tint);
+}
+
+.invoice-due-status.overdue {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+  background: var(--color-danger-tint);
+}
+
+.invoice-due-status.unavailable,
+.invoice-due-status.not-applicable {
+  border-color: var(--color-border);
+  color: var(--color-muted);
+  background: var(--color-surface-muted);
+}
+
 /* ---- Row action menu ---- */
 .invoice-list-page .invoice-row-menu summary {
   padding: 6px 10px;

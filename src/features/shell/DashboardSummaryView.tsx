@@ -20,14 +20,12 @@ import type {
 } from "./dashboardSummaryDataSource";
 import { useDashboardSummary } from "./useDashboardSummary";
 import { useRecentActivity } from "./useRecentActivity";
-import {
-  useRecentInvoices,
-  type RecentInvoiceStatus,
-} from "./useRecentInvoices";
+import { useRecentInvoices } from "./useRecentInvoices";
 import {
   invoiceStatusPercentage,
   useInvoiceStatusStats,
 } from "./useInvoiceStatusStats";
+import { useTopCustomers } from "./useTopCustomers";
 import "../prototypes/executive.css";
 import "./dashboard.css";
 import "./dashboard-motion.css";
@@ -1096,36 +1094,41 @@ function QuickActions({
 }
 
 function DashboardTopCustomers({
-  metric,
+  topCustomers,
   canViewCustomers,
 }: {
-  metric: DashboardSummaryMetrics["top_customers"];
+  topCustomers: ReturnType<typeof useTopCustomers>;
   canViewCustomers: boolean;
 }) {
-  if (!metric.available) {
-    return <UnavailableWidget metric={metric} />;
+  if (topCustomers.loading) {
+    return (
+      <p className="widget-empty" role="status">
+        Loading top customers.
+      </p>
+    );
   }
-  if (metric.value.length === 0) {
+  if (topCustomers.error) {
+    return (
+      <p className="widget-empty" role="alert">
+        Top customers could not be loaded: {topCustomers.error}
+      </p>
+    );
+  }
+  const customers = topCustomers.data?.data ?? [];
+  if (customers.length === 0) {
     return (
       <WidgetEmpty
         icon="people"
-        title="No customers have an outstanding balance."
+        title="No customers have billed revenue in this period."
       >
-        Customers with open invoices are ranked here.
+        Customers are ranked by net billed revenue for the selected period.
       </WidgetEmpty>
     );
   }
 
-  const customers = [...metric.value]
-    .sort(
-      (left, right) =>
-        Number(right.outstanding_amount) - Number(left.outstanding_amount),
-    )
-    .slice(0, 5);
-
   return (
     <ol className="dx-customers">
-      {customers.map((customer, index) => {
+      {customers.slice(0, 5).map((customer, index) => {
         const count = customer.invoice_count;
         const row = (
           <>
@@ -1135,9 +1138,9 @@ function DashboardTopCustomers({
             <span className="dx-customer-copy">
               <strong title={customer.name}>{customer.name}</strong>
               <span
-                title={`Exact value: ${formatIndianRupees(customer.outstanding_amount)}`}
+                title={`Exact value: ${formatIndianRupees(customer.revenue)}`}
               >
-                Outstanding : {formatIndianCompact(customer.outstanding_amount)}
+                Revenue: {formatIndianCompact(customer.revenue)}
               </span>
             </span>
             {count === undefined ? null : (
@@ -1155,7 +1158,7 @@ function DashboardTopCustomers({
               <Link
                 className={className}
                 to={`/masters/parties/${customer.party_id}`}
-                aria-label={`${customer.name}. Outstanding: ${formatIndianRupees(customer.outstanding_amount)}. Rank ${customer.rank}`}
+                aria-label={`${customer.name}. Revenue: ${formatIndianRupees(customer.revenue)}. Rank ${customer.rank}`}
               >
                 {row}
               </Link>
@@ -1391,7 +1394,7 @@ function NeedsAttentionView({
         : "—",
       tone: "amber",
       icon: "overdue",
-      to: "/invoices?status=issued&attention=overdue",
+      to: "/invoices?status=overdue",
       canNavigate: canViewInvoices,
     },
     {
@@ -1414,7 +1417,7 @@ function NeedsAttentionView({
           : String(cancelledInvoiceCount),
       tone: "red",
       icon: "list",
-      to: "/invoices?view=cancelled",
+      to: "/invoices?status=cancelled",
       canNavigate: canViewInvoices,
     },
     ...(needsTaxReviewCount === undefined
@@ -1708,15 +1711,6 @@ function ActivityView({
   );
 }
 
-const invoiceStatusLabels: Record<RecentInvoiceStatus, string> = {
-  paid: "Paid",
-  partial: "Partial",
-  unpaid: "Unpaid",
-  overdue: "Overdue",
-  draft: "Draft",
-  cancelled: "Cancelled",
-};
-
 function formatInvoiceDate(value?: string): string {
   if (!value) return "—";
   const date = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
@@ -1809,7 +1803,9 @@ function RecentInvoicesWidget({
                 <th scope="col">Amount</th>
                 <th scope="col">Paid</th>
                 <th scope="col">Payment Mode</th>
-                <th scope="col">Status</th>
+                <th scope="col">Lifecycle</th>
+                <th scope="col">Payment Status</th>
+                <th scope="col">Due Status</th>
                 <th scope="col">Due Date</th>
               </tr>
             </thead>
@@ -1842,7 +1838,33 @@ function RecentInvoicesWidget({
                   <td>{formatPaymentMode(row.paymentMode)}</td>
                   <td>
                     <span className={`dx-status is-${row.status}`}>
-                      {invoiceStatusLabels[row.status]}
+                      {row.status[0].toUpperCase() + row.status.slice(1)}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className={`dx-status is-${row.paymentStatus?.replaceAll("_", "-") ?? "unavailable"}`}
+                    >
+                      {row.paymentStatus
+                        ? row.paymentStatus === "partially_paid"
+                          ? "Partially paid"
+                          : row.paymentStatus[0].toUpperCase() +
+                            row.paymentStatus.slice(1)
+                        : row.status === "issued"
+                          ? "Unavailable"
+                          : "—"}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className={`dx-status is-${row.dueStatus ?? "unavailable"}`}
+                    >
+                      {row.dueStatus
+                        ? row.dueStatus[0].toUpperCase() +
+                          row.dueStatus.slice(1)
+                        : row.status === "issued"
+                          ? "Unavailable"
+                          : "—"}
                     </span>
                   </td>
                   <td>{formatInvoiceDate(row.dueDate)}</td>
@@ -2392,6 +2414,7 @@ function DashboardPageContent({
   userName,
   companyName,
   recentActivity,
+  topCustomers,
   financialYears,
   financialYearsLoading,
   financialYearsError,
@@ -2406,6 +2429,7 @@ function DashboardPageContent({
   permissions: Permission[];
   permissionsAvailable: boolean;
   recentActivity: ReturnType<typeof useRecentActivity>;
+  topCustomers: ReturnType<typeof useTopCustomers>;
   financialYears: FinancialYear[];
   financialYearsLoading: boolean;
   financialYearsError?: string;
@@ -2444,12 +2468,7 @@ function DashboardPageContent({
     canViewInvoiceStatusStats && Boolean(companyId),
   );
   const statusCounts = invoiceStatusStats.stats;
-  const statusTotal = statusCounts
-    ? statusCounts.paid +
-      statusCounts.pending +
-      statusCounts.overdue +
-      statusCounts.cancelled
-    : 0;
+  const statusTotal = statusCounts ? statusCounts.total : 0;
   const overviewStats: Array<{
     label: string;
     count?: number;
@@ -2681,7 +2700,7 @@ function DashboardPageContent({
           }
         >
           <DashboardTopCustomers
-            metric={metrics.top_customers}
+            topCustomers={topCustomers}
             canViewCustomers={
               permissionsAvailable && can("party.view", permissions)
             }
@@ -2769,22 +2788,38 @@ function trendLabel(start: string, end: string): string {
   return `${monthLabel.format(startDate)} ${startDate.getUTCDate()}–${endDate.getUTCDate()}`;
 }
 
-function ExecutiveCustomers({ metrics }: { metrics: DashboardSummaryMetrics }) {
-  const metric = metrics.top_customers;
-  if (!metric.available) return <UnavailableWidget metric={metric} />;
-  if (metric.value.length === 0) {
+function ExecutiveCustomers({
+  metrics,
+  topCustomers,
+}: {
+  metrics: DashboardSummaryMetrics;
+  topCustomers: ReturnType<typeof useTopCustomers>;
+}) {
+  if (topCustomers.loading) {
     return (
       <p className="widget-empty" role="status">
-        No customers have an outstanding balance.
+        Loading top customers.
       </p>
     );
   }
-  const customers = [...metric.value].sort(
-    (left, right) =>
-      Number(right.outstanding_amount) - Number(left.outstanding_amount),
-  );
+  if (topCustomers.error) {
+    return (
+      <p className="widget-empty" role="alert">
+        Top customers could not be loaded: {topCustomers.error}
+      </p>
+    );
+  }
+  const customers = topCustomers.data?.data ?? [];
+  if (customers.length === 0) {
+    return (
+      <p className="widget-empty" role="status">
+        No customers have billed revenue in this period.
+      </p>
+    );
+  }
   const maximum = Math.max(
-    ...customers.map((customer) => Number(customer.outstanding_amount)),
+    0,
+    ...customers.map((customer) => Number(customer.revenue)),
   );
 
   return (
@@ -2793,20 +2828,20 @@ function ExecutiveCustomers({ metrics }: { metrics: DashboardSummaryMetrics }) {
         {customers.slice(0, 5).map((customer) => {
           const width =
             maximum > 0
-              ? (Number(customer.outstanding_amount) / maximum) * 100
+              ? Math.max(0, (Number(customer.revenue) / maximum) * 100)
               : 0;
           return (
             <li key={customer.party_id}>
               <div className="executive-customer-heading">
                 <span>{customer.name}</span>
                 <strong className="tabular-nums">
-                  {formatIndianRupees(customer.outstanding_amount)}
+                  {formatIndianRupees(customer.revenue)}
                 </strong>
               </div>
               <div
                 className="executive-customer-track"
                 role="img"
-                aria-label={`${customer.name}: ${width.toFixed(0)}% of top outstanding balance`}
+                aria-label={`${customer.name}: ${width.toFixed(0)}% of top net billed revenue, rank ${customer.rank}`}
               >
                 <span style={{ width: `${width}%` }} />
               </div>
@@ -2828,10 +2863,12 @@ function ExecutiveCustomers({ metrics }: { metrics: DashboardSummaryMetrics }) {
 
 function ExecutiveDashboardContent({
   data,
+  topCustomers,
   period,
   onPeriodChange,
 }: {
   data: DashboardSummary;
+  topCustomers: ReturnType<typeof useTopCustomers>;
   period: ExecutivePeriod;
   onPeriodChange: (period: ExecutivePeriod) => void;
 }) {
@@ -2913,8 +2950,10 @@ function ExecutiveDashboardContent({
           className="executive-widget"
           aria-labelledby="executive-customer-title"
         >
-          <h2 id="executive-customer-title">Top customers by outstanding</h2>
-          <ExecutiveCustomers metrics={metrics} />
+          <h2 id="executive-customer-title">
+            Top customers by net billed revenue
+          </h2>
+          <ExecutiveCustomers metrics={metrics} topCustomers={topCustomers} />
         </section>
         <section
           className="executive-widget executive-compliance-widget"
@@ -3062,6 +3101,23 @@ export function DashboardSummaryView({
   const enabled = permissionsAvailable && hasPermission && Boolean(companyId);
   const summary = useDashboardSummary(companyId, filters, enabled);
   const recentActivity = useRecentActivity(companyId, enabled);
+  const topCustomersFilters = useMemo(
+    () => ({
+      from_date: summary.data?.period.from_date,
+      to_date: summary.data?.period.to_date,
+      as_of_date: summary.data?.as_of_date,
+    }),
+    [
+      summary.data?.as_of_date,
+      summary.data?.period.from_date,
+      summary.data?.period.to_date,
+    ],
+  );
+  const topCustomers = useTopCustomers(
+    companyId,
+    topCustomersFilters,
+    enabled && Boolean(summary.data),
+  );
 
   useEffect(() => {
     if (view !== "dashboard" || !enabled) return undefined;
@@ -3204,6 +3260,7 @@ export function DashboardSummaryView({
         permissions={permissions}
         permissionsAvailable={permissionsAvailable}
         recentActivity={recentActivity}
+        topCustomers={topCustomers}
         financialYears={currentFinancialYears}
         financialYearsLoading={financialYearsLoading}
         financialYearsError={financialYearsError}
@@ -3227,6 +3284,7 @@ export function DashboardSummaryView({
   return (
     <ExecutiveDashboardContent
       data={data}
+      topCustomers={topCustomers}
       period={period}
       onPeriodChange={changePeriod}
     />

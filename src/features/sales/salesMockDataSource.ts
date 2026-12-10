@@ -39,6 +39,8 @@ const initialDocuments: SalesDocument[] = [
     document_number: "SI-2026-27-000001",
     document_date: "2026-11-23",
     due_date: "2026-12-23",
+    payment_status: "unpaid",
+    due_status: "upcoming",
     financial_year_id: "fake-fy-1",
     party_id: parties[0].id,
     party: parties[0],
@@ -91,25 +93,6 @@ export function resetSalesMockData(): void {
   mockShares.length = 0;
 }
 
-function matchesInvoiceStatus(
-  row: SalesDocument,
-  status: "paid" | "pending" | "overdue",
-): boolean {
-  if (row.status !== "issued") return false;
-  const total = Number(row.totals?.grand_total ?? row.totals?.total ?? 0);
-  const paid = Number(
-    row.paid_amount ??
-      (row.balance == null ? 0 : Math.max(0, total - Number(row.balance))),
-  );
-  const balance = Number(row.balance ?? Math.max(0, total - paid));
-  const dueDate = row.due_date ?? row.document_date;
-
-  if (status === "paid") return total > 0 && paid >= total;
-  if (balance <= 0) return false;
-  const overdue = dueDate < new Date().toISOString().slice(0, 10);
-  return status === "overdue" ? overdue : !overdue;
-}
-
 export class MockSalesDataSource implements SalesDataSource {
   async list(
     _companyId: string,
@@ -119,13 +102,21 @@ export class MockSalesDataSource implements SalesDataSource {
     if (params.document_type && params.document_type !== "all")
       rows = rows.filter((row) => row.document_type === params.document_type);
     const status = params.status;
-    if (status === "paid" || status === "pending" || status === "overdue") {
-      rows = rows.filter((row) => matchesInvoiceStatus(row, status));
-    } else if (status && status !== "all") {
-      rows = rows.filter((row) => row.status === status);
+    if (status && status !== "all") {
+      rows = rows.filter(
+        (row) =>
+          row.status === status ||
+          row.payment_status === status ||
+          row.due_status === status,
+      );
     }
     if (params.party_id)
       rows = rows.filter((row) => row.party_id === params.party_id);
+    rows.sort(
+      (left, right) =>
+        right.document_date.localeCompare(left.document_date) ||
+        right.id.localeCompare(left.id, undefined, { numeric: true }),
+    );
     return { data: rows, next_cursor: null, prev_cursor: null };
   }
   async get(_companyId: string, id: string): Promise<SalesDocument> {
