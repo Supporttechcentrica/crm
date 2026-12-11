@@ -1495,7 +1495,7 @@ export function PartyFormPage({
     useState("");
   const [securityAdvanceAmount, setSecurityAdvanceAmount] = useState("");
   const [securityAdvanceFromDate, setSecurityAdvanceFromDate] = useState("");
-  const [securityAdvanceTillDate, setSecurityAdvanceTillDate] = useState("");
+  const [securityAdvanceTillDate] = useState("");
   const [gstin, setGstin] = useState("");
   const [fetchingGstDetails, setFetchingGstDetails] = useState(false);
   const [gstFetchError, setGstFetchError] = useState("");
