@@ -201,7 +201,7 @@ function invoiceSummary(document?: SalesDocument | null): {
   const serverDiscountTotal = document?.totals?.discount_total;
   const discountTotal =
     typeof serverDiscountTotal === "string" &&
-    compareMoney(serverDiscountTotal, "0.00") !== 0
+      compareMoney(serverDiscountTotal, "0.00") !== 0
       ? serverDiscountTotal
       : lineEstimate.discount_total;
   const discountRates = [
@@ -225,11 +225,11 @@ function invoiceSummary(document?: SalesDocument | null): {
       typeof line.tax_amount === "string"
         ? line.tax_amount
         : addMoney(
-            line.cgst_amount ?? "0",
-            line.sgst_amount ?? "0",
-            line.igst_amount ?? "0",
-            line.cess_amount ?? "0",
-          ),
+          line.cgst_amount ?? "0",
+          line.sgst_amount ?? "0",
+          line.igst_amount ?? "0",
+          line.cess_amount ?? "0",
+        ),
     ),
   );
   const taxComponents = [
@@ -259,10 +259,10 @@ function invoiceSummary(document?: SalesDocument | null): {
       ? document.totals.tax_total
       : hasServerTaxComponents
         ? addMoney(
-            ...taxComponents.map((value) =>
-              typeof value === "string" ? value : "0",
-            ),
-          )
+          ...taxComponents.map((value) =>
+            typeof value === "string" ? value : "0",
+          ),
+        )
         : estimatedLineTaxTotal;
   const candidates: InvoiceSummaryRowCandidate[] = [
     { label: "Subtotal before discount", value: lineEstimate.subtotal },
@@ -566,19 +566,19 @@ function errorText(error: unknown): string {
 
 type CancellationAttempt =
   | {
-      status: "cancelled";
-      document: SalesDocument;
-      reconciled: boolean;
-    }
+    status: "cancelled";
+    document: SalesDocument;
+    reconciled: boolean;
+  }
   | {
-      status: "failed";
-      document: SalesDocument;
-      message: string;
-    }
+    status: "failed";
+    document: SalesDocument;
+    message: string;
+  }
   | {
-      status: "unverified";
-      message: string;
-    };
+    status: "unverified";
+    message: string;
+  };
 
 function cancellationTarget(document: SalesDocument): string {
   const label =
@@ -773,16 +773,16 @@ async function cancelAndReconcile(
 type IssueAttempt =
   | { status: "issued"; document: SalesDocument }
   | {
-      status: "pending";
-      document: SalesDocument;
-      approvalId?: string;
-    }
+    status: "pending";
+    document: SalesDocument;
+    approvalId?: string;
+  }
   | {
-      status: "unconfirmed";
-      requestError: unknown;
-      currentDocument?: SalesDocument;
-      verificationError?: unknown;
-    };
+    status: "unconfirmed";
+    requestError: unknown;
+    currentDocument?: SalesDocument;
+    verificationError?: unknown;
+  };
 
 async function issueAndReconcile(
   issue: () => Promise<SalesIssueResult>,
@@ -798,10 +798,10 @@ async function issueAndReconcile(
     result.responseStatus === 200
       ? { status: "issued", document: result.document }
       : {
-          status: "pending",
-          document: result.document,
-          approvalId: result.approval.id,
-        };
+        status: "pending",
+        document: result.document,
+        approvalId: result.approval.id,
+      };
   const reconcileError = async (
     requestError: unknown,
   ): Promise<IssueAttempt> => {
@@ -1068,12 +1068,12 @@ function PaymentBreakdownInfo({
         preferredTop >= margin
           ? preferredTop
           : Math.max(
-              margin,
-              Math.min(
-                buttonRect.bottom + gap,
-                window.innerHeight - tooltipRect.height - margin,
-              ),
-            );
+            margin,
+            Math.min(
+              buttonRect.bottom + gap,
+              window.innerHeight - tooltipRect.height - margin,
+            ),
+          );
       const left = Math.max(
         margin,
         Math.min(
@@ -1118,23 +1118,23 @@ function PaymentBreakdownInfo({
       </button>
       {open
         ? createPortal(
-            <div
-              ref={tooltipRef}
-              id={tooltipId}
-              className="invoice-payment-breakdown-tooltip"
-              role="tooltip"
-              style={{ top: position.top, left: position.left }}
-              onMouseEnter={showTooltip}
-              onMouseLeave={closeAfterHover}
-            >
-              <strong>Payment Breakdown</strong>
-              <div>
-                <span>TDS</span>
-                <strong>{formatIndianRupees(tdsAmount)}</strong>
-              </div>
-            </div>,
-            document.body,
-          )
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            className="invoice-payment-breakdown-tooltip"
+            role="tooltip"
+            style={{ top: position.top, left: position.left }}
+            onMouseEnter={showTooltip}
+            onMouseLeave={closeAfterHover}
+          >
+            <strong>Payment Breakdown</strong>
+            <div>
+              <span>TDS</span>
+              <strong>{formatIndianRupees(tdsAmount)}</strong>
+            </div>
+          </div>,
+          document.body,
+        )
         : null}
     </>
   );
@@ -1491,28 +1491,28 @@ function InvoiceRowActionsMenu({
       </div>
       {open
         ? createPortal(
-            <div
-              ref={popoverRef}
-              className="invoice-row-menu-popover"
-              role="group"
-              aria-label="Invoice actions"
-              style={{ top: position.top, left: position.left }}
-              onMouseEnter={clearCloseTimer}
-              onMouseLeave={scheduleClose}
-              onBlur={focusWithinPopover}
-              onClick={(event) => {
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest("a, button")
-                ) {
-                  setOpen(false);
-                }
-              }}
-            >
-              {children}
-            </div>,
-            document.body,
-          )
+          <div
+            ref={popoverRef}
+            className="invoice-row-menu-popover"
+            role="group"
+            aria-label="Invoice actions"
+            style={{ top: position.top, left: position.left }}
+            onMouseEnter={clearCloseTimer}
+            onMouseLeave={scheduleClose}
+            onBlur={focusWithinPopover}
+            onClick={(event) => {
+              if (
+                event.target instanceof Element &&
+                event.target.closest("a, button")
+              ) {
+                setOpen(false);
+              }
+            }}
+          >
+            {children}
+          </div>,
+          document.body,
+        )
         : null}
     </>
   );
@@ -1607,9 +1607,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
   const requestedAttention = searchParams.get("attention");
   const attentionFilter =
     !isCancelledInvoicesPage &&
-    (requestedAttention === "pending-approval" ||
-      requestedAttention === "no-due-date" ||
-      requestedAttention === "overdue")
+      (requestedAttention === "pending-approval" ||
+        requestedAttention === "no-due-date" ||
+        requestedAttention === "overdue")
       ? requestedAttention
       : "";
   const partyParam = searchParams.get("party_id") ?? "";
@@ -2088,53 +2088,53 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
     icon: string;
     higherIsBad?: boolean;
   }> = [
-    {
-      key: "total",
-      tone: "total",
-      label: "Total Invoices",
-      value: invoiceOverview.all.total,
-      trend: monthTrend(
-        invoiceOverview.thisMonth.total,
-        invoiceOverview.lastMonth.total,
-      ),
-      icon: listIconPaths.invoice,
-    },
-    {
-      key: "paid",
-      tone: "paid",
-      label: "Paid Invoices",
-      value: invoiceOverview.all.paid,
-      trend: monthTrend(
-        invoiceOverview.thisMonth.paid,
-        invoiceOverview.lastMonth.paid,
-      ),
-      icon: listIconPaths.paid,
-    },
-    {
-      key: "pending",
-      tone: "pending",
-      label: "Pending Invoices",
-      value: invoiceOverview.all.pending,
-      trend: monthTrend(
-        invoiceOverview.thisMonth.pending,
-        invoiceOverview.lastMonth.pending,
-      ),
-      icon: listIconPaths.pending,
-      higherIsBad: true,
-    },
-    {
-      key: "overdue",
-      tone: "overdue",
-      label: "Overdue Invoices",
-      value: invoiceOverview.all.overdue,
-      trend: monthTrend(
-        invoiceOverview.thisMonth.overdue,
-        invoiceOverview.lastMonth.overdue,
-      ),
-      icon: listIconPaths.overdue,
-      higherIsBad: true,
-    },
-  ];
+      {
+        key: "total",
+        tone: "total",
+        label: "Total Invoices",
+        value: invoiceOverview.all.total,
+        trend: monthTrend(
+          invoiceOverview.thisMonth.total,
+          invoiceOverview.lastMonth.total,
+        ),
+        icon: listIconPaths.invoice,
+      },
+      {
+        key: "paid",
+        tone: "paid",
+        label: "Paid Invoices",
+        value: invoiceOverview.all.paid,
+        trend: monthTrend(
+          invoiceOverview.thisMonth.paid,
+          invoiceOverview.lastMonth.paid,
+        ),
+        icon: listIconPaths.paid,
+      },
+      {
+        key: "pending",
+        tone: "pending",
+        label: "Pending Invoices",
+        value: invoiceOverview.all.pending,
+        trend: monthTrend(
+          invoiceOverview.thisMonth.pending,
+          invoiceOverview.lastMonth.pending,
+        ),
+        icon: listIconPaths.pending,
+        higherIsBad: true,
+      },
+      {
+        key: "overdue",
+        tone: "overdue",
+        label: "Overdue Invoices",
+        value: invoiceOverview.all.overdue,
+        trend: monthTrend(
+          invoiceOverview.thisMonth.overdue,
+          invoiceOverview.lastMonth.overdue,
+        ),
+        icon: listIconPaths.overdue,
+        higherIsBad: true,
+      },
+    ];
 
   return (
     <section
@@ -2170,9 +2170,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                   </span>
                 </div>
                 <p
-                  className={`invoice-stat-trend ${
-                    good === null ? "" : good ? "is-good" : "is-bad"
-                  }`}
+                  className={`invoice-stat-trend ${good === null ? "" : good ? "is-good" : "is-bad"
+                    }`}
                 >
                   {trend ? (
                     <>
@@ -2409,7 +2408,7 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
           <p className="invoice-action-notice" role="status">
             <span>{issueNotice}</span>
             {issueNotice ===
-            "Invoice successfully generated! Your billing process is complete." ? (
+              "Invoice successfully generated! Your billing process is complete." ? (
               <>
                 {" "}
                 <span>Thanks for issuing this invoice.</span>
@@ -2646,8 +2645,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                               : formatIndianRupees(paidAmount)}
                           </span>
                           {row.document_type === "sales_invoice" &&
-                          row.status === "issued" &&
-                          tdsAmount !== undefined ? (
+                            row.status === "issued" &&
+                            tdsAmount !== undefined ? (
                             <PaymentBreakdownInfo
                               invoiceId={row.id}
                               invoiceNumber={
@@ -2741,10 +2740,10 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             </Link>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
-                          row.status === "issued" &&
-                          receiptBalance !== undefined &&
-                          compareMoney(receiptBalance, "0") > 0 &&
-                          canManagePayments ? (
+                            row.status === "issued" &&
+                            receiptBalance !== undefined &&
+                            compareMoney(receiptBalance, "0") > 0 &&
+                            canManagePayments ? (
                             <button
                               type="button"
                               onClick={() =>
@@ -2767,8 +2766,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             </button>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
-                          row.status === "draft" &&
-                          canManagePayments ? (
+                            row.status === "draft" &&
+                            canManagePayments ? (
                             <button
                               type="button"
                               disabled
@@ -2787,8 +2786,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             </button>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
-                          row.status === "issued" &&
-                          canManageOutput ? (
+                            row.status === "issued" &&
+                            canManageOutput ? (
                             <button
                               type="button"
                               onClick={() => setEmailDocument(row)}
@@ -2803,9 +2802,9 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             </button>
                           ) : null}
                           {manage &&
-                          row.document_type === "sales_invoice" &&
-                          row.status === "issued" &&
-                          paidStatus === "Unpaid" ? (
+                            row.document_type === "sales_invoice" &&
+                            row.status === "issued" &&
+                            paidStatus === "Unpaid" ? (
                             <button
                               type="button"
                               disabled={
@@ -2838,8 +2837,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             </button>
                           ) : null}
                           {row.document_type === "sales_invoice" &&
-                          row.status === "issued" &&
-                          canViewOutput ? (
+                            row.status === "issued" &&
+                            canViewOutput ? (
                             <button
                               type="button"
                               disabled={sharingDocumentId !== null}
@@ -2865,8 +2864,8 @@ export function SalesListPage({ permissions, companyId, role }: Props) {
                             </p>
                           ) : null}
                           {manage &&
-                          row.status === "draft" &&
-                          row.document_type === "sales_invoice" ? (
+                            row.status === "draft" &&
+                            row.document_type === "sales_invoice" ? (
                             <button
                               type="button"
                               disabled={
@@ -3118,7 +3117,7 @@ function SharesList({
         <div role="alert" className="sx-alert is-danger">
           <p>{error.message}</p>
           {error.requestId &&
-          !error.message.includes(`Request ID: ${error.requestId}`) ? (
+            !error.message.includes(`Request ID: ${error.requestId}`) ? (
             <p className="sx-alert-meta">Request ID: {error.requestId}</p>
           ) : null}
           <button
@@ -3474,13 +3473,12 @@ function EmailDialog({
           {message ? (
             <p
               role="status"
-              className={`sx-alert ${
-                uploadOutcome === true
+              className={`sx-alert ${uploadOutcome === true
                   ? "is-success"
                   : uploadOutcome === false
                     ? "is-warning"
                     : "is-info"
-              }`}
+                }`}
             >
               {message}
             </p>
@@ -3668,11 +3666,11 @@ function ConversionDialog({
             general.length > 0
               ? general
               : [
-                  getApiErrorMessage(
-                    caught,
-                    "Please review the highlighted information.",
-                  ),
-                ],
+                getApiErrorMessage(
+                  caught,
+                  "Please review the highlighted information.",
+                ),
+              ],
           );
         } else {
           setMessage(getApiErrorMessage(caught));
@@ -4269,28 +4267,28 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
       : "") ||
     (financialYearsResult?.companyId === companyId
       ? financialYearsResult.years?.find(
-          (year) => year.id === document.financial_year_id,
-        )?.name
+        (year) => year.id === document.financial_year_id,
+      )?.name
       : undefined);
   const { rows: totalRows, grandTotal: headlineTotal } =
     invoiceSummary(document);
   const invoiceTaxRows =
     document.document_type === "sales_invoice"
       ? [
-          {
-            label: "TDS",
-            value: document.totals?.tds_amount ?? document.tds_total,
-          },
-          {
-            label: "TCS",
-            value: document.totals?.tcs_amount ?? document.tcs_total,
-          },
-        ].filter(
-          (row): row is { label: string; value: string } =>
-            typeof row.value === "string" &&
-            row.value.trim() !== "" &&
-            compareMoney(row.value, "0.00") !== 0,
-        )
+        {
+          label: "TDS",
+          value: document.totals?.tds_amount ?? document.tds_total,
+        },
+        {
+          label: "TCS",
+          value: document.totals?.tcs_amount ?? document.tcs_total,
+        },
+      ].filter(
+        (row): row is { label: string; value: string } =>
+          typeof row.value === "string" &&
+          row.value.trim() !== "" &&
+          compareMoney(row.value, "0.00") !== 0,
+      )
       : [];
   const paidAmount = document.paid_amount ?? "0.00";
   const invoiceBalance =
@@ -4446,9 +4444,9 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
             </details>
           ) : null}
           {canManage &&
-          document.status === "draft" &&
-          document.document_type !== "delivery_challan" &&
-          document.document_type !== "sales_return" ? (
+            document.status === "draft" &&
+            document.document_type !== "delivery_challan" &&
+            document.document_type !== "sales_return" ? (
             <button
               type="button"
               className="sx-btn sx-btn-primary"
@@ -4497,8 +4495,8 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         </div>
       </header>
       {can("payment.manage", permissions) &&
-      document.document_type === "sales_invoice" &&
-      document.status === "draft" ? (
+        document.document_type === "sales_invoice" &&
+        document.status === "draft" ? (
         <p className="sx-field-hint" role="note">
           Issue this invoice first to record a payment.
         </p>
@@ -4508,7 +4506,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
         <p className="sx-alert is-warning" role="status">
           <span>{issueNotice}</span>
           {issueNotice ===
-          "Invoice successfully generated! Your billing process is complete." ? (
+            "Invoice successfully generated! Your billing process is complete." ? (
             <>
               {" "}
               <span>Thanks for issuing this invoice.</span>
@@ -4582,7 +4580,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                     to={`/money/receipts?party_id=${encodeURIComponent(document.party_id)}`}
                   >
                     <Icon name="file" />
-                    View receipts
+                    View Receipts
                     <Icon name="chevron-right" />
                   </Link>
                 ) : null}
@@ -4616,7 +4614,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                     {financialYearName ?? document.financial_year_id ?? "—"}
                   </dd>
                   {financialYearsResult?.companyId === companyId &&
-                  financialYearsResult.error ? (
+                    financialYearsResult.error ? (
                     <small role="alert">
                       Could not load the financial year name:{" "}
                       {financialYearsResult.error}
@@ -4698,7 +4696,7 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                               "Line"}
                           </span>
                           {(line.item_name || line.variant?.name) &&
-                          line.description ? (
+                            line.description ? (
                             <span className="sx-cell-sub">
                               {line.description}
                             </span>
@@ -4950,7 +4948,7 @@ function SalesRelationships({ document }: { document: SalesDocument }) {
             {String(
               (source &&
                 (source.document_number ?? source.number ?? source.id)) ||
-                sourceId,
+              sourceId,
             )}
           </Link>
         </p>
@@ -5713,9 +5711,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         ...(line.cess_rate_id ? { cess_rate_id: line.cess_rate_id } : {}),
         ...(includeTrackingDetails && trackingMode === "batch"
           ? {
-              batch_number: line.batch_number.trim() || undefined,
-              expiry_date: line.expiry_date || undefined,
-            }
+            batch_number: line.batch_number.trim() || undefined,
+            expiry_date: line.expiry_date || undefined,
+          }
           : {}),
         ...(includeTrackingDetails && trackingMode === "serial"
           ? { serial_numbers: parseSerialNumbers(line.serial_numbers) }
@@ -5801,36 +5799,36 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   const liveAmountEstimate = hasUnavailableTaxRate
     ? null
     : estimateSalesAmounts(
-        lines.map((line) => {
-          const gstRateId = lineTaxRateId(line);
-          const gstRate = gstRates.find((rate) => rate.id === gstRateId);
-          const cessRate = taxRates.find(
-            (rate) => rate.id === line.cess_rate_id && rate.type === "cess",
-          );
-          return {
-            quantity: line.quantity,
-            unit_price: line.unit_price,
-            discount_percent: line.discount_percent,
-            tax_rate: gstRate?.rate ?? line.tax_rate,
-            cess_rate: cessRate?.rate,
-            tax_inclusive: line.tax_inclusive,
-          };
-        }),
-      );
+      lines.map((line) => {
+        const gstRateId = lineTaxRateId(line);
+        const gstRate = gstRates.find((rate) => rate.id === gstRateId);
+        const cessRate = taxRates.find(
+          (rate) => rate.id === line.cess_rate_id && rate.type === "cess",
+        );
+        return {
+          quantity: line.quantity,
+          unit_price: line.unit_price,
+          discount_percent: line.discount_percent,
+          tax_rate: gstRate?.rate ?? line.tax_rate,
+          cess_rate: cessRate?.rate,
+          tax_inclusive: line.tax_inclusive,
+        };
+      }),
+    );
   const showLiveEstimate = !savedDocument || stale;
   const liveEstimateRows: InvoiceSummaryRow[] = liveAmountEstimate
     ? [
-        {
-          label: "Subtotal before discount",
-          value: liveAmountEstimate.subtotal,
-        },
-        { label: "Discount", value: liveAmountEstimate.discount_total },
-        {
-          label: "Taxable value estimate",
-          value: liveAmountEstimate.taxable_value,
-        },
-        { label: "Tax estimate", value: liveAmountEstimate.tax_total },
-      ]
+      {
+        label: "Subtotal before discount",
+        value: liveAmountEstimate.subtotal,
+      },
+      { label: "Discount", value: liveAmountEstimate.discount_total },
+      {
+        label: "Taxable value estimate",
+        value: liveAmountEstimate.taxable_value,
+      },
+      { label: "Tax estimate", value: liveAmountEstimate.tax_total },
+    ]
     : [];
   const summaryRows = showLiveEstimate ? liveEstimateRows : savedTotalRows;
   const summaryGrandTotal =
@@ -6053,9 +6051,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
         state:
           attempt.status === "issued"
             ? {
-                issueNotice:
-                  "Invoice successfully generated! Your billing process is complete.",
-              }
+              issueNotice:
+                "Invoice successfully generated! Your billing process is complete.",
+            }
             : null,
       });
     } catch (caught) {
@@ -6099,7 +6097,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
               : savedDocument?.document_type === "sales_return"
                 ? "Sales returns are read-only. Historical return records remain available."
                 : savedDocument?.status === "issued" &&
-                    savedDocument.document_type === "sales_invoice"
+                  savedDocument.document_type === "sales_invoice"
                   ? "Issued invoices cannot be edited. Use a return to correct them."
                   : savedDocument?.status === "cancelled"
                     ? "Cancelled documents are read-only."
@@ -6121,9 +6119,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   const selectedParty = parties.find((party) => party.id === partyId);
   const currentPartyOutstanding =
     canViewOutstanding &&
-    partyOutstanding.companyId === companyId &&
-    partyOutstanding.asOfDate === outstandingAsOfDate &&
-    partyOutstanding.requestId === outstandingReload
+      partyOutstanding.companyId === companyId &&
+      partyOutstanding.asOfDate === outstandingAsOfDate &&
+      partyOutstanding.requestId === outstandingReload
       ? partyOutstanding
       : null;
   const partyOutstandingStatus =
@@ -6136,9 +6134,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
   const selectedPartyInvoices =
     selectedParty && currentPartyOutstanding?.status === "ready"
       ? currentPartyOutstanding.invoices.filter(
-          (invoice) =>
-            String(invoice.party_id ?? invoice.party?.id) === selectedParty.id,
-        )
+        (invoice) =>
+          String(invoice.party_id ?? invoice.party?.id) === selectedParty.id,
+      )
       : [];
   const selectedPartyOutstanding =
     selectedParty && currentPartyOutstanding?.status === "ready"
@@ -6217,28 +6215,28 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     errors: number;
     meta?: string;
   }> = [
-    {
-      id: "ib-section-customer",
-      label: "Customer Information",
-      errors: customerErrorCount,
-    },
-    {
-      id: "ib-section-details",
-      label: "Details",
-      errors: detailsErrorCount,
-    },
-    {
-      id: "ib-section-items",
-      label: "Products & Services",
-      errors: lineErrorCount,
-      meta: String(lines.length),
-    },
-    {
-      id: "ib-section-additional",
-      label: "Additional Info",
-      errors: additionalErrorCount,
-    },
-  ];
+      {
+        id: "ib-section-customer",
+        label: "Customer Information",
+        errors: customerErrorCount,
+      },
+      {
+        id: "ib-section-details",
+        label: "Details",
+        errors: detailsErrorCount,
+      },
+      {
+        id: "ib-section-items",
+        label: "Products & Services",
+        errors: lineErrorCount,
+        meta: String(lines.length),
+      },
+      {
+        id: "ib-section-additional",
+        label: "Additional Info",
+        errors: additionalErrorCount,
+      },
+    ];
   const saveStatus = stale
     ? { tone: "dirty", text: "Unsaved changes — save to refresh totals" }
     : savedDocument
@@ -6712,7 +6710,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     <span>Outstanding Balance</span>
                     <strong>
                       {partyOutstandingStatus === "ready" &&
-                      selectedPartyOutstanding !== undefined
+                        selectedPartyOutstanding !== undefined
                         ? formatIndianRupees(selectedPartyOutstanding)
                         : partyOutstandingStatus === "loading"
                           ? "Loading…"
@@ -6722,7 +6720,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     </strong>
                   </div>
                   {selectedParty.state_code &&
-                  placeOfSupply === selectedParty.state_code ? (
+                    placeOfSupply === selectedParty.state_code ? (
                     <span className="ib-party-note">
                       Place of Supply filled from Customer
                     </span>
@@ -6772,9 +6770,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     {selectedPartyInvoices.map((invoice, index) => {
                       const invoiceId = String(
                         invoice.document_id ??
-                          invoice.invoice_id ??
-                          invoice.id ??
-                          "",
+                        invoice.invoice_id ??
+                        invoice.id ??
+                        "",
                       );
                       const invoiceNumber =
                         invoice.document_number ??
@@ -6870,7 +6868,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                       </option>
                     ) : null}
                     {financialYearId &&
-                    !years.some((year) => year.id === financialYearId) ? (
+                      !years.some((year) => year.id === financialYearId) ? (
                       <option value={financialYearId}>{financialYearId}</option>
                     ) : null}
                     {years.map((year) => (
@@ -6893,7 +6891,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                     onChange={(event) => {
                       setCopyType(
                         event.target.value as
-                          "original" | "duplicate" | "triplicate",
+                        "original" | "duplicate" | "triplicate",
                       );
                       setStale(Boolean(savedDocument));
                     }}
@@ -7142,9 +7140,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                   {!line.product_id
                                     ? "Select product first"
                                     : !Object.hasOwn(
-                                          variantsByProduct,
-                                          line.product_id,
-                                        )
+                                      variantsByProduct,
+                                      line.product_id,
+                                    )
                                       ? "Loading variants…"
                                       : productVariants.length === 0
                                         ? "No variants available"
@@ -7155,7 +7153,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                     {variant.name}
                                     {variant.sku ? ` · ${variant.sku}` : ""}
                                     {variant.tracking_mode &&
-                                    variant.tracking_mode !== "none"
+                                      variant.tracking_mode !== "none"
                                       ? ` · ${variant.tracking_mode} tracked`
                                       : ""}
                                   </option>
@@ -7323,9 +7321,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                 : "Use product default"}
                             </option>
                             {line.tax_rate_id &&
-                            !gstRates.some(
-                              (rate) => rate.id === line.tax_rate_id,
-                            ) ? (
+                              !gstRates.some(
+                                (rate) => rate.id === line.tax_rate_id,
+                              ) ? (
                               <option value={line.tax_rate_id}>
                                 Unavailable tax rate ({line.tax_rate_id})
                               </option>
@@ -7393,7 +7391,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                     <small className="sx-field-error">
                                       {
                                         fieldErrors[
-                                          `lines.${index}.batch_number`
+                                        `lines.${index}.batch_number`
                                         ]
                                       }
                                     </small>
@@ -7424,7 +7422,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                     <small className="sx-field-error">
                                       {
                                         fieldErrors[
-                                          `lines.${index}.expiry_date`
+                                        `lines.${index}.expiry_date`
                                         ]
                                       }
                                     </small>
@@ -7451,7 +7449,7 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                                   <small className="sx-field-error">
                                     {
                                       fieldErrors[
-                                        `lines.${index}.serial_numbers`
+                                      `lines.${index}.serial_numbers`
                                       ]
                                     }
                                   </small>
@@ -7516,9 +7514,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                         aria-label={`${withholdingTax.type.toUpperCase()} section`}
                         aria-invalid={Boolean(
                           fieldErrors[
-                            withholdingTax.type === "tds"
-                              ? "tds_rate_id"
-                              : "tcs_rate_id"
+                          withholdingTax.type === "tds"
+                            ? "tds_rate_id"
+                            : "tcs_rate_id"
                           ],
                         )}
                         disabled={
@@ -7580,9 +7578,9 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                         <small className="sx-field-error" role="alert">
                           {
                             fieldErrors[
-                              withholdingTax.type === "tds"
-                                ? "tds_rate_id"
-                                : "tcs_rate_id"
+                            withholdingTax.type === "tds"
+                              ? "tds_rate_id"
+                              : "tcs_rate_id"
                             ]
                           }
                         </small>
@@ -7694,8 +7692,8 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                 </div>
               ))}
               {documentType === "sales_invoice" &&
-              (withholdingTax?.type === "tcs" ||
-                (!id && withholdingTax?.type === "tds")) ? (
+                (withholdingTax?.type === "tcs" ||
+                  (!id && withholdingTax?.type === "tds")) ? (
                 <div className="sx-totals-row ib-tax-summary-row">
                   <span>{withholdingTax.type.toUpperCase()}</span>
                   <strong>

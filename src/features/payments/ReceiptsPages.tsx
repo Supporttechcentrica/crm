@@ -2758,47 +2758,51 @@ export function ReceiptFormPage({
                             data-label="Amount to pay"
                           >
                             <div className="receipt-payment-amount-control">
-                              <input
-                                aria-label={`Amount to pay for invoice ${invoice.number}`}
-                                aria-invalid={Boolean(amountError)}
-                                aria-describedby={
-                                  amountError
-                                    ? `receipt-amount-error-${invoice.id}`
-                                    : undefined
-                                }
-                                type="number"
-                                inputMode="decimal"
-                                min="0.01"
-                                max={invoice.balance}
-                                step="0.01"
-                                value={amount}
-                                disabled={!selected}
-                                onChange={(event) => {
-                                  const value = event.target.value;
-                                  setAllocationAmounts((current) => ({
-                                    ...current,
-                                    [invoice.id]: value,
-                                  }));
-                                  setFieldErrors((current) => ({
-                                    ...current,
-                                    allocations: "",
-                                  }));
-                                  setTotalAmountDraft(null);
-                                  setTotalAmountError("");
-                                  resetAttempt();
-                                }}
-                                onBlur={() => {
-                                  const rounded = roundedPaymentAmount(
-                                    allocationAmounts[invoice.id],
-                                  );
-                                  if (rounded) {
+                              <div className="receipt-payment-input-wrap">
+                                <span aria-hidden="true">₹</span>
+                                <input
+                                  aria-label={`Amount to pay for invoice ${invoice.number}`}
+                                  aria-invalid={Boolean(amountError)}
+                                  aria-describedby={
+                                    amountError
+                                      ? `receipt-amount-error-${invoice.id}`
+                                      : undefined
+                                  }
+                                  type="number"
+                                  inputMode="decimal"
+                                  min="0.01"
+                                  max={invoice.balance}
+                                  step="0.01"
+                                  value={amount}
+                                  placeholder="0.00"
+                                  disabled={!selected}
+                                  onChange={(event) => {
+                                    const value = event.target.value;
                                     setAllocationAmounts((current) => ({
                                       ...current,
-                                      [invoice.id]: rounded,
+                                      [invoice.id]: value,
                                     }));
-                                  }
-                                }}
-                              />
+                                    setFieldErrors((current) => ({
+                                      ...current,
+                                      allocations: "",
+                                    }));
+                                    setTotalAmountDraft(null);
+                                    setTotalAmountError("");
+                                    resetAttempt();
+                                  }}
+                                  onBlur={() => {
+                                    const rounded = roundedPaymentAmount(
+                                      allocationAmounts[invoice.id],
+                                    );
+                                    if (rounded) {
+                                      setAllocationAmounts((current) => ({
+                                        ...current,
+                                        [invoice.id]: rounded,
+                                      }));
+                                    }
+                                  }}
+                                />
+                              </div>
                               {isPartial && roundedAmount ? (
                                 <span className="receipt-remaining-balance">
                                   Remaining{" "}
