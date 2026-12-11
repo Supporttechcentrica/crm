@@ -240,7 +240,6 @@
 .receipt-table-scroll {
   max-height: min(57vh, 590px);
   overflow: auto;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
 }
 
@@ -1956,7 +1955,10 @@
 
 .receipt-page .rc-card .receipt-field input,
 .receipt-page .rc-card .receipt-field select {
-  min-height: 38px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
   font-size: 13px;
   transition:
     border-color 120ms ease,
@@ -2451,14 +2453,19 @@
 
   .receipt-page .rc-table tbody tr {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--color-border);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px 14px;
+    margin: 0 0 12px;
+    padding: 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+    box-shadow: 0 2px 6px rgb(16 24 40 / 4%);
   }
 
   .receipt-page .rc-table tbody tr:last-child {
-    border-bottom: 0;
+    margin-bottom: 0;
   }
 
   .receipt-page .rc-table tbody tr.is-allocated td:first-child,
@@ -2482,6 +2489,18 @@
     text-align: left !important;
   }
 
+  .receipt-page .rc-table tbody td[data-label="Select"] {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Select"]::before {
+    margin: 0;
+  }
+
   .receipt-page .rc-table tbody td[data-label="Date"],
   .receipt-page .rc-table tbody td[data-label="Due date"] {
     white-space: normal;
@@ -2500,12 +2519,33 @@
   }
 
   .receipt-page .rc-table tbody td.rc-number-cell {
-    grid-column: 1 / -1;
+    grid-column: 2 / -1;
+    grid-row: 1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 10px;
     font-size: 13px;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Date"] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Due Date"] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Grand Total"] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Balance"] {
+    grid-column: 4;
+    grid-row: 2;
   }
 
   .receipt-page .rc-table tbody td.rc-number-cell::before {
@@ -2758,7 +2798,32 @@
 /* ---------- Responsive ---------- */
 @container (max-width: 640px) {
   .receipt-page .rc-grid-3 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .receipt-page .rc-grid-3 > .receipt-field:has(#receipt-payment_date) {
+    grid-column: 1 / 4;
+    grid-row: 2;
+  }
+
+  .receipt-page .rc-grid-3 > .receipt-field:has(#receipt-payment_method) {
+    grid-column: 4 / -1;
+    grid-row: 2;
+  }
+
+  .receipt-page .rc-grid-3 > .receipt-field:has(#receipt-account_id) {
+    grid-column: 1 / 5;
+    grid-row: 3;
+  }
+
+  .receipt-page .rc-grid-3 > .receipt-field:has(#receipt-financial_year_id) {
+    grid-column: 5 / -1;
+    grid-row: 3;
+  }
+
+  .receipt-page .rc-grid-3 > .receipt-field:has(#receipt-reference) {
+    grid-column: 1 / -1;
+    grid-row: 4;
   }
 
   .receipt-page .rc-amount {
@@ -2778,6 +2843,19 @@
 @container (max-width: 420px) {
   .receipt-page .rc-grid-3 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .receipt-page
+    .rc-grid-3
+    > .receipt-field:has(
+      #receipt-payment_date,
+      #receipt-payment_method,
+      #receipt-account_id,
+      #receipt-reference,
+      #receipt-financial_year_id
+    ) {
+    grid-column: 1 / -1;
+    grid-row: auto;
   }
 
   .receipt-page .rc-span-2 {
@@ -2915,6 +2993,11 @@
   accent-color: var(--color-accent-strong);
 }
 
+.receipt-page .receipt-outstanding input[type="checkbox"]:focus {
+  outline: 0;
+  box-shadow: none;
+}
+
 .receipt-page .receipt-outstanding-summary {
   display: inline-flex;
   align-items: center;
@@ -2967,7 +3050,7 @@
 
 .receipt-page .receipt-payment-amount-control {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) max-content;
   grid-template-rows: auto auto;
   width: 100%;
   max-width: 260px;
@@ -2976,12 +3059,29 @@
   gap: 4px 6px;
 }
 
-.receipt-page .receipt-payment-amount-cell input {
-  grid-column: 2;
+.receipt-page .receipt-payment-input-wrap {
+  position: relative;
+  grid-column: 1;
   grid-row: 1;
-  width: 140px;
+  width: 150px;
+}
+
+.receipt-page .receipt-payment-input-wrap > span {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 9px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 700;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.receipt-page .receipt-payment-amount-cell input {
+  width: 100%;
   min-height: 34px;
-  padding: 6px 9px;
+  padding: 6px 9px 6px 24px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   color: var(--color-text);
@@ -3008,8 +3108,12 @@
   cursor: not-allowed;
 }
 
+.receipt-page .receipt-payment-amount-cell input:disabled::placeholder {
+  color: color-mix(in srgb, var(--color-muted) 72%, transparent);
+}
+
 .receipt-page .receipt-payment-amount-cell .receipt-pay-balance-button {
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 1;
   justify-self: start;
   margin: 0;
@@ -3069,9 +3173,11 @@
     margin-left: auto;
   }
 
+  .receipt-page .receipt-payment-input-wrap {
+    width: 150px;
+  }
+
   .receipt-page .receipt-payment-amount-cell input {
-    grid-column: 2;
-    grid-row: 1;
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
@@ -3079,7 +3185,7 @@
   }
 
   .receipt-page .receipt-payment-amount-cell .receipt-pay-balance-button {
-    grid-column: 1;
+    grid-column: 2;
     grid-row: 1;
     justify-self: start;
     margin: 0;
@@ -3099,6 +3205,30 @@
 }
 
 @container rc-alloc (max-width: 560px) {
+  .receipt-page .rc-table tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Date"] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Due Date"] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Grand Total"] {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .receipt-page .rc-table tbody td[data-label="Balance"] {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
   .receipt-page .rc-table tbody td.receipt-payment-amount-cell {
     flex-wrap: wrap;
     gap: 8px;
