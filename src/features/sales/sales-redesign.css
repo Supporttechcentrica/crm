@@ -795,6 +795,15 @@
   grid-template-columns: minmax(200px, 0.8fr) minmax(0, 1.6fr);
   gap: 24px;
 }
+.sx-bill-to {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 10px;
+}
+.sx-bill-to > .sx-label {
+  margin-bottom: 0;
+}
 .sx-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -812,7 +821,41 @@
 }
 .sx-notes-text {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--sx-ink-2);
+  line-height: 1.6;
+}
+.sx-document-notes {
+  display: grid;
+}
+.sx-document-note {
+  min-width: 0;
+}
+.sx-document-note + .sx-document-note {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sx-line);
+}
+.sx-document-note .sx-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--sx-accent-strong);
+}
+.sx-document-note .sx-label::before {
+  width: 3px;
+  height: 13px;
+  flex: 0 0 3px;
+  border-radius: 99px;
+  background: var(--sx-accent);
+  content: "";
+}
+.sx-document-note .sx-notes-text {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--sx-radius-sm);
+  background: var(--sx-surface-2);
 }
 
 /* Totals */
@@ -2024,7 +2067,18 @@
 }
 
 .sx-view-receipts {
-  margin-top: 8px;
+  min-height: 34px;
+  margin-top: 0;
+  padding-inline: 11px;
+  border-color: color-mix(in srgb, var(--sx-accent) 32%, var(--sx-line));
+  color: var(--sx-accent-strong);
+  background: var(--sx-accent-soft);
+  font-size: 12px;
+}
+.sx-view-receipts:hover:not(:disabled) {
+  border-color: var(--sx-accent);
+  color: var(--sx-accent-strong);
+  background: color-mix(in srgb, var(--sx-accent) 12%, var(--sx-surface));
 }
 
 .invoice-list-page .invoice-amount {

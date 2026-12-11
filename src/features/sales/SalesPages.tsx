@@ -4578,9 +4578,12 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
                 {document.party_id && can("payment.view", permissions) ? (
                   <Link
                     className="sx-btn sx-btn-secondary sx-view-receipts"
+                    aria-label="View receipts for this customer"
                     to={`/money/receipts?party_id=${encodeURIComponent(document.party_id)}`}
                   >
-                    View Invoice
+                    <Icon name="file" />
+                    View receipts
+                    <Icon name="chevron-right" />
                   </Link>
                 ) : null}
               </div>
@@ -4735,18 +4738,18 @@ export function SalesDetailPage({ permissions, companyId, role }: Props) {
             </div>
           </div>
           {document.notes || document.terms ? (
-            <div className="sx-card">
+            <div className="sx-card sx-document-notes">
               {document.notes ? (
-                <div>
+                <section className="sx-document-note">
                   <span className="sx-label">Notes</span>
                   <p className="sx-notes-text">{document.notes}</p>
-                </div>
+                </section>
               ) : null}
               {document.terms ? (
-                <div>
+                <section className="sx-document-note">
                   <span className="sx-label">Terms and Conditions</span>
                   <p className="sx-notes-text">{document.terms}</p>
-                </div>
+                </section>
               ) : null}
             </div>
           ) : null}

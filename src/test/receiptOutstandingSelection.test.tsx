@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -236,6 +242,31 @@ describe("receipt outstanding invoice selection", () => {
     const total = screen.getByLabelText("Total Received");
     expect(total).not.toHaveAttribute("readonly");
     expect(total).toHaveAttribute("type", "number");
+  });
+
+  it("shows selected invoice numbers in the payment confirmation", async () => {
+    renderReceiptForm();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show customer options" }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Acme Retail" }));
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select invoice INV-001" }),
+    );
+    fireEvent.change(
+      screen.getByPlaceholderText("Transaction, UTR or cheque number"),
+      { target: { value: "UTR-001" } },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save Payment" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Confirm Payment",
+    });
+    expect(within(dialog).getByText("INV-001")).toBeVisible();
+    expect(within(dialog).queryByText("1 invoice")).not.toBeInTheDocument();
   });
 
   it("distributes a manually entered total in displayed invoice order", async () => {

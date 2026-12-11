@@ -2944,8 +2944,11 @@ export function ReceiptFormPage({
                 <dt>Invoices Selected</dt>
                 <dd>
                   {selectedInvoices.length > 0
-                    ? `${selectedInvoices.length} invoice${selectedInvoices.length === 1 ? "" : "s"}`
-                    : ""}
+                    ? selectedInvoices
+                        .map((invoice) => invoice.number.trim())
+                        .filter(Boolean)
+                        .join(", ") || "—"
+                    : "—"}
                 </dd>
               </div>
               <div className="rc-confirm-total">
