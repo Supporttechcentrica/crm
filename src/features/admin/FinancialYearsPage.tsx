@@ -133,15 +133,15 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
       <div className="financial-years-header">
         <div className="financial-years-intro">
           <span className="financial-years-eyebrow">Accounting period</span>
-          <h1 tabIndex={-1}>Financial years</h1>
+          <h1 tabIndex={-1}>Financial Years</h1>
           <p>Set up reporting periods and keep your books aligned.</p>
         </div>
         <div className="financial-years-count" aria-live="polite">
-          <span>Periods on record</span>
+          <span>Periods On Record</span>
           <strong>
             {loading
               ? "Loading years…"
-              : `${years.length} ${years.length === 1 ? "financial year" : "financial years"}`}
+              : `${years.length} ${years.length === 1 ? "Financial Year" : "Financial Years"}`}
           </strong>
         </div>
       </div>
@@ -154,7 +154,7 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
           <header className="financial-year-form-header">
             <div>
               <span>New period</span>
-              <h2>Create financial year</h2>
+              <h2>Create Financial Year</h2>
             </div>
             <p>Set the reporting dates and mark the active year.</p>
           </header>
@@ -264,7 +264,7 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
           ) : null}
           <div className="form-actions">
             <button type="submit" className="primary-button" disabled={busy}>
-              {busy ? "Creating…" : "Create financial year"}
+              {busy ? "Creating…" : "Create Financial Year"}
             </button>
           </div>
         </form>
@@ -281,7 +281,7 @@ export function FinancialYearsPage({ permissions, companyId }: Props) {
             <div>
               <span>Period register</span>
               <h2 id="financial-years-list-heading">
-                Existing financial years
+                Existing Financial Years
               </h2>
             </div>
           </header>

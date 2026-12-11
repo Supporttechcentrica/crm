@@ -17,7 +17,6 @@ import {
   getCompanyDataSource,
   type CreateCompanyInput,
 } from "../company/companyDataSource";
-import { DepositAccountSetup } from "./DepositAccountSetup";
 
 type Props = {
   permissions: Permission[];
@@ -78,9 +77,9 @@ const paymentDetailsFields: Array<{
   label: string;
 }> = [
     { key: "upi_id", label: "UPI ID" },
-    { key: "bank_name", label: "Bank Name" },
-    { key: "account_holder", label: "Account Holder" },
-    { key: "account_number", label: "Account Number" },
+    { key: "bank_name", label: "Bank name" },
+    { key: "account_holder", label: "Account name" },
+    { key: "account_number", label: "Account number" },
     { key: "ifsc", label: "IFSC" },
     { key: "branch", label: "Branch" },
   ];
@@ -215,14 +214,6 @@ export function CompanySettingsPage({
   const canView =
     can("company.view", permissions) || can("company.manage", permissions);
   const canManage = can("company.manage", permissions);
-  const canViewDepositSetup = permissions.some((permission) =>
-    [
-      "accounting.view",
-      "accounting.manage",
-      "payment.view",
-      "payment.manage",
-    ].includes(permission),
-  );
   const sessionToken = sessionStorage.getItem("finance-crm:token");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const requestKey = JSON.stringify([companyId, loadAttempt]);
@@ -559,10 +550,18 @@ export function CompanySettingsPage({
     setPaymentDetailsNotice("");
     setPaymentDetailsBusy(true);
     try {
-      await getCompanySettingsDataSource().updateSellerSettings(
-        companyId,
-        paymentDetailsInput(paymentDetails),
-      );
+      const settings =
+        await getCompanySettingsDataSource().updateSellerSettings(
+          companyId,
+          {
+            ...paymentDetailsInput(paymentDetails),
+            ...(sellerSettings?.upi_qr_code_path !== undefined
+              ? { upi_qr_code_path: sellerSettings.upi_qr_code_path }
+              : {}),
+          },
+        );
+      applySellerSettings(settings);
+      setPaymentDetails(toPaymentDetailsForm(settings));
       setPaymentDetailsNotice("Payment details saved.");
     } catch (error) {
       if (isAbortError(error)) return;
@@ -631,7 +630,7 @@ export function CompanySettingsPage({
             disabled={newCompanyBusy}
           >
             <span aria-hidden="true">{showNewCompanyForm ? "×" : "+"}</span>
-            {showNewCompanyForm ? "Cancel" : "Create company"}
+            {showNewCompanyForm ? "Cancel" : "Create Company"}
           </button>
         </div>
       </header>
@@ -644,13 +643,8 @@ export function CompanySettingsPage({
           <a href="#company-payment">
             <span>02</span>Payment details
           </a>
-          {canViewDepositSetup ? (
-            <a href="#company-deposit-accounts">
-              <span>03</span>Deposit accounts
-            </a>
-          ) : null}
           <a href="#company-branding">
-            <span>{canViewDepositSetup ? "04" : "03"}</span>Invoice Branding
+            <span>03</span>Invoice Branding
           </a>
         </nav>
       ) : null}
@@ -1061,18 +1055,6 @@ export function CompanySettingsPage({
             ) : null}
           </form>
 
-          {canViewDepositSetup ? (
-            <div
-              id="company-deposit-accounts"
-              className="company-deposit-wrapper"
-            >
-              <DepositAccountSetup
-                companyId={companyId}
-                permissions={permissions}
-              />
-            </div>
-          ) : null}
-
           <form
             id="company-branding"
             className="panel master-form company-logo-form"
@@ -1080,9 +1062,9 @@ export function CompanySettingsPage({
             <div className="company-settings-section-heading">
               <div>
                 <span className="company-settings-section-kicker">
-                  Customer-facing · {canViewDepositSetup ? "04" : "03"}
+                  Customer-facing · 03
                 </span>
-                <h2>Invoice branding</h2>
+                <h2>Invoice Branding</h2>
                 <p>Upload PNG, JPEG, GIF, or WebP images up to 5 MB.</p>
               </div>
             </div>
@@ -1128,7 +1110,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove company logo
+                    Remove Company Logo
                   </button>
                 ) : null}
                 {logoError ? (
@@ -1178,7 +1160,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove UPI QR code
+                    Remove UPI QR Code
                   </button>
                 ) : null}
                 {qrCodeError ? (
@@ -1233,7 +1215,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove signature
+                    Remove Signature
                   </button>
                 ) : null}
                 {signatureError ? (
@@ -1290,7 +1272,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove powered-by logo
+                    Remove Powered-by Logo
                   </button>
                 ) : null}
                 {poweredByLogoError ? (

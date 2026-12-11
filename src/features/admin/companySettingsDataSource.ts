@@ -159,7 +159,7 @@ export class RealCompanySettingsDataSource implements CompanySettingsDataSource 
       await apiRequest<unknown>("/api/v1/company/seller-settings", {
         scope: "company",
         companyId,
-        method: "PATCH",
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       }),
