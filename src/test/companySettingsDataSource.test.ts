@@ -137,7 +137,7 @@ describe("RealCompanySettingsDataSource", () => {
     ).rejects.toMatchObject({ status: 502, kind: "contract" });
   });
 
-  it("patches bank and UPI details through seller settings", async () => {
+  it("updates bank and UPI details through seller settings", async () => {
     const fetchMock = stubFetch(
       response(200, { data: { upi_id: "business@upi" } }),
     );
@@ -155,7 +155,7 @@ describe("RealCompanySettingsDataSource", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       "/api/v1/company/seller-settings",
     );
-    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("PATCH");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("PUT");
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({
         upi_id: "business@upi",

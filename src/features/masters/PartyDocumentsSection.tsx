@@ -97,10 +97,10 @@ function dateLabel(value?: string | null) {
   return Number.isNaN(date.getTime())
     ? value
     : new Intl.DateTimeFormat("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }).format(date);
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }).format(date);
 }
 
 function rupees(value?: string | number | null) {
@@ -279,7 +279,7 @@ export function PartyDocumentsSection({
       : party.type === "customer"
         ? can("sales.manage", permissions)
         : can("sales.manage", permissions) ||
-          can("purchase.manage", permissions);
+        can("purchase.manage", permissions);
   const canPay = can("payment.manage", permissions);
   const canDispute = canEdit || canManageTransaction;
   const canCancel = canManageTransaction;
@@ -638,15 +638,7 @@ export function PartyDocumentsSection({
           ) : documents.length === 0 ? (
             <div className="party-documents-empty">
               <strong>No documents yet. Upload the first bill.</strong>
-              {canUpload ? (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => openPanel({ kind: "upload" })}
-                >
-                  Upload document
-                </button>
-              ) : null}
+
             </div>
           ) : (
             <>
@@ -785,8 +777,8 @@ export function PartyDocumentsSection({
                                 View details
                               </button>
                               {document.linked_invoice_id &&
-                              party.type !== "vendor" &&
-                              canViewSales ? (
+                                party.type !== "vendor" &&
+                                canViewSales ? (
                                 <Link
                                   to={`/invoices/${encodeURIComponent(String(document.linked_invoice_id))}`}
                                 >
@@ -1680,7 +1672,7 @@ export function PartyDocumentsSection({
                       {entry.who ?? "System"} · {dateLabel(entry.when)}
                     </span>
                     {entry.old_value !== undefined ||
-                    entry.new_value !== undefined ? (
+                      entry.new_value !== undefined ? (
                       <small>
                         {String(entry.old_value ?? "—")} →{" "}
                         {String(entry.new_value ?? "—")}

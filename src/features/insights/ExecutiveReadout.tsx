@@ -11,7 +11,7 @@ import { CountUp, useHeroNumbersReady } from "./useInsightsMotion";
 
 const modeLabel = {
   comparative: "Compared with previous period",
-  snapshot: "Current period only",
+  snapshot: "Current Period Only",
   insufficient: "Insufficient data",
 } as const;
 
@@ -38,17 +38,17 @@ function DivergingBars({ drivers }: { drivers: Driver[] }) {
                 style={
                   driver.pct >= 0
                     ? {
-                        left: "50%",
-                        width: "50%",
-                        transform: `scaleX(${width / 50})`,
-                        transformOrigin: "left center",
-                      }
+                      left: "50%",
+                      width: "50%",
+                      transform: `scaleX(${width / 50})`,
+                      transformOrigin: "left center",
+                    }
                     : {
-                        left: "0%",
-                        width: "50%",
-                        transform: `scaleX(${width / 50})`,
-                        transformOrigin: "right center",
-                      }
+                      left: "0%",
+                      width: "50%",
+                      transform: `scaleX(${width / 50})`,
+                      transformOrigin: "right center",
+                    }
                 }
               />
             </span>
@@ -86,9 +86,9 @@ export function ExecutiveReadout({
     whileIndex < 0
       ? [readout.headline]
       : [
-          readout.headline.slice(0, whileIndex + 1),
-          readout.headline.slice(whileIndex + 2),
-        ];
+        readout.headline.slice(0, whileIndex + 1),
+        readout.headline.slice(whileIndex + 2),
+      ];
 
   return (
     <section className="ins-readout" aria-labelledby="ins-readout-title">
@@ -125,8 +125,8 @@ export function ExecutiveReadout({
                   {driver.currentText} <span>from {driver.previousText}</span>
                 </span>
                 {driver.to &&
-                driver.permission &&
-                can(driver.permission, permissions) ? (
+                  driver.permission &&
+                  can(driver.permission, permissions) ? (
                   <Link className="ins-link" to={driver.to}>
                     View records
                   </Link>
@@ -158,7 +158,7 @@ export function ExecutiveReadout({
         ) : (
           <dl className="ins-snapshot">
             <div>
-              <dt>Billed sales</dt>
+              <dt>Billed Sales</dt>
               <dd>
                 {model.billedSales.state === "ok" ? "Posted" : "Unavailable"}
               </dd>
@@ -170,7 +170,7 @@ export function ExecutiveReadout({
               </dd>
             </div>
             <div>
-              <dt>Overdue share</dt>
+              <dt>Overdue Share</dt>
               <dd>
                 {model.overdueShare
                   ? formatPercent(model.overdueShare.share * 100)

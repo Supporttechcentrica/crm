@@ -7,10 +7,10 @@ import {
 } from "./insightsModel";
 
 const presets: Array<{ value: PeriodPreset; label: string }> = [
-  { value: "month", label: "This month" },
-  { value: "quarter", label: "This quarter" },
-  { value: "financial-year", label: "Financial year" },
-  { value: "custom", label: "Custom range" },
+  { value: "month", label: "This Month" },
+  { value: "quarter", label: "This Quarter" },
+  { value: "financial-year", label: "Financial Year" },
+  { value: "custom", label: "Custom Range" },
 ];
 
 type Props = {
@@ -50,9 +50,9 @@ export function InsightsFilterBar({
   const context = model?.context;
   const generated = context?.generatedAt
     ? new Intl.DateTimeFormat("en-IN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date(context.generatedAt))
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(context.generatedAt))
     : undefined;
 
   return (
@@ -63,7 +63,7 @@ export function InsightsFilterBar({
     >
       <div className="ins-filters-row">
         <fieldset className="ins-presets">
-          <legend>Reporting period</legend>
+          <legend>Reporting Period</legend>
           <div role="group" aria-label="Reporting period">
             {presets.map((option) => (
               <button
@@ -87,7 +87,7 @@ export function InsightsFilterBar({
             className="ins-compare-value"
             title="The API compares each metric with the immediately preceding period of the same length. Prior-year and custom comparisons are not available."
           >
-            Previous period of equal length
+            Previous Period of Equal Length
           </span>
         </div>
 
@@ -97,7 +97,7 @@ export function InsightsFilterBar({
           onClick={onReset}
           disabled={!canReset || busy}
         >
-          Reset filters
+          Reset Filters
         </button>
       </div>
 

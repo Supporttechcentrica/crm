@@ -2,7 +2,6 @@ import { StrictMode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api/httpClient";
-import { DepositAccountSetup } from "../features/admin/DepositAccountSetup";
 import {
   type CompanyProfile,
   type CompanySellerSettings,
@@ -16,10 +15,6 @@ const companySettingsMocks = vi.hoisted(() => ({
   uploadSellerImage: vi.fn(),
   createCompany: vi.fn(),
   getGstStates: vi.fn(),
-  listPaymentAccounts: vi.fn(),
-  listPaymentMethods: vi.fn(),
-  createPaymentAccount: vi.fn(),
-  updatePaymentMethodDepositAccount: vi.fn(),
 }));
 
 vi.mock("../features/admin/companySettingsDataSource", () => ({
@@ -37,23 +32,6 @@ vi.mock("../features/company/companyDataSource", () => ({
       companySettingsMocks.createCompany(...args),
   }),
 }));
-vi.mock("../features/payments/paymentDataSource", () => ({
-  RealPaymentDataSource: class {
-    depositAccounts(...args: unknown[]) {
-      return companySettingsMocks.listPaymentAccounts(...args);
-    }
-    paymentMethods(...args: unknown[]) {
-      return companySettingsMocks.listPaymentMethods(...args);
-    }
-    createPaymentAccount(...args: unknown[]) {
-      return companySettingsMocks.createPaymentAccount(...args);
-    }
-    updatePaymentMethodDepositAccount(...args: unknown[]) {
-      return companySettingsMocks.updatePaymentMethodDepositAccount(...args);
-    }
-  },
-}));
-
 import { CompanySettingsPage } from "../features/admin/CompanySettingsPage";
 
 const initialProfile: CompanyProfile = {
@@ -74,6 +52,7 @@ const initialProfile: CompanyProfile = {
 const initialSellerSettings: CompanySellerSettings = {
   logo_data_uri: "data:image/webp;base64,bG9nbw==",
   upi_qr_code_data_uri: "data:image/jpeg;base64,cXI=",
+  upi_qr_code_path: "companies/1/upi.png",
   upi_id: "business@upi",
   bank_name: "Example Bank",
   account_holder: "Example Private Limited",
@@ -86,16 +65,7 @@ const gstStates = [
   { code: "29", name: "Karnataka" },
 ];
 
-function renderSettings(
-  permissions: Array<
-    | "company.view"
-    | "company.manage"
-    | "accounting.view"
-    | "accounting.manage"
-    | "payment.view"
-    | "payment.manage"
-  >,
-) {
+function renderSettings(permissions: Array<"company.view" | "company.manage">) {
   const onCompanyUpdated = vi.fn();
   const onCompanyCreated = vi.fn().mockResolvedValue(undefined);
   render(
@@ -124,56 +94,25 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(initialSellerSettings);
   companySettingsMocks.getGstStates.mockResolvedValue(gstStates);
-  companySettingsMocks.listPaymentAccounts.mockReset().mockResolvedValue([]);
-  companySettingsMocks.listPaymentMethods.mockReset().mockResolvedValue([]);
-  companySettingsMocks.createPaymentAccount
-    .mockReset()
-    .mockResolvedValue(undefined);
-  companySettingsMocks.updatePaymentMethodDepositAccount
-    .mockReset()
-    .mockResolvedValue(undefined);
 });
 
 describe("CompanySettingsPage", () => {
-  it("does not fetch deposit settings without a session token", () => {
-    sessionStorage.removeItem("finance-crm:token");
-
-    render(
-      <DepositAccountSetup
-        companyId="company-1"
-        permissions={["accounting.view", "payment.manage"]}
-      />,
+  it("does not render a deposit accounts section", async () => {
+    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
+    companySettingsMocks.getSellerSettings.mockResolvedValue(
+      initialSellerSettings,
     );
+    companySettingsMocks.getGstStates.mockResolvedValue(gstStates);
 
-    expect(companySettingsMocks.listPaymentAccounts).not.toHaveBeenCalled();
-    expect(companySettingsMocks.listPaymentMethods).not.toHaveBeenCalled();
-  });
+    renderSettings(["company.view", "company.manage"]);
 
-  it("starts one deposit settings load after StrictMode effect cleanup", async () => {
-    render(
-      <StrictMode>
-        <DepositAccountSetup
-          companyId="company-1"
-          permissions={["accounting.view", "payment.manage"]}
-        />
-      </StrictMode>,
-    );
-
+    await screen.findByRole("heading", { name: "Invoice branding" });
     expect(
-      await screen.findByText(/No eligible accounts yet/),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Receipt deposit accounts" }),
+    ).not.toBeInTheDocument();
     expect(
-      await screen.findByText("No active payment methods are available."),
-    ).toBeInTheDocument();
-    expect(companySettingsMocks.listPaymentAccounts).toHaveBeenCalledTimes(1);
-    expect(companySettingsMocks.listPaymentMethods).toHaveBeenCalledTimes(1);
-
-    const [, accountSignal] =
-      companySettingsMocks.listPaymentAccounts.mock.calls[0] ?? [];
-    const [, methodSignal] =
-      companySettingsMocks.listPaymentMethods.mock.calls[0] ?? [];
-    expect(accountSignal).toBe(methodSignal);
-    expect(accountSignal).toMatchObject({ aborted: false });
+      screen.queryByRole("link", { name: /Deposit accounts/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not load company settings without a session token", () => {
@@ -480,74 +419,6 @@ describe("CompanySettingsPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("creates an eligible ledger and assigns it as a payment method default", async () => {
-    const account = {
-      id: 51,
-      code: "BANK-01",
-      name: "Operating Bank",
-      type: "asset",
-      is_active: true,
-      is_group: false,
-      is_payment_account: true,
-    };
-    companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
-    companySettingsMocks.getSellerSettings.mockResolvedValue(
-      initialSellerSettings,
-    );
-    companySettingsMocks.listPaymentAccounts
-      .mockResolvedValueOnce([])
-      .mockResolvedValue([account]);
-    companySettingsMocks.listPaymentMethods.mockResolvedValue([
-      {
-        id: 12,
-        name: "Bank Transfer",
-        value: "bank_transfer",
-        is_active: true,
-        deposit_account_id: null,
-        deposit_account: null,
-      },
-    ]);
-
-    renderSettings([
-      "company.view",
-      "company.manage",
-      "accounting.view",
-      "accounting.manage",
-      "payment.view",
-      "payment.manage",
-    ]);
-
-    fireEvent.change(await screen.findByLabelText("Account code"), {
-      target: { value: "BANK-01" },
-    });
-    fireEvent.change(screen.getByLabelText("Account name"), {
-      target: { value: "Operating Bank" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Create deposit account" }),
-    );
-
-    await waitFor(() => {
-      expect(companySettingsMocks.createPaymentAccount).toHaveBeenCalledWith(
-        "company-1",
-        { code: "BANK-01", name: "Operating Bank" },
-      );
-    });
-    expect(
-      await screen.findByRole("option", { name: "BANK-01 — Operating Bank" }),
-    ).toBeInTheDocument();
-
-    fireEvent.change(
-      await screen.findByLabelText("Default deposit account for Bank Transfer"),
-      { target: { value: "51" } },
-    );
-    await waitFor(() => {
-      expect(
-        companySettingsMocks.updatePaymentMethodDepositAccount,
-      ).toHaveBeenCalledWith("company-1", 12, 51);
-    });
-  });
-
   it("saves UPI and bank details through seller settings", async () => {
     companySettingsMocks.getProfile.mockResolvedValue(initialProfile);
     companySettingsMocks.getSellerSettings.mockResolvedValue(
@@ -559,11 +430,17 @@ describe("CompanySettingsPage", () => {
     expect(await screen.findByLabelText("Bank name")).toHaveValue(
       "Example Bank",
     );
+    expect(await screen.findByLabelText("Account name")).toHaveValue(
+      "Example Private Limited",
+    );
     fireEvent.change(screen.getByLabelText("UPI ID"), {
       target: { value: "finance@upi" },
     });
     fireEvent.change(screen.getByLabelText("Bank name"), {
       target: { value: "Updated Bank" },
+    });
+    fireEvent.change(screen.getByLabelText("Account name"), {
+      target: { value: "Updated Account Holder" },
     });
     fireEvent.change(screen.getByLabelText("Account number"), {
       target: { value: "0000456789" },
@@ -584,10 +461,11 @@ describe("CompanySettingsPage", () => {
         {
           upi_id: "finance@upi",
           bank_name: "Updated Bank",
-          account_holder: "Example Private Limited",
+          account_holder: "Updated Account Holder",
           account_number: "0000456789",
           ifsc: "EXAM0001234",
           branch: null,
+          upi_qr_code_path: "companies/1/upi.png",
         },
       );
     });

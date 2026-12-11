@@ -290,7 +290,7 @@ Company membership and role permissions are checked from the database for each r
 Company basics are available through `GET/PATCH /company`. GST document configuration also uses:
 
 - `GET /company/seller-settings`
-- `PATCH /company/seller-settings`
+- `PUT/PATCH /company/seller-settings`
 
 The seller-settings payload includes:
 
@@ -324,6 +324,8 @@ The seller-settings payload includes:
 }
 ```
 
+The Company Settings Payment details form maps Account name to `account_holder`, Account number to `account_number`, Bank name to `bank_name`, IFSC to `ifsc`, Branch to `branch`, and UPI ID to `upi_id`. It updates these values with `PUT /company/seller-settings`; the UPI QR image is uploaded or removed separately, and its existing path is retained when saving bank details.
+
 For seller-image previews, fetch `GET /company/seller-settings` and use `logo_data_uri`, `signature_data_uri`, `upi_qr_code_data_uri`, and `powered_by_logo_data_uri` as the image `src` values. These base64 data URLs are embedded in the JSON response, so the browser does not need to fetch images from the backend origin; they are `null` when the configured file is missing or invalid. Do not use the corresponding `*_path` values as browser image sources when rendering across origins. The company logo is not legal-entity-specific; invoice PDFs omit it when the document's legal entity has no entity logo. The single-entity compatibility exception is not implemented and awaits approval.
 
 Upload seller images with `POST /company/seller-settings/images` using `multipart/form-data` fields `image_type` (`logo`, `signature`, `upi_qr_code`, or `powered_by_logo`) and `image` (the file). The endpoint requires `company.manage`, stores the image under the selected company's public storage directory, updates that setting, and returns the complete seller-settings payload under `data`, including the corresponding data URI. Uploads accept JPEG, PNG, GIF, and WebP images up to 5 MB; SVG and other file types are rejected. The generated `*_path` remains the persisted setting value; use its `*_data_uri` for browser previews and client-generated PDFs.
@@ -332,7 +334,7 @@ For path-based updates, image paths must be relative to `companies/{companyId}/.
 
 Download invoice PDFs and CSV/XLSX/Tally exports through the documented authenticated sales/purchase PDF and data-exchange API endpoints. These endpoints return the file directly; the frontend should not rely on generic local-storage URLs for file downloads.
 
-`PATCH /company/seller-settings` accepts `logo_path`, `signature_stamp_path`, `upi_id`, `bank_name`, `account_holder`, `account_number`, `ifsc`, `branch`, `upi_qr_code_path`, `default_notes`, `default_terms`, `watermark_text`, `powered_by_logo_path`, and `powered_by_url`. These are optional nullable strings except `powered_by_url`, which must be an HTTP/HTTPS URL of at most 255 characters with no embedded credentials. Path fields are validated against the selected company and existing file. Use the image upload endpoint for multipart file uploads. Company create/update and registration use the same path convention, with newly registered/created company paths checked against the server-assigned company ID.
+`PUT/PATCH /company/seller-settings` accepts `logo_path`, `signature_stamp_path`, `upi_id`, `bank_name`, `account_holder`, `account_number`, `ifsc`, `branch`, `upi_qr_code_path`, `default_notes`, `default_terms`, `watermark_text`, `powered_by_logo_path`, and `powered_by_url`. These are optional nullable strings except `powered_by_url`, which must be an HTTP/HTTPS URL of at most 255 characters with no embedded credentials. Path fields are validated against the selected company and existing file. Use the image upload endpoint for multipart file uploads. Company create/update and registration use the same path convention, with newly registered/created company paths checked against the server-assigned company ID.
 
 Company create/update accepts `company_code`, `pan`, and `website` as well as the profile and banking fields listed in the foundation table. `company_code` is profile metadata and is not included in the document-number formats.
 

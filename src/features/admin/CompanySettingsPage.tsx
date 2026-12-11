@@ -17,7 +17,6 @@ import {
   getCompanyDataSource,
   type CreateCompanyInput,
 } from "../company/companyDataSource";
-import { DepositAccountSetup } from "./DepositAccountSetup";
 
 type Props = {
   permissions: Permission[];
@@ -60,45 +59,45 @@ const profileFields: Array<{
   label: string;
   required?: boolean;
 }> = [
-  { key: "legal_name", label: "Legal name", required: true },
-  { key: "trade_name", label: "Company name / trade name" },
-  { key: "gstin", label: "GSTIN" },
-  { key: "pan", label: "PAN" },
-  { key: "company_code", label: "Invoice company code" },
-  { key: "website", label: "Website" },
-  { key: "email", label: "Email" },
-  { key: "phone", label: "Phone" },
-  { key: "address", label: "Address" },
-  { key: "state_code", label: "State" },
-  { key: "postal_code", label: "Postal code" },
-  { key: "currency", label: "Currency" },
-];
+    { key: "legal_name", label: "Legal Name", required: true },
+    { key: "trade_name", label: "Company Name / trade Name" },
+    { key: "gstin", label: "GSTIN" },
+    { key: "pan", label: "PAN" },
+    { key: "company_code", label: "Invoice Company Code" },
+    { key: "website", label: "Website" },
+    { key: "email", label: "Email" },
+    { key: "phone", label: "Phone" },
+    { key: "address", label: "Address" },
+    { key: "state_code", label: "State" },
+    { key: "postal_code", label: "Postal code" },
+    { key: "currency", label: "Currency" },
+  ];
 const paymentDetailsFields: Array<{
   key: keyof PaymentDetailsForm;
   label: string;
 }> = [
-  { key: "upi_id", label: "UPI ID" },
-  { key: "bank_name", label: "Bank name" },
-  { key: "account_holder", label: "Account holder" },
-  { key: "account_number", label: "Account number" },
-  { key: "ifsc", label: "IFSC" },
-  { key: "branch", label: "Branch" },
-];
+    { key: "upi_id", label: "UPI ID" },
+    { key: "bank_name", label: "Bank name" },
+    { key: "account_holder", label: "Account name" },
+    { key: "account_number", label: "Account number" },
+    { key: "ifsc", label: "IFSC" },
+    { key: "branch", label: "Branch" },
+  ];
 const companyCreateFields: Array<{
   key: keyof CompanyCreateForm;
   label: string;
   required?: boolean;
 }> = [
-  { key: "legal_name", label: "Legal name", required: true },
-  { key: "trade_name", label: "Company name / trade name" },
-  { key: "gstin", label: "GSTIN" },
-  { key: "email", label: "Email" },
-  { key: "phone", label: "Phone" },
-  { key: "address", label: "Address" },
-  { key: "state_code", label: "State" },
-  { key: "postal_code", label: "Postal code" },
-  { key: "currency", label: "Currency" },
-];
+    { key: "legal_name", label: "Legal name", required: true },
+    { key: "trade_name", label: "Company name / trade name" },
+    { key: "gstin", label: "GSTIN" },
+    { key: "email", label: "Email" },
+    { key: "phone", label: "Phone" },
+    { key: "address", label: "Address" },
+    { key: "state_code", label: "State" },
+    { key: "postal_code", label: "Postal code" },
+    { key: "currency", label: "Currency" },
+  ];
 
 function emptyProfile(): ProfileForm {
   return Object.fromEntries(
@@ -215,14 +214,6 @@ export function CompanySettingsPage({
   const canView =
     can("company.view", permissions) || can("company.manage", permissions);
   const canManage = can("company.manage", permissions);
-  const canViewDepositSetup = permissions.some((permission) =>
-    [
-      "accounting.view",
-      "accounting.manage",
-      "payment.view",
-      "payment.manage",
-    ].includes(permission),
-  );
   const sessionToken = sessionStorage.getItem("finance-crm:token");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const requestKey = JSON.stringify([companyId, loadAttempt]);
@@ -559,10 +550,18 @@ export function CompanySettingsPage({
     setPaymentDetailsNotice("");
     setPaymentDetailsBusy(true);
     try {
-      await getCompanySettingsDataSource().updateSellerSettings(
-        companyId,
-        paymentDetailsInput(paymentDetails),
-      );
+      const settings =
+        await getCompanySettingsDataSource().updateSellerSettings(
+          companyId,
+          {
+            ...paymentDetailsInput(paymentDetails),
+            ...(sellerSettings?.upi_qr_code_path !== undefined
+              ? { upi_qr_code_path: sellerSettings.upi_qr_code_path }
+              : {}),
+          },
+        );
+      applySellerSettings(settings);
+      setPaymentDetails(toPaymentDetailsForm(settings));
       setPaymentDetailsNotice("Payment details saved.");
     } catch (error) {
       if (isAbortError(error)) return;
@@ -602,7 +601,7 @@ export function CompanySettingsPage({
           <span className="company-settings-hero-kicker">
             Workspace control room
           </span>
-          <h1 tabIndex={-1}>Company settings</h1>
+          <h1 tabIndex={-1}>Company Details</h1>
           <p>
             Shape your business identity, payment details, and customer-facing
             invoices.
@@ -631,7 +630,7 @@ export function CompanySettingsPage({
             disabled={newCompanyBusy}
           >
             <span aria-hidden="true">{showNewCompanyForm ? "×" : "+"}</span>
-            {showNewCompanyForm ? "Cancel" : "Create company"}
+            {showNewCompanyForm ? "Cancel" : "Create Company"}
           </button>
         </div>
       </header>
@@ -644,13 +643,8 @@ export function CompanySettingsPage({
           <a href="#company-payment">
             <span>02</span>Payment details
           </a>
-          {canViewDepositSetup ? (
-            <a href="#company-deposit-accounts">
-              <span>03</span>Deposit accounts
-            </a>
-          ) : null}
           <a href="#company-branding">
-            <span>{canViewDepositSetup ? "04" : "03"}</span>Invoice branding
+            <span>03</span>Invoice Branding
           </a>
         </nav>
       ) : null}
@@ -884,9 +878,9 @@ export function CompanySettingsPage({
                     >
                       <option value="">Select a state</option>
                       {form.state_code &&
-                      !states.some(
-                        (state) => state.code === form.state_code,
-                      ) ? (
+                        !states.some(
+                          (state) => state.code === form.state_code,
+                        ) ? (
                         <option value={form.state_code}>
                           Unknown state code ({form.state_code})
                         </option>
@@ -914,10 +908,10 @@ export function CompanySettingsPage({
                       onBlur={
                         key === "website"
                           ? () =>
-                              setForm((current) => ({
-                                ...current,
-                                website: normalizeWebsite(current.website),
-                              }))
+                            setForm((current) => ({
+                              ...current,
+                              website: normalizeWebsite(current.website),
+                            }))
                           : undefined
                       }
                       placeholder={
@@ -978,14 +972,14 @@ export function CompanySettingsPage({
             {canManage ? (
               <div className="form-actions">
                 <span className="company-dirty-indicator">
-                  {profileDirty ? "Unsaved changes" : "No unsaved changes"}
+                  {profileDirty ? "Unsaved changes" : "No Unsaved Changes"}
                 </span>
                 <button
                   type="submit"
                   className="primary-button"
                   disabled={profileBusy}
                 >
-                  {profileBusy ? "Saving…" : "Save company details"}
+                  {profileBusy ? "Saving…" : "Save Company Details"}
                 </button>
               </div>
             ) : null}
@@ -1027,10 +1021,10 @@ export function CompanySettingsPage({
                     onBlur={
                       key === "ifsc"
                         ? () =>
-                            setPaymentDetails((current) => ({
-                              ...current,
-                              ifsc: current.ifsc.trim().toUpperCase(),
-                            }))
+                          setPaymentDetails((current) => ({
+                            ...current,
+                            ifsc: current.ifsc.trim().toUpperCase(),
+                          }))
                         : undefined
                     }
                     disabled={!canManage || paymentDetailsBusy}
@@ -1061,18 +1055,6 @@ export function CompanySettingsPage({
             ) : null}
           </form>
 
-          {canViewDepositSetup ? (
-            <div
-              id="company-deposit-accounts"
-              className="company-deposit-wrapper"
-            >
-              <DepositAccountSetup
-                companyId={companyId}
-                permissions={permissions}
-              />
-            </div>
-          ) : null}
-
           <form
             id="company-branding"
             className="panel master-form company-logo-form"
@@ -1080,9 +1062,9 @@ export function CompanySettingsPage({
             <div className="company-settings-section-heading">
               <div>
                 <span className="company-settings-section-kicker">
-                  Customer-facing · {canViewDepositSetup ? "04" : "03"}
+                  Customer-facing · 03
                 </span>
-                <h2>Invoice branding</h2>
+                <h2>Invoice Branding</h2>
                 <p>Upload PNG, JPEG, GIF, or WebP images up to 5 MB.</p>
               </div>
             </div>
@@ -1128,7 +1110,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove company logo
+                    Remove Company Logo
                   </button>
                 ) : null}
                 {logoError ? (
@@ -1166,7 +1148,7 @@ export function CompanySettingsPage({
                   disabled={!canManage || brandingBusy}
                 />
                 {(sellerSettings?.upi_qr_code_path || qrPreview) &&
-                canManage ? (
+                  canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
@@ -1178,7 +1160,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove UPI QR code
+                    Remove UPI QR Code
                   </button>
                 ) : null}
                 {qrCodeError ? (
@@ -1221,7 +1203,7 @@ export function CompanySettingsPage({
                   disabled={!canManage || brandingBusy}
                 />
                 {(sellerSettings?.signature_stamp_path || signaturePreview) &&
-                canManage ? (
+                  canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
@@ -1233,7 +1215,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove signature
+                    Remove Signature
                   </button>
                 ) : null}
                 {signatureError ? (
@@ -1254,7 +1236,7 @@ export function CompanySettingsPage({
                   )}
                 </div>
                 {sellerSettings?.powered_by_logo_data_uri &&
-                !poweredByLogoPreview ? (
+                  !poweredByLogoPreview ? (
                   <small className="field-error" role="alert">
                     The powered-by logo data URI is not a supported image.
                   </small>
@@ -1278,7 +1260,7 @@ export function CompanySettingsPage({
                 />
                 {(sellerSettings?.powered_by_logo_path ||
                   poweredByLogoPreview) &&
-                canManage ? (
+                  canManage ? (
                   <button
                     type="button"
                     className="secondary-button"
@@ -1290,7 +1272,7 @@ export function CompanySettingsPage({
                     }
                     disabled={brandingBusy}
                   >
-                    Remove powered-by logo
+                    Remove Powered-by Logo
                   </button>
                 ) : null}
                 {poweredByLogoError ? (
