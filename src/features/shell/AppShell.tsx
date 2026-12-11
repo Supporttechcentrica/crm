@@ -72,15 +72,15 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         permission: "payment.view",
       },
       ...(import.meta.env.DEV &&
-      import.meta.env.VITE_ENABLE_ACCOUNTING_PREVIEW === "true"
+        import.meta.env.VITE_ENABLE_ACCOUNTING_PREVIEW === "true"
         ? [
-            {
-              label: "Payments",
-              to: "/accounting",
-              icon: "payments",
-              permission: "accounting.view" as Permission,
-            },
-          ]
+          {
+            label: "Payments",
+            to: "/accounting",
+            icon: "payments",
+            permission: "accounting.view" as Permission,
+          },
+        ]
         : []),
     ],
   },
@@ -88,7 +88,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "Payments",
     items: [
       {
-        label: "Journal vouchers",
+        label: "Journal Vouchers",
         to: "/accounting/journals",
         icon: "journal",
         permission: "accounting.view",
@@ -121,13 +121,13 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         permission: "party.view",
       },
       {
-        label: "Tax rates",
+        label: "Tax Rates",
         to: "/masters/reference-data",
         icon: "tax",
         anyOf: ["master.view", "master.manage"],
       },
       {
-        label: "Import and export",
+        label: "Import and Export",
         to: "/masters/data-exchange",
         icon: "exchange",
         anyOf: ["data_exchange.view", "data_exchange.manage"],
@@ -144,13 +144,13 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
         permission: "members.view",
       },
       {
-        label: "Financial years",
+        label: "Financial Years",
         to: "/admin/financial-years",
         icon: "calendar",
         anyOf: ["financial_year.view", "financial_year.manage"],
       },
       {
-        label: "Company settings",
+        label: "Change Company ",
         to: "/admin/company-settings",
         anyOf: ["company.view", "company.manage"],
         icon: "company",
@@ -319,8 +319,8 @@ const pageDetails: Record<
     group: "Masters",
   },
   "/masters/vendors": {
-    title: "Vendors",
-    description: "Simplify vendor management and financial transactions.",
+    title: "Vendor Management & Payables",
+    description: "Manage vendors, track purchases, monitor outstanding payables, and streamline vendor transactions from one place.",
     group: "Masters",
   },
   "/masters/vendors/new": {
@@ -488,62 +488,62 @@ export function AppShell({
   const page =
     (isCancelledInvoicesPage
       ? {
-          title: "Cancelled Invoices",
-          description: "Review invoices that have been cancelled.",
-          group: "Sales",
-        }
+        title: "Cancelled Invoices",
+        description: "Review invoices that have been cancelled.",
+        group: "Sales",
+      }
       : pageDetails[location.pathname]) ??
     (location.pathname.startsWith("/money/receipts/")
       ? {
-          title: location.pathname.endsWith("/new")
-            ? "Record Payment"
-            : "Receipt",
-          description: "Record or review a customer receipt.",
-          group: "Money",
-        }
+        title: location.pathname.endsWith("/new")
+          ? "Record Payment"
+          : "Receipt",
+        description: "Record or review a customer receipt.",
+        group: "Money",
+      }
       : location.pathname.startsWith("/accounting/journals/")
         ? {
-            title: location.pathname.endsWith("/edit")
-              ? "Edit journal voucher"
-              : "Journal voucher",
-            description: "",
-            group: "Payments",
-            showShellHeading: false,
-          }
+          title: location.pathname.endsWith("/edit")
+            ? "Edit journal voucher"
+            : "Journal voucher",
+          description: "",
+          group: "Payments",
+          showShellHeading: false,
+        }
         : location.pathname.startsWith("/invoices/")
           ? {
-              title: location.pathname.endsWith("/edit")
-                ? "Edit Invoice"
-                : "Invoice",
-              description:
-                "Review or update a customer invoice or sales document.",
-              group: "Sales",
-            }
+            title: location.pathname.endsWith("/edit")
+              ? "Edit Invoice"
+              : "Invoice",
+            description:
+              "Review or update a customer invoice or sales document.",
+            group: "Sales",
+          }
           : location.pathname === "/masters/parties/new"
             ? {
-                title: "New Party",
-                description: "Add customer or vendor details.",
+              title: "New Party",
+              description: "Add customer or vendor details.",
+              group: "Masters",
+            }
+            : location.pathname.startsWith("/masters/parties/") &&
+              location.pathname.endsWith("/edit")
+              ? {
+                title: "Edit Party",
+                description: "Update customer or vendor details.",
                 group: "Masters",
               }
-            : location.pathname.startsWith("/masters/parties/") &&
-                location.pathname.endsWith("/edit")
-              ? {
-                  title: "Edit Party",
-                  description: "Update customer or vendor details.",
-                  group: "Masters",
-                }
               : location.pathname.startsWith("/masters/parties/")
                 ? {
-                    title: "Party Details",
-                    description: "View customer or vendor master details.",
-                    group: "Masters",
-                  }
+                  title: "Party Details",
+                  description: "View customer or vendor master details.",
+                  group: "Masters",
+                }
                 : {
-                    title: "Page not found",
-                    description:
-                      "We could not find this page in the finance workspace.",
-                    group: "Workspace",
-                  });
+                  title: "Page not found",
+                  description:
+                    "We could not find this page in the finance workspace.",
+                  group: "Workspace",
+                });
   const invoiceListPage =
     location.pathname === "/invoices" && !isCancelledInvoicesPage;
   const invoiceBuilderPage =
@@ -700,7 +700,7 @@ export function AppShell({
                     item.to === "/invoices?view=cancelled"
                       ? isCancelledInvoicesPage
                       : location.pathname === "/invoices" &&
-                        !isCancelledInvoicesPage;
+                      !isCancelledInvoicesPage;
                   const linkContents = (
                     <>
                       <span className="nav-icon" aria-hidden="true">
@@ -766,7 +766,7 @@ export function AppShell({
               <NavIcon name="signOut" />
             </span>
             {!iconOnly ? (
-              <span className="nav-link-label">Sign out</span>
+              <span className="nav-link-label">Sign Out</span>
             ) : null}
           </button>
         </nav>
@@ -864,7 +864,7 @@ export function AppShell({
         ) : null}
 
         {!import.meta.env.PROD &&
-        import.meta.env.VITE_USE_MOCK_API === "true" ? (
+          import.meta.env.VITE_USE_MOCK_API === "true" ? (
           <div className="prototype-banner" role="status">
             <div className="prototype-banner-copy">
               <span aria-hidden="true">ⓘ</span>

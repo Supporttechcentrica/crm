@@ -325,7 +325,7 @@ describe("Party page edge states", () => {
     await user.click(screen.getByRole("button", { name: "New Customer" }));
 
     const drawer = await screen.findByRole("dialog", {
-      name: "Create customer",
+      name: "Create Customer",
     });
     expect(drawer).toBeVisible();
     expect(screen.getByRole("button", { name: "New Customer" })).toBeVisible();
@@ -340,7 +340,7 @@ describe("Party page edge states", () => {
       await screen.findByText("Customer created successfully."),
     ).toBeVisible();
     expect(
-      screen.queryByRole("dialog", { name: "Create customer" }),
+      screen.queryByRole("dialog", { name: "Create Customer" }),
     ).not.toBeInTheDocument();
     expect(sourceMocks.list).toHaveBeenCalledTimes(2);
   });
@@ -367,7 +367,7 @@ describe("Party page edge states", () => {
     await user.click(screen.getByRole("button", { name: "New Vendor" }));
 
     const drawer = await screen.findByRole("dialog", {
-      name: "Create vendor",
+      name: "Create Vendor",
     });
     expect(drawer).toBeVisible();
     expect(screen.getByRole("button", { name: "New Vendor" })).toBeVisible();
@@ -379,7 +379,7 @@ describe("Party page edge states", () => {
       await screen.findByText("Vendor created successfully."),
     ).toBeVisible();
     expect(
-      screen.queryByRole("dialog", { name: "Create vendor" }),
+      screen.queryByRole("dialog", { name: "Create Vendor" }),
     ).not.toBeInTheDocument();
     expect(sourceMocks.list).toHaveBeenCalledTimes(2);
   });

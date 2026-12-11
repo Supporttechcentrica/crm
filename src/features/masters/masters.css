@@ -3418,6 +3418,26 @@
   --customer-step-accent: #059669;
   --customer-step-number-color: #065f46;
 }
+.party-form-page.is-create-form .party-form-section {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.party-form-page.is-create-form .party-section-heading {
+  min-width: 0;
+  width: 100%;
+  border-left: 3px solid var(--customer-step-accent);
+  padding: 2px 0 2px 12px;
+}
+.party-form-page.is-create-form .party-fields-grid,
+.party-form-page.is-create-form .party-address-columns {
+  width: 100%;
+}
+.party-form-page.is-create-form .party-gst-feedback,
+.party-form-page.is-create-form .party-gst-error,
+.party-form-page.is-create-form .party-tax-note {
+  grid-column: 1;
+}
 :root[data-theme="dark"]
   .party-form-page.is-create-form
   .party-form-section[aria-labelledby="party-tax-heading"] {

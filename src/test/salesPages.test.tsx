@@ -633,7 +633,7 @@ describe("sales screens", () => {
       await screen.findByRole("button", { name: "Create customer" }),
     );
     const drawer = await screen.findByRole("dialog", {
-      name: "Create customer",
+      name: "Create Customer",
     });
     expect(drawer).toBeVisible();
     expect(
@@ -656,7 +656,7 @@ describe("sales screens", () => {
       }),
     );
     expect(
-      screen.queryByRole("dialog", { name: "Create customer" }),
+      screen.queryByRole("dialog", { name: "Create Customer" }),
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText("Party")).toHaveValue("New customer");
     expect(screen.getByLabelText("Place of supply")).toHaveValue("27");
