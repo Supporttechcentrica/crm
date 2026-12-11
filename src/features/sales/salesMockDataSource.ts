@@ -124,6 +124,20 @@ export class MockSalesDataSource implements SalesDataSource {
     if (!found) throw new Error("404");
     return found;
   }
+  async previewTds(): Promise<never> {
+    throw new ApiError({
+      status: 501,
+      kind: "contract",
+      message: "TDS preview is unavailable in sales mock mode.",
+    });
+  }
+  async previewTcs(): Promise<never> {
+    throw new ApiError({
+      status: 501,
+      kind: "contract",
+      message: "TCS preview is unavailable in sales mock mode.",
+    });
+  }
   async create(
     _companyId: string,
     input: SalesCreateInput,

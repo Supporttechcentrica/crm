@@ -10,6 +10,8 @@ import {
   salesDocumentSchema,
   shareSchema,
   shareCursorSchema,
+  salesTcsPreviewSchema,
+  salesTdsPreviewSchema,
   warehouseSchema,
   salesVariantSchema,
 } from "./salesSchemas";
@@ -133,6 +135,8 @@ export type SalesCreateInput = SalesCreateCommon &
     | {
         document_type: "sales_invoice";
         copy_label: string;
+        tds_rate_id?: string;
+        tcs_rate_id?: string;
         lines: SalesManualLineInput[];
       }
     | {
@@ -155,6 +159,21 @@ export type SalesCreateInput = SalesCreateCommon &
       }
   );
 
+export type SalesTdsPreviewInput = Pick<
+  SalesCreateCommon,
+  "document_date" | "supply_category"
+> & {
+  tds_rate_id: string;
+  lines: SalesManualLineInput[];
+  addons: [];
+};
+export type SalesTdsPreview = z.infer<typeof salesTdsPreviewSchema>;
+export type SalesTcsPreviewInput = Pick<SalesCreateCommon, "document_date"> & {
+  tcs_rate_id: string;
+  lines: SalesManualLineInput[];
+};
+export type SalesTcsPreview = z.infer<typeof salesTcsPreviewSchema>;
+
 type SalesUpdateLineInput = SalesManualLineInput | CatalogLineInput;
 
 export type SalesUpdateInput = Partial<
@@ -162,6 +181,8 @@ export type SalesUpdateInput = Partial<
 > & {
   copy_label?: string;
   copy_type?: "original" | "duplicate" | "triplicate";
+  tds_rate_id?: string;
+  tcs_rate_id?: string | null;
   lines?: SalesUpdateLineInput[];
 };
 
@@ -181,6 +202,16 @@ export interface SalesDataSource {
     input: SalesCreateInput,
     idempotencyKey: string,
   ): Promise<SalesDocument>;
+  previewTds(
+    companyId: string,
+    input: SalesTdsPreviewInput,
+    signal?: AbortSignal,
+  ): Promise<SalesTdsPreview>;
+  previewTcs(
+    companyId: string,
+    input: SalesTcsPreviewInput,
+    signal?: AbortSignal,
+  ): Promise<SalesTcsPreview>;
   update(
     companyId: string,
     id: string,
@@ -338,6 +369,44 @@ export class RealSalesDataSource implements SalesDataSource {
       salesDocumentSchema,
       response,
       "The server returned a malformed sales document.",
+    );
+  }
+  async previewTds(
+    companyId: string,
+    input: SalesTdsPreviewInput,
+    signal?: AbortSignal,
+  ) {
+    const response = await apiRequest<unknown>("/api/v1/sales/tds-preview", {
+      scope: "company",
+      companyId,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    });
+    return unwrap(
+      salesTdsPreviewSchema,
+      response,
+      "The server returned a malformed TDS preview.",
+    );
+  }
+  async previewTcs(
+    companyId: string,
+    input: SalesTcsPreviewInput,
+    signal?: AbortSignal,
+  ) {
+    const response = await apiRequest<unknown>("/api/v1/sales/tcs-preview", {
+      scope: "company",
+      companyId,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    });
+    return unwrap(
+      salesTcsPreviewSchema,
+      response,
+      "The server returned a malformed TCS preview.",
     );
   }
   async update(companyId: string, id: string, input: SalesUpdateInput) {

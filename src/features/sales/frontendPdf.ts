@@ -726,6 +726,23 @@ export async function buildFrontendDocumentPdfHtml(
     document.taxable_amount ??
     document.subtotal ??
     (type === "tax_invoice" ? "" : "0.00");
+  const tdsAmount =
+    totals.tds_amount ??
+    totals.tds_total ??
+    document.tds_total ??
+    document.tds_amount;
+  const hasTdsAmount =
+    (typeof tdsAmount === "string" || typeof tdsAmount === "number") &&
+    String(tdsAmount).trim() !== "" &&
+    compareMoney(String(tdsAmount), "0.00") !== 0;
+  const tcsAmount =
+    totals.tcs_amount ??
+    totals.tcs_total ??
+    document.tcs_total ??
+    document.tcs_amount;
+  const hasTcsAmount =
+    (typeof tcsAmount === "string" || typeof tcsAmount === "number") &&
+    String(tcsAmount).trim() !== "";
   const sourceItems = Array.isArray(root.items)
     ? root.items
     : Array.isArray(document.items)
@@ -1136,6 +1153,8 @@ export async function buildFrontendDocumentPdfHtml(
         <div class="inv-totals">
           ${totalsRow("Taxable Amount", rupee(taxableAmount))}
           ${taxTotalRows(totals, document, items, commonItemRate)}
+          ${hasTdsAmount ? totalsRow("TDS", rupee(tdsAmount)) : ""}
+          ${hasTcsAmount ? totalsRow("TCS", rupee(tcsAmount)) : ""}
           ${totalsRow("Total", rupee(grandTotal), "inv-grand")}
         </div>
 

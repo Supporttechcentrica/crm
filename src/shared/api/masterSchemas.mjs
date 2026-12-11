@@ -97,6 +97,8 @@ export const taxRateSchema = z.object({
   name: z.string(),
   type: z.enum(["gst", "cess", "tds", "tcs"]),
   rate: z.union([z.string(), z.number()]).transform(String),
+  section_code: z.string().nullable().optional(),
+  apply_on: z.string().nullable().optional(),
   effective_from: z.string().nullable().optional(),
   effective_to: z.string().nullable().optional(),
   is_active: z.boolean(),

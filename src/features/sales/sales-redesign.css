@@ -530,6 +530,13 @@
 .sx-amount-cell {
   font-weight: 600;
 }
+.sx-invoice-tax-row td {
+  background: var(--sx-surface-2);
+  font-weight: 600;
+}
+.sx-invoice-tax-row td:first-child {
+  text-align: right;
+}
 .sx-doc-cell {
   display: grid;
   gap: 2px;

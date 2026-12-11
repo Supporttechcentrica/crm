@@ -162,6 +162,25 @@ export const salesTotalsSchema = z
   })
   .passthrough();
 
+export const salesTdsPreviewSchema = z
+  .object({
+    tds_rate_id: id,
+    tds_base_amount: decimal,
+    tds_total: decimal,
+    grand_total: decimal,
+  })
+  .passthrough();
+
+export const salesTcsPreviewSchema = z
+  .object({
+    tcs_apply_on: z.string(),
+    tcs_base_amount: decimal,
+    tcs_total: decimal,
+    grand_total: decimal,
+    balance: decimal,
+  })
+  .passthrough();
+
 export const salesDocumentSchema = z.preprocess(
   normalizeSalesDocument,
   z
@@ -213,6 +232,15 @@ export const salesDocumentSchema = z.preprocess(
         .optional(),
       lines: z.array(salesLineSchema).optional().default([]),
       paid_amount: decimal.nullable().optional(),
+      settled_amount: decimal.nullable().optional(),
+      tds_rate_id: id.nullable().optional(),
+      tds_rate: decimal.nullable().optional(),
+      tds_total: decimal.nullable().optional(),
+      tds_adjusted_amount: decimal.nullable().optional(),
+      tcs_rate_id: id.nullable().optional(),
+      tcs_apply_on: z.string().nullable().optional(),
+      tcs_base_amount: decimal.nullable().optional(),
+      tcs_total: decimal.nullable().optional(),
       balance: decimal.nullable().optional(),
       payment_mode: z.string().nullable().optional(),
       payment_mode_name: z.string().nullable().optional(),

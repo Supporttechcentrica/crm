@@ -3,7 +3,10 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAllCompanyCaches } from "../shared/api/companyCache";
-import { taxRateInputSchema } from "../shared/api/masterSchemas.mjs";
+import {
+  taxRateInputSchema,
+  taxRatePaginatorSchema,
+} from "../shared/api/masterSchemas.mjs";
 import {
   clearReferenceDataCache,
   getReferenceDataSource,
@@ -87,6 +90,29 @@ afterEach(() => {
 });
 
 describe("tax rates", () => {
+  it("preserves TCS section and application metadata from the tax-rate API", () => {
+    expect(
+      taxRatePaginatorSchema.parse(
+        page([
+          {
+            id: "tcs-206c",
+            name: "Collections",
+            type: "tcs",
+            rate: "1.00",
+            section_code: "206C(1H)",
+            apply_on: "net",
+            is_active: true,
+          },
+        ]),
+      ).data[0],
+    ).toMatchObject({
+      name: "Collections",
+      section_code: "206C(1H)",
+      rate: "1.00",
+      apply_on: "net",
+    });
+  });
+
   it("validates tax-rate input", () => {
     expect(
       taxRateInputSchema.safeParse({

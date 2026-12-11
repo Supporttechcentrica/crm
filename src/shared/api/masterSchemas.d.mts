@@ -46,6 +46,8 @@ export type TaxRate = {
   name: string;
   type: "gst" | "cess" | "tds" | "tcs";
   rate: string;
+  section_code?: string | null;
+  apply_on?: string | null;
   effective_from?: string | null;
   effective_to?: string | null;
   is_active: boolean;

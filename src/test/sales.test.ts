@@ -126,6 +126,24 @@ describe("sales schemas", () => {
     ).toBe(true);
   });
 
+  it("accepts server settlement amounts on invoice documents", () => {
+    expect(
+      salesDocumentSchema.parse({
+        ...sampleDocument,
+        paid_amount: "0.00",
+        settled_amount: "7500.00",
+        tds_adjusted_amount: "7500.00",
+        balance: "42500.00",
+        totals: { grand_total: "50000.00" },
+      }),
+    ).toMatchObject({
+      paid_amount: "0.00",
+      settled_amount: "7500.00",
+      tds_adjusted_amount: "7500.00",
+      balance: "42500.00",
+    });
+  });
+
   it("validates optional reference, warehouse, variant, and share schemas", () => {
     expect(
       openFinancialYearSchema.parse({
@@ -405,7 +423,14 @@ describe("real sales data source", () => {
         sgst_total: "0.00",
         igst_total: "0.00",
         cess_total: "0.00",
-        grand_total: "1000.00",
+        tds_rate_id: 17,
+        tds_rate: "2.00",
+        tds_total: "20.00",
+        paid_amount: "0.00",
+        tds_adjusted_amount: "0.00",
+        balance: "980.00",
+        payment_status: null,
+        grand_total: "980.00",
         lines: [
           {
             id: 8,
@@ -437,6 +462,7 @@ describe("real sales data source", () => {
           party_id: "9",
           place_of_supply: "27",
           supply_category: "domestic",
+          tds_rate_id: "17",
           lines: [
             {
               item_name: "Service",
@@ -461,9 +487,17 @@ describe("real sales data source", () => {
       totals: {
         subtotal: "1000.00",
         cgst_amount: "0.00",
-        grand_total: "1000.00",
-        total: "1000.00",
+        tds_amount: "20.00",
+        grand_total: "980.00",
+        total: "980.00",
       },
+      tds_rate_id: "17",
+      tds_rate: "2.00",
+      tds_total: "20.00",
+      paid_amount: "0.00",
+      tds_adjusted_amount: "0.00",
+      balance: "980.00",
+      payment_status: null,
       lines: [
         {
           id: "8",
@@ -471,6 +505,141 @@ describe("real sales data source", () => {
           hsn_sac_code: "998313",
           taxable_value: "1000.00",
           tax_rate: "18.00",
+        },
+      ],
+    });
+    const [createUrl, createInit] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(createUrl).pathname).toBe("/api/v1/sales/documents");
+    const createBody = JSON.parse(String(createInit.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(createBody).toHaveProperty("tds_rate_id", "17");
+    expect(createBody).not.toHaveProperty("tds_total");
+    expect(createBody).not.toHaveProperty("tds_adjusted_amount");
+  });
+
+  it("requests a server-only TDS preview without creating an invoice", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, {
+      data: {
+        tds_rate_id: 17,
+        tds_rate: {
+          id: 17,
+          name: "Senior citizens",
+          section_code: "194P",
+          rate: "10.00",
+          apply_on: "taxable_value",
+        },
+        tds_base_amount: "1000.00",
+        tds_total: "100.00",
+        grand_total: "900.00",
+      },
+    });
+
+    await expect(
+      source.previewTds("C-7", {
+        document_date: "2026-12-11",
+        tds_rate_id: "17",
+        supply_category: "domestic",
+        lines: [
+          {
+            item_name: "Consulting service",
+            quantity: "1.000",
+            unit_price: "1000.00",
+          },
+        ],
+        addons: [],
+      }),
+    ).resolves.toMatchObject({
+      tds_rate_id: "17",
+      tds_base_amount: "1000.00",
+      tds_total: "100.00",
+      grand_total: "900.00",
+      tds_rate: {
+        section_code: "194P",
+        apply_on: "taxable_value",
+      },
+    });
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe("/api/v1/sales/tds-preview");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer test-token",
+    );
+    expect(new Headers(init.headers).get("X-Company-ID")).toBe("C-7");
+    expect(JSON.parse(String(init.body))).toEqual({
+      document_date: "2026-12-11",
+      tds_rate_id: "17",
+      supply_category: "domestic",
+      lines: [
+        {
+          item_name: "Consulting service",
+          quantity: "1.000",
+          unit_price: "1000.00",
+        },
+      ],
+      addons: [],
+    });
+  });
+
+  it("requests TCS preview with only the invoice date, rate ID, and lines", async () => {
+    const source = new RealSalesDataSource();
+    respond(200, {
+      data: {
+        tcs_apply_on: "net",
+        tcs_base_amount: "1000.00",
+        tcs_total: "10.00",
+        grand_total: "1010.00",
+        balance: "1010.00",
+      },
+    });
+
+    await expect(
+      source.previewTcs("C-7", {
+        document_date: "2026-12-11",
+        tcs_rate_id: "tcs-206c",
+        lines: [
+          {
+            item_name: "Consulting service",
+            quantity: "1.000",
+            unit_price: "1000.00",
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      tcs_apply_on: "net",
+      tcs_base_amount: "1000.00",
+      tcs_total: "10.00",
+      grand_total: "1010.00",
+      balance: "1010.00",
+    });
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      RequestInfo | URL,
+      RequestInit,
+    ];
+    expect(parsedUrl(url).pathname).toBe("/api/v1/sales/tcs-preview");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer test-token",
+    );
+    expect(new Headers(init.headers).get("X-Company-ID")).toBe("C-7");
+    expect(JSON.parse(String(init.body))).toEqual({
+      document_date: "2026-12-11",
+      tcs_rate_id: "tcs-206c",
+      lines: [
+        {
+          item_name: "Consulting service",
+          quantity: "1.000",
+          unit_price: "1000.00",
         },
       ],
     });

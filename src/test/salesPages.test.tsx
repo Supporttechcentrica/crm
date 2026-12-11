@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
   create: vi.fn(),
+  previewTcs: vi.fn(),
+  previewTds: vi.fn(),
   update: vi.fn(),
   deleteDraft: vi.fn(),
   issue: vi.fn(),
@@ -72,6 +74,8 @@ vi.mock("../features/sales/salesDataSource", async () => {
       list: mocks.list,
       get: mocks.get,
       create: mocks.create,
+      previewTcs: mocks.previewTcs,
+      previewTds: mocks.previewTds,
       update: mocks.update,
       deleteDraft: mocks.deleteDraft,
       issue: mocks.issue,
@@ -360,6 +364,8 @@ beforeEach(() => {
     mocks.list,
     mocks.get,
     mocks.create,
+    mocks.previewTcs,
+    mocks.previewTds,
     mocks.update,
     mocks.deleteDraft,
     mocks.issue,
@@ -443,6 +449,21 @@ beforeEach(() => {
       },
     }),
   );
+  mocks.previewTds.mockImplementation(
+    async (_company: string, input: { tds_rate_id: string }) => ({
+      tds_rate_id: input.tds_rate_id,
+      tds_base_amount: "1000.00",
+      tds_total: "20.00",
+      grand_total: "980.00",
+    }),
+  );
+  mocks.previewTcs.mockResolvedValue({
+    tcs_apply_on: "net",
+    tcs_base_amount: "1000.00",
+    tcs_total: "20.00",
+    grand_total: "1020.00",
+    balance: "1020.00",
+  });
   mocks.update.mockResolvedValue(draftDocument);
   mocks.deleteDraft.mockResolvedValue(undefined);
   mocks.issue.mockResolvedValue(issuedDocument);
@@ -678,12 +699,14 @@ describe("sales screens", () => {
           id: "unpaid",
           document_number: "INV-UNPAID",
           paid_amount: "0.00",
+          settled_amount: "0.00",
           balance: "1180.00",
         },
         {
           ...issuedDocument,
           id: "partial",
           document_number: "INV-PARTIAL",
+          settled_amount: "500.00",
           balance: "680.00",
         },
         {
@@ -691,6 +714,7 @@ describe("sales screens", () => {
           id: "paid",
           document_number: "INV-PAID",
           paid_amount: "1180.00",
+          settled_amount: "1180.00",
           balance: "0.00",
         },
         {
@@ -774,6 +798,124 @@ describe("sales screens", () => {
         paidAmount === "—" ? "—" : formatIndianRupees(paidAmount),
       );
     }
+  });
+
+  it("uses backend settled and TDS amounts without deriving totals", async () => {
+    mocks.list.mockResolvedValueOnce({
+      data: [
+        {
+          ...issuedDocument,
+          id: "invoice-with-tds",
+          document_number: "INV-TDS",
+          paid_amount: "0.00",
+          settled_amount: "10000.00",
+          balance: "90000.00",
+          tds_adjusted_amount: "10000.00",
+          totals: { grand_total: "100000.00" },
+        },
+        {
+          ...issuedDocument,
+          id: "invoice-without-tds",
+          document_number: "INV-NO-TDS",
+          paid_amount: "0.00",
+          balance: "100000.00",
+          tds_adjusted_amount: "0.00",
+          totals: { grand_total: "100000.00" },
+        },
+        {
+          ...issuedDocument,
+          id: "invoice-with-tds-total",
+          document_number: "INV-TDS-TOTAL",
+          paid_amount: "0.00",
+          settled_amount: "10000.00",
+          balance: "90000.00",
+          tds_adjusted_amount: "0.00",
+          tds_total: "10000.00",
+          totals: { grand_total: "100000.00" },
+        },
+        {
+          ...issuedDocument,
+          id: "invoice-with-tcs",
+          document_number: "INV-TCS",
+          settled_amount: "100000.00",
+          balance: "0.00",
+          totals: { grand_total: "100000.00", tcs_amount: "7500.00" },
+        },
+        {
+          ...issuedDocument,
+          id: "invoice-without-paid-amount",
+          document_number: "INV-NO-CASH-PAID-FIELD",
+          balance: "90000.00",
+          tds_adjusted_amount: "10000.00",
+          totals: { grand_total: "100000.00" },
+        },
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+    });
+    renderSales("/invoices", null, "C-1", ["sales.manage"], null, [
+      "sales.view",
+      "sales.manage",
+      "payment.manage",
+    ]);
+
+    const table = await screen.findByRole("table");
+    const tdsRow = within(table).getByRole("row", { name: /INV-TDS\s/ });
+    const paidAmountCell = within(tdsRow).getAllByRole("cell")[5];
+    expect(paidAmountCell).toHaveTextContent(formatIndianRupees("10000.00"));
+    expect(within(tdsRow).getAllByRole("cell")[6]).toHaveTextContent(
+      formatIndianRupees("90000.00"),
+    );
+    const breakdownButton = within(tdsRow).getByRole("button", {
+      name: "Payment breakdown for invoice INV-TDS",
+    });
+    fireEvent.mouseEnter(breakdownButton);
+
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("Payment Breakdown");
+    expect(tooltip).not.toHaveTextContent("Cash paid");
+    expect(tooltip).toHaveTextContent("TDS");
+    expect(tooltip).toHaveTextContent(formatIndianRupees("10000.00"));
+
+    const invoiceWithoutTds = within(table).getByRole("row", {
+      name: /INV-NO-TDS/,
+    });
+    expect(
+      within(invoiceWithoutTds).queryByRole("button", {
+        name: /Payment breakdown/,
+      }),
+    ).not.toBeInTheDocument();
+
+    const invoiceWithTcs = within(table).getByRole("row", {
+      name: /INV-TCS/,
+    });
+    expect(
+      within(invoiceWithTcs).queryByRole("button", {
+        name: /Payment breakdown/,
+      }),
+    ).not.toBeInTheDocument();
+
+    const invoiceWithTdsTotal = within(table).getByRole("row", {
+      name: /INV-TDS-TOTAL/,
+    });
+    const tdsTotalButton = within(invoiceWithTdsTotal).getByRole("button", {
+      name: "Payment breakdown for invoice INV-TDS-TOTAL",
+    });
+    fireEvent.mouseLeave(breakdownButton);
+    await waitFor(() =>
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
+    );
+    fireEvent.mouseEnter(tdsTotalButton);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      formatIndianRupees("10000.00"),
+    );
+
+    const invoiceWithoutPaidAmount = within(table).getByRole("row", {
+      name: /INV-NO-CASH-PAID-FIELD/,
+    });
+    expect(
+      within(invoiceWithoutPaidAmount).getAllByRole("cell")[5],
+    ).toHaveTextContent("—");
   });
 
   it("starts the invoice form with customer details before invoice details", () => {
@@ -2460,6 +2602,77 @@ describe("sales screens", () => {
     expect(within(summary as HTMLElement).queryByText("CGST")).toBeNull();
   });
 
+  it("hides zero TDS when TCS is applied to an invoice", async () => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      totals: {
+        ...issuedDocument.totals,
+        tds_amount: "0.00",
+        tcs_amount: "20000.00",
+      },
+    });
+    renderDetail(["sales.view"]);
+
+    const heading = await screen.findByRole("heading", {
+      name: "Invoice Summary",
+    });
+    const summary = heading.closest(".invoice-summary-card");
+    expect(summary).not.toBeNull();
+    expect(within(summary as HTMLElement).queryByText("TDS")).toBeNull();
+    expect(within(summary as HTMLElement).getByText("TCS")).toBeVisible();
+    expect(
+      within(summary as HTMLElement).getByText("₹ 20,000.00"),
+    ).toBeVisible();
+  });
+
+  it("shows non-zero invoice-level TDS and TCS below the invoice lines", async () => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      lines: [
+        {
+          id: "tax-row-line",
+          item_name: "Consulting service",
+          quantity: "1.000",
+          unit_price: "100000.00",
+          taxable_value: "100000.00",
+          line_total: "118000.00",
+        },
+      ],
+      tds_total: "105.00",
+      tcs_total: "20000.00",
+      totals: {
+        ...issuedDocument.totals,
+        grand_total: "138000.00",
+      },
+    });
+    renderDetail(["sales.view"]);
+
+    const tdsRow = await screen.findByText("TDS (invoice-level)");
+    const tcsRow = screen.getByText("TCS (invoice-level)");
+    expect(tdsRow.closest("tr")).toHaveTextContent("105.00");
+    expect(tcsRow.closest("tr")).toHaveTextContent("20000.00");
+    expect(
+      within(tdsRow.closest("tr") as HTMLElement).getByText("105.00"),
+    ).toBeVisible();
+    expect(
+      within(tcsRow.closest("tr") as HTMLElement).getByText("20000.00"),
+    ).toBeVisible();
+    expect(screen.getByText("118000.00")).toBeVisible();
+  });
+
+  it("does not show zero invoice-level TDS or TCS rows", async () => {
+    mocks.get.mockResolvedValue({
+      ...issuedDocument,
+      tds_total: "0.00",
+      tcs_total: "0.00",
+    });
+    renderDetail(["sales.view"]);
+
+    await screen.findByRole("heading", { name: "Lines" });
+    expect(screen.queryByText("TDS (invoice-level)")).toBeNull();
+    expect(screen.queryByText("TCS (invoice-level)")).toBeNull();
+  });
+
   it("renders the not-found detail fallback when no document is returned", async () => {
     mocks.get.mockResolvedValue(null);
     render(
@@ -2733,6 +2946,8 @@ describe("sales screens", () => {
           name: "Section 206C",
           type: "tcs",
           rate: "2",
+          section_code: "206C(1H)",
+          apply_on: "net",
           is_active: true,
         },
       ],
@@ -2762,7 +2977,7 @@ describe("sales screens", () => {
     fireEvent.change(screen.getByLabelText("TDS section"), {
       target: { value: "tds-194c" },
     });
-    expect(within(summary).getByText("1% Section 194C")).toBeVisible();
+    expect(await within(summary).findByText("₹ 20.00")).toBeVisible();
 
     fireEvent.click(tcsToggle);
     expect(tdsToggle).not.toBeChecked();
@@ -2772,7 +2987,377 @@ describe("sales screens", () => {
     fireEvent.change(screen.getByLabelText("TCS section"), {
       target: { value: "tcs-206c" },
     });
-    expect(within(summary).getByText("2% Section 206C")).toBeVisible();
+    expect(
+      screen.getByRole("option", {
+        name: "Section 206C · 206C(1H) · 2% · Apply on net",
+      }),
+    ).toBeVisible();
+    expect(await within(summary).findByText("TCS applies on")).toBeVisible();
+    expect(within(summary).getByText("net")).toBeVisible();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("previews TCS on the server and sends the selected rate ID on invoice creation", async () => {
+    mocks.listTaxRates.mockResolvedValueOnce({
+      data: [
+        {
+          id: "tcs-inactive",
+          name: "Inactive section",
+          type: "tcs",
+          rate: "1.00",
+          section_code: "206C(1H)",
+          apply_on: "net",
+          is_active: false,
+        },
+      ],
+      current_page: 1,
+      last_page: 2,
+      per_page: 100,
+      total: 2,
+    });
+    mocks.listTaxRates.mockResolvedValueOnce({
+      data: [
+        {
+          id: "tcs-206c",
+          name: "Collections",
+          type: "tcs",
+          rate: "1.00",
+          section_code: "206C(1H)",
+          apply_on: "net",
+          is_active: true,
+        },
+      ],
+      current_page: 2,
+      last_page: 2,
+      per_page: 100,
+      total: 2,
+    });
+    mocks.previewTcs.mockResolvedValueOnce({
+      tcs_apply_on: "net",
+      tcs_base_amount: "1000.00",
+      tcs_total: "10.00",
+      grand_total: "1010.00",
+      balance: "1010.00",
+    });
+    renderBuilder();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "TCS" }));
+    fireEvent.change(await screen.findByLabelText("TCS section"), {
+      target: { value: "tcs-206c" },
+    });
+    fireEvent.change(screen.getByLabelText("Due Date"), {
+      target: { value: "2999-01-01" },
+    });
+    fireEvent.change(screen.getByLabelText("Item name"), {
+      target: { value: "Consulting service" },
+    });
+    fireEvent.change(screen.getByLabelText("Unit price"), {
+      target: { value: "1000.00" },
+    });
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+
+    await waitFor(() => expect(mocks.previewTcs).toHaveBeenCalled());
+    const [, previewInput] =
+      mocks.previewTcs.mock.calls[mocks.previewTcs.mock.calls.length - 1];
+    expect(previewInput).toEqual(
+      expect.objectContaining({
+        document_date: expect.any(String),
+        tcs_rate_id: "tcs-206c",
+        lines: [
+          expect.objectContaining({
+            item_name: "Consulting service",
+            unit_price: "1000.00",
+          }),
+        ],
+      }),
+    );
+    expect(previewInput).not.toHaveProperty("supply_category");
+    expect(await screen.findByText("₹ 10.00")).toBeVisible();
+    expect(screen.queryByText("TCS base amount")).not.toBeInTheDocument();
+    expect(screen.queryByText("TCS applies on")).not.toBeInTheDocument();
+    expect(screen.queryByText("Balance")).not.toBeInTheDocument();
+    expect(screen.getByText("Grand total")).toBeVisible();
+    expect(screen.getByText("₹ 1,010.00")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    const createInput = mocks.create.mock.calls[0][1];
+    expect(createInput).toEqual(
+      expect.objectContaining({ tcs_rate_id: "tcs-206c" }),
+    );
+    expect(createInput).not.toHaveProperty("tds_rate_id");
+    expect(createInput).not.toHaveProperty("tcs_total");
+  });
+
+  it("sends null when removing TCS from an existing invoice draft", async () => {
+    const tcsDraft: SalesDocument = {
+      ...invoiceWithLines,
+      status: "draft",
+      tcs_rate_id: "tcs-206c",
+    };
+    mocks.get.mockResolvedValueOnce(tcsDraft);
+    mocks.update.mockResolvedValueOnce(draftDocument);
+    renderBuilder("/invoices/tcs-draft/edit");
+
+    const tcsToggle = await screen.findByRole("checkbox", { name: "TCS" });
+    expect(tcsToggle).toBeChecked();
+    fireEvent.click(tcsToggle);
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce());
+    expect(mocks.update.mock.calls[0][2]).toHaveProperty("tcs_rate_id", null);
+  });
+
+  it("sends the selected TCS rate ID when updating an invoice draft", async () => {
+    const tcsDraft: SalesDocument = {
+      ...invoiceWithLines,
+      status: "draft",
+      tcs_rate_id: "tcs-old",
+    };
+    mocks.get.mockResolvedValueOnce(tcsDraft);
+    mocks.listTaxRates.mockResolvedValueOnce({
+      data: [
+        {
+          id: "tcs-old",
+          name: "Existing section",
+          type: "tcs",
+          rate: "1.00",
+          section_code: "206C(1H)",
+          apply_on: "net",
+          is_active: true,
+        },
+        {
+          id: "tcs-new",
+          name: "Updated section",
+          type: "tcs",
+          rate: "2.00",
+          section_code: "206C(1H)",
+          apply_on: "total",
+          is_active: true,
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 100,
+      total: 2,
+    });
+    mocks.update.mockResolvedValueOnce({
+      ...tcsDraft,
+      tcs_rate_id: "tcs-new",
+    });
+    renderBuilder("/invoices/tcs-draft/edit");
+
+    await screen.findByRole("checkbox", { name: "TCS" });
+    fireEvent.change(await screen.findByLabelText("TCS section"), {
+      target: { value: "tcs-new" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce());
+    expect(mocks.update.mock.calls[0][2]).toHaveProperty(
+      "tcs_rate_id",
+      "tcs-new",
+    );
+  });
+
+  it("sends the selected TDS rate ID and displays the server-calculated TDS total", async () => {
+    const serverTdsInvoice: SalesDocument = {
+      ...draftDocument,
+      id: "tds-invoice",
+      tds_rate_id: "tds-senior",
+      tds_rate: "10.00",
+      tds_total: "100.00",
+      paid_amount: "0.00",
+      tds_adjusted_amount: "0.00",
+      balance: "900.00",
+      payment_status: null,
+      totals: { grand_total: "900.00", tds_amount: "100.00" },
+    };
+    mocks.listTaxRates.mockResolvedValueOnce({
+      data: [
+        {
+          id: "tds-senior",
+          name: "Senior citizens",
+          type: "tds",
+          rate: "10.00",
+          is_active: true,
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 100,
+      total: 1,
+    });
+    mocks.previewTds.mockImplementation(
+      async (_company: string, input: { tds_rate_id: string }) => ({
+        tds_rate_id: input.tds_rate_id,
+        tds_base_amount: "1000.00",
+        tds_total: "100.00",
+        grand_total: "900.00",
+      }),
+    );
+    mocks.create.mockResolvedValueOnce(serverTdsInvoice);
+    mocks.get.mockResolvedValueOnce(serverTdsInvoice);
+    renderBuilder();
+
+    await screen.findByRole("checkbox", { name: "TDS" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "TDS" }));
+    fireEvent.change(await screen.findByLabelText("TDS section"), {
+      target: { value: "tds-senior" },
+    });
+    fireEvent.change(screen.getByLabelText("Due Date"), {
+      target: { value: "2999-01-01" },
+    });
+    fireEvent.change(screen.getByLabelText("Item name"), {
+      target: { value: "Consulting service" },
+    });
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    await waitFor(() => expect(mocks.previewTds).toHaveBeenCalled());
+    const [, previewInput] =
+      mocks.previewTds.mock.calls[mocks.previewTds.mock.calls.length - 1];
+    expect(previewInput).toEqual(
+      expect.objectContaining({
+        document_date: expect.any(String),
+        tds_rate_id: "tds-senior",
+        supply_category: "domestic",
+        addons: [],
+        lines: [
+          expect.objectContaining({
+            item_name: "Consulting service",
+            unit_price: "0.00",
+          }),
+        ],
+      }),
+    );
+    expect(await screen.findByText("₹ 100.00")).toBeVisible();
+    const summaryHeading = screen.getByRole("heading", {
+      name: "Invoice Summary",
+    });
+    const summary = summaryHeading.parentElement;
+    if (!summary) throw new Error("Invoice summary was not rendered.");
+    expect(
+      within(summary).queryByText("10.00% Senior citizens"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("₹ 900.00")).toBeVisible();
+    const previewRequestCount = mocks.previewTds.mock.calls.length;
+    fireEvent.change(screen.getByLabelText("Unit price"), {
+      target: { value: "1000.00" },
+    });
+    await waitFor(() =>
+      expect(mocks.previewTds.mock.calls.length).toBeGreaterThan(
+        previewRequestCount,
+      ),
+    );
+    const [, updatedPreviewInput] =
+      mocks.previewTds.mock.calls[mocks.previewTds.mock.calls.length - 1];
+    expect(updatedPreviewInput.lines[0].unit_price).toBe("1000.00");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    const request = mocks.create.mock.calls[0][1];
+    expect(request).toEqual(
+      expect.objectContaining({ tds_rate_id: "tds-senior" }),
+    );
+    expect(request).not.toHaveProperty("tds_total");
+    expect(request).not.toHaveProperty("tds_adjusted_amount");
+    expect(screen.getByText("₹ 100.00")).toBeVisible();
+    expect(screen.queryByText("TDS rate")).not.toBeInTheDocument();
+    expect(screen.getByText("₹ 900.00")).toBeVisible();
+  });
+
+  it("keeps the selected TDS section and invoice values when the server rejects the rate", async () => {
+    mocks.listTaxRates.mockResolvedValueOnce({
+      data: [
+        {
+          id: "tds-194c",
+          name: "Section 194C",
+          type: "tds",
+          rate: "2.00",
+          is_active: true,
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 100,
+      total: 1,
+    });
+    mocks.create.mockRejectedValueOnce(
+      new ApiError({
+        status: 422,
+        message: "Invalid TDS rate",
+        errors: { tds_rate_id: ["The selected TDS rate is unavailable."] },
+      }),
+    );
+    renderBuilder();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "TDS" }));
+    fireEvent.change(await screen.findByLabelText("TDS section"), {
+      target: { value: "tds-194c" },
+    });
+    fireEvent.change(screen.getByLabelText("Due Date"), {
+      target: { value: "2999-01-01" },
+    });
+    fireEvent.change(screen.getByLabelText("Item name"), {
+      target: { value: "Consulting service" },
+    });
+    fireEvent.change(screen.getByLabelText(/Party/), {
+      target: { value: "party-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText("The selected TDS rate is unavailable."),
+    ).toBeVisible();
+    expect(screen.getByLabelText("TDS section")).toHaveValue("tds-194c");
+    expect(screen.getByLabelText("Item name")).toHaveValue(
+      "Consulting service",
+    );
+  });
+
+  it("shows TDS preview validation errors without clearing invoice inputs", async () => {
+    mocks.listTaxRates.mockResolvedValueOnce({
+      data: [
+        {
+          id: "tds-194c",
+          name: "Section 194C",
+          type: "tds",
+          rate: "2.00",
+          is_active: true,
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 100,
+      total: 1,
+    });
+    mocks.previewTds.mockRejectedValueOnce(
+      new ApiError({
+        status: 422,
+        message: "TDS preview validation failed.",
+        errors: { lines: ["Enter valid invoice line amounts."] },
+      }),
+    );
+    renderBuilder();
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "TDS" }));
+    fireEvent.change(await screen.findByLabelText("TDS section"), {
+      target: { value: "tds-194c" },
+    });
+    fireEvent.change(screen.getByLabelText("Item name"), {
+      target: { value: "Consulting service" },
+    });
+
+    expect(
+      await screen.findByText(/Enter valid invoice line amounts\./),
+    ).toBeVisible();
+    expect(screen.getByLabelText("TDS section")).toHaveValue("tds-194c");
+    expect(screen.getByLabelText("Item name")).toHaveValue(
+      "Consulting service",
+    );
     expect(mocks.create).not.toHaveBeenCalled();
   });
 

@@ -381,6 +381,67 @@ describe("frontend GST document PDFs", () => {
     expect(html).not.toContain("GSTIN: ");
   });
 
+  it("includes the server TDS amount in invoice totals only when it is present", async () => {
+    const html = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        totals: {
+          ...invoice.totals,
+          taxable_amount: "500000.00",
+          tds_amount: "5000.00",
+          total: "495000.00",
+        },
+      },
+      {},
+      "C-1",
+    );
+    const withoutTds = await buildFrontendDocumentPdfHtml(invoice, {}, "C-1");
+    const withZeroTds = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        totals: { ...invoice.totals, tds_amount: "0.00" },
+      },
+      {},
+      "C-1",
+    );
+
+    expect(html).toMatch(
+      /<span class="lbl">TDS<\/span><span class="val">₹5,000\.00<\/span>/,
+    );
+    expect(html).toMatch(
+      /<span class="lbl">Total<\/span><span class="val">₹4,95,000\.00<\/span>/,
+    );
+    expect(withoutTds).not.toContain('<span class="lbl">TDS</span>');
+    expect(withZeroTds).not.toContain('<span class="lbl">TDS</span>');
+  });
+
+  it("includes the server TCS amount in invoice totals only when it is present", async () => {
+    const html = await buildFrontendDocumentPdfHtml(
+      {
+        ...invoice,
+        totals: {
+          ...invoice.totals,
+          taxable_amount: "100000.00",
+          tds_amount: "0.00",
+          tcs_amount: "20000.00",
+          total: "138000.00",
+        },
+      },
+      {},
+      "C-1",
+    );
+    const withoutTcs = await buildFrontendDocumentPdfHtml(invoice, {}, "C-1");
+
+    expect(html).toMatch(
+      /<span class="lbl">TCS<\/span><span class="val">₹20,000\.00<\/span>/,
+    );
+    expect(html).toMatch(
+      /<span class="lbl">Total<\/span><span class="val">₹1,38,000\.00<\/span>/,
+    );
+    expect(html).not.toContain('<span class="lbl">TDS</span>');
+    expect(withoutTcs).not.toContain('<span class="lbl">TCS</span>');
+  });
+
   it("shows a discount percentage column when a line has a discount", async () => {
     const html = await buildFrontendDocumentPdfHtml(
       {
