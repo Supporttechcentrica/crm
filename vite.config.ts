@@ -10,15 +10,15 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: API_PROXY_TARGET
         ? {
-            "/api": {
-              target: API_PROXY_TARGET,
-              changeOrigin: true,
-            },
-            "/storage": {
-              target: API_PROXY_TARGET,
-              changeOrigin: true,
-            },
-          }
+          "/api": {
+            target: API_PROXY_TARGET,
+            changeOrigin: true,
+          },
+          "/storage": {
+            target: API_PROXY_TARGET,
+            changeOrigin: true,
+          },
+        }
         : undefined,
     },
     test: {
@@ -56,6 +56,11 @@ export default defineConfig(({ mode }) => {
           "src/features/session/**": {
             lines: 90,
             branches: 90,
+          },
+          server: {
+            host: "0.0.0.0",
+            port: Number(process.env.PORT) || 5173,
+            strictPort: true,
           },
           "src/shared/permissions.ts": {
             lines: 90,

@@ -5,7 +5,7 @@
   "type": "module",
   "start": "tsx server.ts",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 0.0.0 --port $PORT",
     "typecheck": "tsc -b --pretty false --force",
     "lint": "eslint . --max-warnings=0",
     "format:check": "prettier --check .",
