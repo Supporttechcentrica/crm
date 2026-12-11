@@ -1207,6 +1207,61 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.invoice-builder-page .ib-invoice-tax {
+  display: grid;
+  gap: 14px;
+  margin: 20px 0 0;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.invoice-builder-page .ib-invoice-tax legend {
+  padding: 0 6px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.invoice-builder-page .ib-invoice-tax-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.invoice-builder-page .ib-invoice-tax-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.invoice-builder-page .ib-invoice-tax-options input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.invoice-builder-page .ib-invoice-tax-rate {
+  max-width: 100%;
+}
+
+.invoice-builder-page .ib-invoice-tax-rate select {
+  width: 100%;
+}
+
+.invoice-builder-page .ib-tax-summary-row strong {
+  max-width: 68%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
 .invoice-builder-page .ib-span-2 {
   grid-column: span 2;
 }

@@ -2718,6 +2718,64 @@ describe("sales screens", () => {
     expect(line).not.toHaveProperty("tax_rate_id");
   });
 
+  it("shows mutually exclusive TDS/TCS selectors and the selected rate in the summary", async () => {
+    mocks.listTaxRates.mockResolvedValueOnce({
+      data: [
+        {
+          id: "tds-194c",
+          name: "Section 194C",
+          type: "tds",
+          rate: "1",
+          is_active: true,
+        },
+        {
+          id: "tcs-206c",
+          name: "Section 206C",
+          type: "tcs",
+          rate: "2",
+          is_active: true,
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 100,
+      total: 2,
+    });
+    renderBuilder();
+
+    const tdsToggle = await screen.findByRole("checkbox", { name: "TDS" });
+    const tcsToggle = screen.getByRole("checkbox", { name: "TCS" });
+    const summaryHeading = screen.getByRole("heading", {
+      name: "Invoice Summary",
+    });
+    const summary = summaryHeading.parentElement;
+    if (!summary) throw new Error("Invoice summary was not rendered.");
+
+    expect(within(summary).queryByText("TDS")).not.toBeInTheDocument();
+    expect(within(summary).queryByText("TCS")).not.toBeInTheDocument();
+
+    fireEvent.click(tdsToggle);
+    expect(tdsToggle).toBeChecked();
+    expect(tcsToggle).not.toBeChecked();
+    expect(within(summary).getByText("TDS")).toBeVisible();
+    expect(within(summary).getByText("Select a TDS section")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("TDS section"), {
+      target: { value: "tds-194c" },
+    });
+    expect(within(summary).getByText("1% Section 194C")).toBeVisible();
+
+    fireEvent.click(tcsToggle);
+    expect(tdsToggle).not.toBeChecked();
+    expect(tcsToggle).toBeChecked();
+    expect(within(summary).queryByText("TDS")).not.toBeInTheDocument();
+    expect(within(summary).getByText("TCS")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("TCS section"), {
+      target: { value: "tcs-206c" },
+    });
+    expect(within(summary).getByText("2% Section 206C")).toBeVisible();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it("requires a due date before saving a sales invoice", async () => {
     renderBuilder();
     const dueDateInput = await screen.findByLabelText("Due date");

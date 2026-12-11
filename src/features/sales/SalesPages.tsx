@@ -4878,6 +4878,16 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
     () => taxRates.filter((rate) => rate.type === "gst"),
     [taxRates],
   );
+  const [withholdingTax, setWithholdingTax] = useState<{
+    type: "tds" | "tcs";
+    rateId: string;
+  } | null>(null);
+  const withholdingTaxRates = withholdingTax
+    ? taxRates.filter((rate) => rate.type === withholdingTax.type)
+    : noTaxRates;
+  const selectedWithholdingTaxRate = withholdingTax
+    ? withholdingTaxRates.find((rate) => rate.id === withholdingTax.rateId)
+    : undefined;
   const taxRateIdForLine = (line: LineDraft) => {
     if (line.tax_rate_id) return line.tax_rate_id;
     if (!line.tax_rate) return "";
@@ -7092,6 +7102,76 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   {fieldErrors.lines}
                 </p>
               ) : null}
+              {documentType === "sales_invoice" ? (
+                <fieldset className="ib-invoice-tax">
+                  <legend>Apply TDS or TCS to your invoice</legend>
+                  <div className="ib-invoice-tax-options">
+                    {(["tds", "tcs"] as const).map((type) => (
+                      <label key={type}>
+                        <input
+                          type="checkbox"
+                          checked={withholdingTax?.type === type}
+                          onChange={() =>
+                            setWithholdingTax((current) =>
+                              current?.type === type
+                                ? null
+                                : { type, rateId: "" },
+                            )
+                          }
+                        />
+                        <span>{type.toUpperCase()}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {withholdingTax ? (
+                    <label className="sx-field ib-field ib-invoice-tax-rate">
+                      <span>
+                        Apply {withholdingTax.type.toUpperCase()} to your
+                        Invoice
+                      </span>
+                      <select
+                        aria-label={`${withholdingTax.type.toUpperCase()} section`}
+                        disabled={
+                          !taxRateResult ||
+                          Boolean(taxRateResult.error) ||
+                          withholdingTaxRates.length === 0
+                        }
+                        value={withholdingTax.rateId}
+                        onChange={(event) =>
+                          setWithholdingTax((current) =>
+                            current
+                              ? { ...current, rateId: event.target.value }
+                              : current,
+                          )
+                        }
+                      >
+                        <option value="">
+                          Select {withholdingTax.type.toUpperCase()} Section
+                        </option>
+                        {withholdingTaxRates.map((rate) => (
+                          <option key={rate.id} value={rate.id}>
+                            {rate.rate}% {rate.name}
+                          </option>
+                        ))}
+                      </select>
+                      {taxRateResult?.error ? (
+                        <small className="sx-field-error" role="alert">
+                          Tax rates could not be loaded.
+                        </small>
+                      ) : !taxRateResult ? (
+                        <small className="sx-field-hint" role="status">
+                          Loading tax rates…
+                        </small>
+                      ) : withholdingTaxRates.length === 0 ? (
+                        <small className="sx-field-hint" role="status">
+                          No active {withholdingTax.type.toUpperCase()} rates
+                          are available.
+                        </small>
+                      ) : null}
+                    </label>
+                  ) : null}
+                </fieldset>
+              ) : null}
             </section>
 
             <details
@@ -7194,6 +7274,16 @@ export function SalesBuilderPage({ permissions, companyId, role }: Props) {
                   </strong>
                 </div>
               ))}
+              {documentType === "sales_invoice" && withholdingTax ? (
+                <div className="sx-totals-row ib-tax-summary-row">
+                  <span>{withholdingTax.type.toUpperCase()}</span>
+                  <strong>
+                    {selectedWithholdingTaxRate
+                      ? `${selectedWithholdingTaxRate.rate}% ${selectedWithholdingTaxRate.name}`
+                      : `Select a ${withholdingTax.type.toUpperCase()} section`}
+                  </strong>
+                </div>
+              ) : null}
               {typeof summaryGrandTotal === "string" ? (
                 <div className="sx-totals-grand">
                   <span>
