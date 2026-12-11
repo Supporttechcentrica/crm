@@ -1011,6 +1011,39 @@
   text-align: right;
 }
 
+.ins-payables-detail {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border);
+}
+
+.ins-payables-detail h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.ins-payables-table {
+  min-width: 760px;
+}
+
+.ins-payables-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--color-danger);
+}
+
+.ins-payables-error p {
+  margin: 0;
+}
+
+.ins-payables-load-more {
+  justify-self: start;
+}
+
 /* ---------- Aging ---------- */
 
 .ins-aging {
@@ -1213,6 +1246,111 @@
   font-size: 30px;
   letter-spacing: -0.03em;
   text-align: left;
+}
+
+.ins-tax-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.8fr);
+  gap: 14px;
+}
+
+.ins-tax-summary-card {
+  --ins-tax-summary-accent: var(--color-accent-strong);
+
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  border-top: 3px solid var(--ins-tax-summary-accent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--color-surface) 94%, var(--ins-tax-summary-accent)),
+    var(--color-surface-muted)
+  );
+  box-shadow: 0 8px 20px
+    color-mix(in srgb, var(--ins-tax-summary-accent) 8%, transparent);
+}
+
+.ins-tax-summary-card--tcs {
+  --ins-tax-summary-accent: var(--color-info);
+}
+
+.ins-tax-summary-card h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.ins-tax-summary-marker {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ins-tax-summary-accent);
+  box-shadow: 0 0 0 4px
+    color-mix(in srgb, var(--ins-tax-summary-accent) 14%, transparent);
+}
+
+.ins-tax-summary-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.ins-tax-summary-total strong {
+  color: var(--color-text);
+  font-size: 26px;
+  letter-spacing: -0.035em;
+}
+
+.ins-tax-summary-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 16px 0 0;
+}
+
+.ins-tax-summary-details > div {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.ins-tax-summary-details dt {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.ins-tax-summary-details dd {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  color: var(--color-text);
+}
+
+.ins-tax-summary-details dd strong {
+  font-size: 16px;
+}
+
+.ins-tax-summary-details dd span {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.ins-tax-summary-details--tcs {
+  grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.7fr);
+  margin-top: 0;
 }
 
 .ins-stack {
@@ -1743,7 +1881,8 @@
   }
 
   .ins-gauge,
-  .ins-tax {
+  .ins-tax,
+  .ins-tax-summary-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

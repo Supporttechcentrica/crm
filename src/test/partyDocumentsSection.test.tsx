@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const source = vi.hoisted(() => ({
   summary: vi.fn(),
   list: vi.fn(),
+  getDocument: vi.fn(),
+  linkedBillStatus: vi.fn(),
   upload: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
@@ -16,8 +18,17 @@ const source = vi.hoisted(() => ({
   logs: vi.fn(),
 }));
 
+const paymentSource = vi.hoisted(() => ({
+  paymentMethods: vi.fn(),
+  depositAccounts: vi.fn(),
+}));
+
 vi.mock("../features/masters/partyDocumentsDataSource", () => ({
   getPartyDocumentsDataSource: vi.fn(() => source),
+}));
+
+vi.mock("../features/payments/paymentDataSource", () => ({
+  getPaymentDataSource: vi.fn(async () => paymentSource),
 }));
 
 import { PartyDocumentsSection } from "../features/masters/PartyDocumentsSection";
@@ -59,6 +70,8 @@ const document = {
 beforeEach(() => {
   vi.clearAllMocks();
   source.summary.mockResolvedValue(summary);
+  source.getDocument.mockResolvedValue(document);
+  source.linkedBillStatus.mockResolvedValue("issued");
   source.list.mockResolvedValue({
     data: [document],
     current_page: 1,
@@ -66,8 +79,26 @@ beforeEach(() => {
     per_page: 10,
     total: 1,
   });
-  source.upload.mockResolvedValue(document);
+  source.upload.mockResolvedValue({ document, responseStatus: 201 });
   source.logs.mockResolvedValue([]);
+  paymentSource.paymentMethods.mockResolvedValue([
+    {
+      value: "bank_transfer",
+      label: "Bank transfer",
+      is_active: true,
+      deposit_account_id: 12,
+    },
+  ]);
+  paymentSource.depositAccounts.mockResolvedValue([
+    {
+      id: 12,
+      name: "Operating bank",
+      type: "asset",
+      is_active: true,
+      is_payment_account: true,
+      is_group: false,
+    },
+  ]);
 });
 
 describe("Party documents section", () => {
@@ -114,11 +145,93 @@ describe("Party documents section", () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeVisible();
   });
 
-  it("requires a reason when the received date is backdated and leaves the drawer open", async () => {
-    const user = userEvent.setup();
+  it("does not offer vendor payment until the linked purchase bill is issued", async () => {
+    source.list.mockResolvedValue({
+      data: [
+        {
+          ...document,
+          status: "entered",
+          linked_bill_id: "purchase-1",
+          balance: "50.00",
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 10,
+      total: 1,
+    });
+    source.linkedBillStatus.mockResolvedValue("draft");
     render(
       <PartyDocumentsSection
         party={party}
+        companyId="company-1"
+        permissions={["party.view", "payment.manage"]}
+      />,
+    );
+
+    expect(await screen.findByText("Linked bill: draft")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+    expect(source.linkedBillStatus).toHaveBeenCalledWith(
+      "purchase-1",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("records vendor payments with configured mode/account and a string amount", async () => {
+    const user = userEvent.setup();
+    const issuedBillDocument = {
+      ...document,
+      status: "partially_paid" as const,
+      linked_bill_id: "purchase-1",
+      balance: "50.00",
+    };
+    source.list.mockResolvedValue({
+      data: [issuedBillDocument],
+      current_page: 1,
+      last_page: 1,
+      per_page: 10,
+      total: 1,
+    });
+    source.recordPayment.mockResolvedValue(issuedBillDocument);
+    render(
+      <PartyDocumentsSection
+        party={party}
+        companyId="company-1"
+        permissions={["party.view", "payment.manage"]}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    const drawer = screen.getByRole("dialog", { name: "Record payment" });
+    await user.clear(within(drawer).getByLabelText("Amount"));
+    await user.type(within(drawer).getByLabelText("Amount"), "25.00");
+    await user.type(within(drawer).getByLabelText("Reference"), "PAY-1");
+    await user.click(
+      within(drawer).getByRole("button", { name: "Record payment" }),
+    );
+
+    await waitFor(() =>
+      expect(source.recordPayment).toHaveBeenCalledWith(
+        "party-1",
+        "doc-1",
+        expect.objectContaining({
+          amount: "25.00",
+          mode: "bank_transfer",
+          account_id: 12,
+          reference: "PAY-1",
+        }),
+        expect.any(String),
+      ),
+    );
+  });
+
+  it("requires a reason when a customer received date is backdated", async () => {
+    const user = userEvent.setup();
+    render(
+      <PartyDocumentsSection
+        party={{ ...party, type: "customer" }}
         companyId="company-1"
         permissions={["party.manage"]}
       />,
@@ -146,6 +259,173 @@ describe("Party documents section", () => {
       within(drawer).getByLabelText("Reason for backdating"),
     ).toBeRequired();
     expect(source.upload).not.toHaveBeenCalled();
+  });
+
+  it("reuses the uploaded invoice date and displays the server-reserved JV", async () => {
+    const user = userEvent.setup();
+    const uploadedDocument = {
+      ...document,
+      invoice_date: "2026-12-11",
+      journal_voucher_number: "JV/26-27/0001",
+    };
+    source.upload.mockResolvedValue({
+      document: uploadedDocument,
+      responseStatus: 201,
+    });
+    source.enter.mockResolvedValue({
+      document: uploadedDocument,
+      responseStatus: 200,
+    });
+    source.download.mockResolvedValue(
+      new Blob(["pdf"], { type: "application/pdf" }),
+    );
+    source.list.mockResolvedValue({
+      data: [uploadedDocument],
+      current_page: 1,
+      last_page: 1,
+      per_page: 10,
+      total: 1,
+    });
+    render(
+      <PartyDocumentsSection
+        party={party}
+        companyId="company-1"
+        permissions={["party.manage", "purchase.manage"]}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Upload document" }),
+    );
+    const uploadDrawer = screen.getByRole("dialog", {
+      name: "Upload document",
+    });
+    expect(
+      within(uploadDrawer).getByLabelText("Gross invoice total (optional)"),
+    ).toBeVisible();
+    expect(within(uploadDrawer).queryByLabelText("Received date")).toBeNull();
+    expect(within(uploadDrawer).getByLabelText("Type")).toHaveValue("bill");
+    await user.type(
+      within(uploadDrawer).getByLabelText("Title"),
+      "Vendor bill",
+    );
+    await user.upload(
+      within(uploadDrawer).getByLabelText(/File/),
+      new File(["pdf"], "bill.pdf", { type: "application/pdf" }),
+    );
+    await user.type(
+      within(uploadDrawer).getByLabelText(/Invoice date/),
+      "2026-12-11",
+    );
+    await user.type(
+      within(uploadDrawer).getByLabelText("Gross invoice total (optional)"),
+      "118.00",
+    );
+    const taxDetails = within(uploadDrawer).getByText("Tax details (optional)");
+    expect(taxDetails.parentElement).not.toHaveAttribute("open");
+    await user.click(taxDetails);
+    await user.type(
+      within(uploadDrawer).getByLabelText("Taxable amount"),
+      "100.00",
+    );
+    await user.click(
+      within(uploadDrawer).getByRole("button", { name: "Upload document" }),
+    );
+
+    await waitFor(() => expect(source.upload).toHaveBeenCalledOnce());
+    const uploadedForm = source.upload.mock.calls[0][1] as FormData;
+    expect(uploadedForm.get("invoice_date")).toBe("2026-12-11");
+    expect(uploadedForm.get("type")).toBe("bill");
+    expect(uploadedForm.get("title")).toBe("Vendor bill");
+    expect(uploadedForm.get("amount")).toBe("118.00");
+    expect(uploadedForm.get("taxable_amount")).toBe("100.00");
+    expect(uploadedForm.get("received_on")).toBeNull();
+    const successDrawer = screen.getByRole("dialog", { name: "Bill uploaded" });
+    expect(
+      within(successDrawer).getByLabelText("Reserved JV number"),
+    ).toHaveValue("JV/26-27/0001");
+    expect(
+      await screen.findByText("JV/26-27/0001", { selector: "strong" }),
+    ).toBeVisible();
+    await user.click(
+      within(successDrawer).getByRole("button", { name: "Enter bill" }),
+    );
+    const enterDrawer = screen.getByRole("dialog", { name: "Enter bill" });
+    expect(within(enterDrawer).getByLabelText(/Invoice date/)).toHaveValue(
+      "2026-12-11",
+    );
+    expect(within(enterDrawer).getByLabelText(/Invoice no/)).toHaveValue(
+      "INV-1",
+    );
+    await user.click(
+      within(enterDrawer).getByRole("button", { name: "Enter bill" }),
+    );
+    await waitFor(() =>
+      expect(source.enter).toHaveBeenCalledWith(
+        "party-1",
+        "doc-1",
+        expect.objectContaining({
+          invoice_no: "INV-1",
+          invoice_date: "2026-12-11",
+          amount: "200.00",
+        }),
+      ),
+    );
+  });
+
+  it("shows a 202 vendor upload as pending approval without offering bill entry", async () => {
+    const user = userEvent.setup();
+    source.upload.mockResolvedValue({
+      document: {
+        ...document,
+        journal_voucher_number: "JV/26-27/0002",
+        needs_tax_review: true,
+      },
+      responseStatus: 202,
+    });
+    render(
+      <PartyDocumentsSection
+        party={party}
+        companyId="company-1"
+        permissions={["party.manage", "purchase.manage"]}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Upload document" }),
+    );
+    const uploadDrawer = screen.getByRole("dialog", {
+      name: "Upload document",
+    });
+    await user.type(
+      within(uploadDrawer).getByLabelText("Title"),
+      "Vendor bill",
+    );
+    await user.upload(
+      within(uploadDrawer).getByLabelText(/File/),
+      new File(["pdf"], "bill.pdf", { type: "application/pdf" }),
+    );
+    await user.click(
+      within(uploadDrawer).getByRole("button", { name: "Upload document" }),
+    );
+
+    const pendingDrawer = await screen.findByRole("dialog", {
+      name: "Bill uploaded",
+    });
+    expect(
+      within(pendingDrawer).getByText("The bill upload is pending approval."),
+    ).toBeVisible();
+    expect(
+      within(pendingDrawer).getByLabelText("Reserved JV number"),
+    ).toHaveValue("JV/26-27/0002");
+    expect(
+      within(pendingDrawer).getByText(
+        "Tax details need review before bill entry.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(pendingDrawer).queryByRole("button", { name: "Enter bill" }),
+    ).toBeNull();
   });
 
   it("opens a document preview from the action list", async () => {

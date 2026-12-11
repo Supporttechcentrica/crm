@@ -225,6 +225,176 @@ describe("RealJournalDataSource", () => {
     ).toEqual(["1", "2"]);
   });
 
+  it("loads vendor journal vouchers from the vendor JV endpoint", async () => {
+    const fetchMock = stubFetch(() =>
+      response(200, {
+        data: [
+          {
+            id: 245,
+            financial_year_id: 8,
+            vendor_party_document_id: 91,
+            document_type: "journal",
+            document_number: "JV/26-27/0001",
+            entry_date: "2026-12-11",
+            reference: "VENDOR-INV-118",
+            narration: "Purchase invoice BILL/26-27/0012",
+            status: "posted",
+            total_debit: "118.00",
+            total_credit: "118.00",
+            created_at: "2026-12-11T12:15:00.000000Z",
+            voided_at: null,
+            vendor_party_document: {
+              id: 91,
+              title: "Vendor invoice",
+              invoice_no: "VENDOR-INV-118",
+              invoice_date: "2026-12-11",
+              amount: "118.00",
+              status: "entered",
+            },
+            financial_year: {
+              id: 8,
+              name: "2026-27",
+              start_date: "2026-04-01",
+              end_date: "2027-03-31",
+            },
+          },
+        ],
+        links: { first: "page=1", last: "page=1", prev: null, next: null },
+        meta: {
+          current_page: 1,
+          from: 1,
+          last_page: 1,
+          path: "/api/v1/vendors/34/journal-vouchers",
+          per_page: 25,
+          to: 1,
+          total: 1,
+        },
+      }),
+    );
+
+    await expect(
+      new RealJournalDataSource().listPartyTransactions(
+        "company-1",
+        "34",
+        "vendor",
+      ),
+    ).resolves.toMatchObject([
+      {
+        id: "245",
+        date: "2026-12-11",
+        amount: "118.00",
+        reference_no: "JV/26-27/0001",
+        description: "VENDOR-INV-118",
+        status: "posted",
+        party_id: "34",
+      },
+    ]);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(parsedUrl(url).pathname).toBe("/api/v1/vendors/34/journal-vouchers");
+    expect(parsedUrl(url).searchParams.get("page")).toBeNull();
+    expect(parsedUrl(url).searchParams.get("per_page")).toBe("100");
+    expect(new Headers(init?.headers).get("X-Company-ID")).toBe("company-1");
+  });
+
+  it("maps vendor JV fields from the paginator data rows", async () => {
+    stubFetch(() =>
+      response(200, {
+        data: [
+          {
+            id: 246,
+            jv_number: "JV/26-27/0002",
+            jv_reference: "SUPPLIER-INV-2",
+            jv_status: "posted",
+          },
+        ],
+        links: { first: "page=1", last: "page=1", prev: null, next: null },
+        current_page: 1,
+        last_page: 1,
+        per_page: 25,
+        total: 1,
+      }),
+    );
+
+    await expect(
+      new RealJournalDataSource().listPartyTransactions(
+        "company-1",
+        "34",
+        "vendor",
+      ),
+    ).resolves.toMatchObject([
+      {
+        id: "246",
+        reference_no: "JV/26-27/0002",
+        description: "SUPPLIER-INV-2",
+        status: "posted",
+        party_id: "34",
+      },
+    ]);
+  });
+
+  it("follows cursor pages from the vendor JV paginator data array", async () => {
+    let responseCount = 0;
+    const fetchMock = stubFetch(() => {
+      responseCount += 1;
+      return response(
+        200,
+        responseCount === 1
+          ? {
+              data: [
+                {
+                  id: 247,
+                  document_number: "JV/26-27/0003",
+                  reference: "VENDOR-INV-3",
+                  status: "posted",
+                },
+              ],
+              next_cursor: "next-jv",
+            }
+          : {
+              data: [
+                {
+                  id: 248,
+                  document_number: "JV/26-27/0004",
+                  reference: "VENDOR-INV-4",
+                  status: "draft",
+                },
+              ],
+              next_cursor: null,
+            },
+      );
+    });
+
+    await expect(
+      new RealJournalDataSource().listPartyTransactions(
+        "company-1",
+        "34",
+        "vendor",
+      ),
+    ).resolves.toMatchObject([
+      {
+        id: "247",
+        reference_no: "JV/26-27/0003",
+        description: "VENDOR-INV-3",
+        status: "posted",
+        party_id: "34",
+      },
+      {
+        id: "248",
+        reference_no: "JV/26-27/0004",
+        description: "VENDOR-INV-4",
+        status: "draft",
+        party_id: "34",
+      },
+    ]);
+
+    const requests = fetchMock.mock.calls.map(([url]) => parsedUrl(url));
+    expect(requests[0]?.searchParams.get("per_page")).toBe("100");
+    expect(requests[0]?.searchParams.has("cursor")).toBe(false);
+    expect(requests[1]?.searchParams.get("cursor")).toBe("next-jv");
+    expect(requests).toHaveLength(2);
+  });
+
   it("uses page-number filters and authenticated company-scoped headers", async () => {
     const fetchMock = stubFetch(() =>
       response(200, {

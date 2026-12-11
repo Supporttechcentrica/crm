@@ -1427,6 +1427,51 @@ describe("Party page edge states", () => {
     );
   });
 
+  it("labels vendor journal voucher number, status, and reference", async () => {
+    sourceMocks.get.mockResolvedValueOnce({ ...party, type: "vendor" });
+    journalMocks.listPartyTransactions.mockResolvedValueOnce([
+      {
+        id: "journal-245",
+        reference_no: "JV/26-27/0001",
+        description: "VENDOR-INV-118",
+        status: "posted",
+        party_id: "party-1",
+      },
+    ]);
+
+    render(
+      <MemoryRouter initialEntries={["/masters/parties/party-1"]}>
+        <Routes>
+          <Route
+            path="/masters/parties/:id"
+            element={
+              <PartyDetailPage
+                permissions={["party.view", "accounting.view"]}
+                companyId="C-101"
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("columnheader", { name: "JV number" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "JV status" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "JV reference" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "JV/26-27/0001" })).toHaveAttribute(
+      "href",
+      "/accounting/journals/journal-245",
+    );
+    expect(screen.getByText("VENDOR-INV-118")).toBeVisible();
+    expect(screen.getByText("posted")).toBeVisible();
+  });
+
   it("updates an existing party with a shipping address", async () => {
     const user = userEvent.setup();
     sourceMocks.get.mockResolvedValueOnce({

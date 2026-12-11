@@ -263,6 +263,75 @@ function partyTransactionPage(value: unknown): {
   };
 }
 
+const vendorJournalVoucherSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    jv_number: z.string().optional(),
+    document_number: z.string().optional(),
+    entry_date: z.string().optional(),
+    jv_reference: z.string().nullable().optional(),
+    reference: z.string().nullable().optional(),
+    jv_status: z.string().optional(),
+    status: z.string().optional(),
+    total_debit: z.union([z.string(), z.number()]).transform(String).optional(),
+    party_id: z.union([z.string(), z.number()]).transform(String).optional(),
+    vendor_party_document: z
+      .object({
+        vendor_id: z
+          .union([z.string(), z.number()])
+          .transform(String)
+          .optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
+  })
+  .passthrough()
+  .refine(
+    (row) =>
+      (row.jv_number ?? row.document_number) !== undefined &&
+      (row.jv_status ?? row.status) !== undefined,
+  );
+
+function vendorJournalVoucherPage(
+  value: unknown,
+  vendorId: string,
+): {
+  data: PartyJournalTransaction[];
+  lastPage?: number;
+  nextCursor?: string | null;
+} {
+  const root = isRecord(value) ? value : null;
+  const rows = z.array(vendorJournalVoucherSchema).safeParse(root?.data);
+  const meta = isRecord(root?.meta) ? root.meta : null;
+  const lastPage = numberField(meta?.last_page, root?.last_page);
+  const cursorValue = root?.next_cursor;
+  const nextCursor =
+    typeof cursorValue === "string"
+      ? cursorValue
+      : cursorValue === null
+        ? null
+        : undefined;
+  const hasCursor = nextCursor !== undefined;
+  if (!rows.success || (lastPage === undefined && !hasCursor)) {
+    throw contractError("The server returned a malformed vendor JV list.");
+  }
+  return {
+    data: rows.data.map((row) => ({
+      id: row.id,
+      date: row.entry_date,
+      amount: row.total_debit,
+      reference_no: row.jv_number ?? row.document_number ?? null,
+      description: row.jv_reference ?? row.reference ?? null,
+      status: row.jv_status ?? row.status,
+      party_id:
+        row.party_id ?? row.vendor_party_document?.vendor_id ?? vendorId,
+    })),
+    lastPage: lastPage === undefined ? undefined : Math.max(1, lastPage),
+    nextCursor: lastPage === undefined && hasCursor ? nextCursor : undefined,
+  };
+}
+
 function parseAccountPage(value: unknown): {
   rows: JournalAccount[];
   lastPage?: number;
@@ -324,6 +393,38 @@ export class RealJournalDataSource implements JournalDataSource {
     signal?: AbortSignal,
   ): Promise<PartyJournalTransaction[]> {
     const transactions: PartyJournalTransaction[] = [];
+    if (partyType === "vendor") {
+      let page = 1;
+      let cursor: string | undefined;
+      const seenCursors = new Set<string>();
+      while (true) {
+        if (signal?.aborted) return transactions;
+        const query = new URLSearchParams({ per_page: "100" });
+        if (cursor) query.set("cursor", cursor);
+        else if (page > 1) query.set("page", String(page));
+        const response = await apiRequest<unknown>(
+          `/api/v1/vendors/${encodeURIComponent(partyId)}/journal-vouchers?${query}`,
+          { scope: "company", companyId, signal },
+        );
+        const result = vendorJournalVoucherPage(response, partyId);
+        transactions.push(...result.data);
+        if (result.nextCursor !== undefined) {
+          if (result.nextCursor === null) return transactions;
+          if (seenCursors.has(result.nextCursor)) {
+            throw contractError(
+              "The server returned a repeated vendor JV cursor.",
+            );
+          }
+          seenCursors.add(result.nextCursor);
+          cursor = result.nextCursor;
+          continue;
+        }
+        if (result.lastPage === undefined || page >= result.lastPage) break;
+        page += 1;
+      }
+      return transactions;
+    }
+
     let lastPage = 1;
     for (let page = 1; page <= lastPage; page += 1) {
       if (signal?.aborted) return transactions;

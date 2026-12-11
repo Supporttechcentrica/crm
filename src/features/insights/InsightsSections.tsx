@@ -23,6 +23,16 @@ import {
   UnavailableNote,
 } from "./InsightsParts";
 import { useInsightsReveal } from "./useInsightsMotion";
+import type { TdsTcsInsights } from "./insightsTdsTcsDataSource";
+import type { TdsTcsInsightsState } from "./useInsightsTdsTcs";
+import type {
+  OutstandingPayable,
+  VendorJournalGroup,
+} from "./insightsPayablesDataSource";
+import type {
+  InsightsOutstandingPayables,
+  InsightsVendorJournalHistory,
+} from "./useInsightsPayables";
 
 type SectionProps = { model: InsightsModel; permissions: Permission[] };
 
@@ -80,7 +90,80 @@ function LedgerRow({
   );
 }
 
-export function PerformanceSection({ model }: SectionProps) {
+function TdsTcsSummaryCards({ stats }: { stats: TdsTcsInsights }) {
+  const { tds, tcs } = stats.data;
+  return (
+    <div className="ins-tax-summary-grid">
+      <article className="ins-tax-summary-card ins-tax-summary-card--tds">
+        <h4>
+          <span className="ins-tax-summary-marker" aria-hidden="true" />
+          TDS
+        </h4>
+        <div className="ins-tax-summary-total">
+          <span>Total TDS</span>
+          <strong
+            className="ins-num"
+            title={formatIndianRupees(tds.total_amount)}
+          >
+            {formatIndianCompact(tds.total_amount)}
+          </strong>
+        </div>
+        <dl className="ins-tax-summary-details">
+          <div>
+            <dt>Upfront</dt>
+            <dd>
+              <strong>{formatIndianCompact(tds.upfront.amount)}</strong>
+              <span>{tds.upfront.invoice_count} invoices</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Post-issue adjustments</dt>
+            <dd>
+              <strong>
+                {formatIndianCompact(tds.post_issue_adjustments.amount)}
+              </strong>
+              <span>
+                {tds.post_issue_adjustments.adjustment_count} adjustments ·{" "}
+                {tds.post_issue_adjustments.invoice_count} invoices
+              </span>
+            </dd>
+          </div>
+        </dl>
+      </article>
+      <article className="ins-tax-summary-card ins-tax-summary-card--tcs">
+        <h4>
+          <span className="ins-tax-summary-marker" aria-hidden="true" />
+          TCS
+        </h4>
+        <dl className="ins-tax-summary-details ins-tax-summary-details--tcs">
+          <div>
+            <dt>Amount</dt>
+            <dd>
+              <strong
+                className="ins-num"
+                title={formatIndianRupees(tcs.amount)}
+              >
+                {formatIndianCompact(tcs.amount)}
+              </strong>
+            </dd>
+          </div>
+          <div>
+            <dt>Invoices</dt>
+            <dd>
+              <strong>{tcs.invoice_count}</strong>
+            </dd>
+          </div>
+        </dl>
+      </article>
+    </div>
+  );
+}
+
+export function PerformanceSection({
+  model,
+  permissions,
+  tdsTcsStats,
+}: SectionProps & { tdsTcsStats?: TdsTcsInsightsState | null }) {
   const { context } = model;
   return (
     <>
@@ -193,8 +276,223 @@ export function PerformanceSection({ model }: SectionProps) {
             <UnavailableNote reason={model.tax.reason} />
           )}
         </Panel>
+        {can("sales.view", permissions) &&
+        can("payment.view", permissions) &&
+        tdsTcsStats ? (
+          <Panel
+            id="ins-tds-tcs-title"
+            title="TDS and TCS"
+            kind="flow"
+            lead="Server-provided figures for this period. Invoice TDS/TCS use invoice dates; post-issue TDS adjustments use adjustment dates."
+            span={12}
+          >
+            {tdsTcsStats.status === "loading" ? (
+              <p className="ins-empty" role="status">
+                Loading TDS and TCS figures…
+              </p>
+            ) : tdsTcsStats.status === "error" ? (
+              <p className="ins-empty" role="alert">
+                {tdsTcsStats.message}
+              </p>
+            ) : (
+              <TdsTcsSummaryCards stats={tdsTcsStats.data} />
+            )}
+          </Panel>
+        ) : null}
       </div>
     </>
+  );
+}
+
+function agingBucketLabel(bucket: OutstandingPayable["aging_bucket"]): string {
+  switch (bucket) {
+    case "current":
+      return "Current";
+    case "1_30":
+      return "1–30 days";
+    case "31_60":
+      return "31–60 days";
+    case "61_90":
+      return "61–90 days";
+    case "over_90":
+      return "Over 90 days";
+    default:
+      return "—";
+  }
+}
+
+function OutstandingPayablesDetails({
+  payableBills,
+}: {
+  payableBills: InsightsOutstandingPayables;
+}) {
+  const { state } = payableBills;
+  return (
+    <div className="ins-payables-detail">
+      <h4>Outstanding bills</h4>
+      <p className="ins-muted">
+        Bill rows and balances are returned by the server. Where a due date is
+        missing, the server uses the document date for aging.
+      </p>
+      {state.status === "loading" ? (
+        <p className="ins-empty" role="status">
+          Loading outstanding bills…
+        </p>
+      ) : state.status === "error" ? (
+        <div className="ins-payables-error">
+          <p role="alert">{state.message}</p>
+          <button
+            type="button"
+            className="ins-button"
+            onClick={payableBills.retry}
+          >
+            Retry
+          </button>
+        </div>
+      ) : state.data.length === 0 ? (
+        <p className="ins-empty" role="status">
+          No outstanding payable bills were returned for this date.
+        </p>
+      ) : (
+        <>
+          <div className="ins-table-scroll">
+            <table className="ins-payables-table">
+              <caption className="sr-only">
+                Outstanding payable bills with server-provided balances and
+                aging buckets.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Vendor</th>
+                  <th scope="col">Bill number</th>
+                  <th scope="col">Document date</th>
+                  <th scope="col">Due date</th>
+                  <th scope="col" className="ins-num">
+                    Balance
+                  </th>
+                  <th scope="col">Aging bucket</th>
+                  <th scope="col" className="ins-num">
+                    Days overdue
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.data.map((bill) => (
+                  <tr key={bill.id}>
+                    <td>{bill.party?.display_name || bill.vendor_id}</td>
+                    <td>{bill.document_number || `Bill ${bill.id}`}</td>
+                    <td>{formatDate(bill.document_date)}</td>
+                    <td>{formatDate(bill.due_date)}</td>
+                    <td
+                      className="ins-num"
+                      title={formatIndianRupees(bill.balance)}
+                    >
+                      {formatIndianRupees(bill.balance)}
+                    </td>
+                    <td>{agingBucketLabel(bill.aging_bucket)}</td>
+                    <td className="ins-num">{bill.days_overdue ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {state.loadMoreError ? (
+            <p className="ins-payables-error" role="alert">
+              {state.loadMoreError}
+            </p>
+          ) : null}
+          {state.nextCursor ? (
+            <button
+              type="button"
+              className="ins-button ins-payables-load-more"
+              onClick={() => void payableBills.loadMore()}
+              disabled={state.loadingMore}
+            >
+              {state.loadingMore
+                ? "Loading bills…"
+                : state.loadMoreError
+                  ? "Retry loading bills"
+                  : "Load more bills"}
+            </button>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+function VendorJournalHistory({
+  history,
+}: {
+  history: InsightsVendorJournalHistory;
+}) {
+  const { state } = history;
+  if (state.status === "loading") {
+    return (
+      <p className="ins-empty" role="status">
+        Loading vendor journal vouchers…
+      </p>
+    );
+  }
+  if (state.status === "error") {
+    return (
+      <div className="ins-payables-error">
+        <p role="alert">{state.message}</p>
+        <button type="button" className="ins-button" onClick={history.retry}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  const vouchers = state.data.flatMap((vendor: VendorJournalGroup) =>
+    vendor.vouchers.map((voucher) => ({
+      vendorId: vendor.vendorId,
+      vendorName: vendor.vendorName,
+      voucher,
+    })),
+  );
+  if (vouchers.length === 0) {
+    return (
+      <p className="ins-empty" role="status">
+        No vendor journal vouchers were returned.
+      </p>
+    );
+  }
+
+  return (
+    <div className="ins-table-scroll">
+      <table className="ins-payables-table">
+        <caption className="sr-only">
+          Journal vouchers listed by vendor, not linked to individual payable
+          bills.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Vendor</th>
+            <th scope="col">JV number</th>
+            <th scope="col">JV reference</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {vouchers.map(({ vendorId, vendorName, voucher }) => (
+            <tr key={`${vendorId}-${voucher.id}`}>
+              <td>{vendorName}</td>
+              <td>{voucher.reference_no || "—"}</td>
+              <td>{voucher.description || "—"}</td>
+              <td>
+                {voucher.status?.toLowerCase() === "draft" ? (
+                  <span title="Reserved, not posted.">{voucher.status}</span>
+                ) : (
+                  voucher.status || "—"
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -202,7 +500,15 @@ export function PerformanceSection({ model }: SectionProps) {
 /* Working capital                                                     */
 /* ------------------------------------------------------------------ */
 
-export function WorkingCapitalSection({ model, permissions }: SectionProps) {
+export function WorkingCapitalSection({
+  model,
+  permissions,
+  payableBills,
+  vendorJournalHistory,
+}: SectionProps & {
+  payableBills?: InsightsOutstandingPayables | null;
+  vendorJournalHistory?: InsightsVendorJournalHistory | null;
+}) {
   const asOf = model.context.asOf;
   const share = model.overdueShare;
   const sharePct = share ? share.share * 100 : 0;
@@ -320,24 +626,44 @@ export function WorkingCapitalSection({ model, permissions }: SectionProps) {
           ) : null}
         </Panel>
 
-        <Panel
-          id="ins-ap-title"
-          title="Payables aging"
-          kind="balance"
-          asOf={asOf}
-          span={12}
-          lead={
-            model.payables.state === "ok"
-              ? `${formatIndianCompact(model.payables.value)} owed to vendors across ${model.payables.invoiceCount ?? 0} invoices. This is a balance, not an expense trend.`
-              : undefined
-          }
-        >
-          {model.payablesAging.ok ? (
-            <AgingColumns view={model.payablesAging.value} name="Payables" />
-          ) : (
-            <UnavailableNote reason={model.payablesAging.reason} />
-          )}
-        </Panel>
+        {can("payment.view", permissions) ? (
+          <Panel
+            id="ins-ap-title"
+            title="Payables aging"
+            kind="balance"
+            asOf={asOf}
+            span={12}
+            lead={
+              model.payables.state === "ok"
+                ? `${formatIndianCompact(model.payables.value)} owed to vendors across ${model.payables.invoiceCount ?? 0} invoices. This is a balance, not an expense trend.`
+                : undefined
+            }
+          >
+            {model.payablesAging.ok ? (
+              <AgingColumns view={model.payablesAging.value} name="Payables" />
+            ) : (
+              <UnavailableNote reason={model.payablesAging.reason} />
+            )}
+            {payableBills ? (
+              <OutstandingPayablesDetails payableBills={payableBills} />
+            ) : null}
+          </Panel>
+        ) : null}
+
+        {can("party.view", permissions) &&
+        can("accounting.view", permissions) &&
+        vendorJournalHistory ? (
+          <Panel
+            id="ins-vendor-jv-title"
+            title="Vendor journal vouchers"
+            kind="balance"
+            asOf={asOf}
+            span={12}
+            lead="JV history for the vendor directory, including vendors with no outstanding bills. These rows are not linked to individual bills."
+          >
+            <VendorJournalHistory history={vendorJournalHistory} />
+          </Panel>
+        ) : null}
       </div>
     </>
   );

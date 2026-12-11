@@ -657,6 +657,23 @@
   color: var(--color-muted);
   font-size: 11px;
 }
+.party-document-reserved-jv,
+.party-document-invoice-cell .party-document-reserved-jv {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 3px 6px;
+  border: 1px solid var(--color-accent);
+  border-radius: 999px;
+  color: var(--color-accent-strong);
+  background: var(--color-accent-tint);
+  font-size: 10px;
+  font-weight: 700;
+}
+.party-document-reserved-jv strong {
+  overflow-wrap: anywhere;
+}
 .party-document-type-label {
   display: inline-flex;
   margin: 6px 0 0 37px;
@@ -955,6 +972,18 @@
   gap: 13px;
   min-width: 0;
 }
+.party-document-upload-vendor-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.party-document-upload-vendor-form > .party-document-dropzone,
+.party-document-upload-vendor-form > .party-document-tax-details,
+.party-document-upload-vendor-form > .party-document-upload-success,
+.party-document-upload-vendor-form > .party-documents-form-error,
+.party-document-upload-vendor-form > .party-documents-panel-actions,
+.party-document-upload-vendor-form > button {
+  grid-column: 1 / -1;
+}
 .party-documents-form small {
   color: var(--color-danger);
   font-size: 11px;
@@ -976,6 +1005,21 @@
   color: var(--color-muted);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+.party-document-tax-details {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+.party-document-tax-details summary {
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.party-document-tax-details[open] summary {
+  margin-bottom: 10px;
 }
 .party-document-agreement-fields {
   display: grid;
@@ -1744,6 +1788,9 @@
   }
   .party-documents-filters {
     grid-template-columns: 1fr;
+  }
+  .party-document-upload-vendor-form {
+    grid-template-columns: minmax(0, 1fr);
   }
   .party-document-gst-fields {
     grid-template-columns: 1fr;

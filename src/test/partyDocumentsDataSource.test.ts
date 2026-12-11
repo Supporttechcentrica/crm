@@ -5,9 +5,9 @@ import {
   type PendingSummary,
 } from "../features/masters/partyDocumentsDataSource";
 
-const response = (body: unknown) =>
+const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { "content-type": "application/json" },
   });
 
@@ -52,7 +52,7 @@ describe("Party documents API", () => {
           total: 1,
         }),
       )
-      .mockResolvedValueOnce(response({ data: document }));
+      .mockResolvedValueOnce(response({ data: document }, 201));
     vi.stubGlobal("fetch", fetchMock);
     const api = getPartyDocumentsDataSource("company-1");
 
@@ -74,7 +74,10 @@ describe("Party documents API", () => {
       "file",
       new File(["pdf"], "bill.pdf", { type: "application/pdf" }),
     );
-    await expect(api.upload("party-1", form)).resolves.toMatchObject(document);
+    await expect(api.upload("party-1", form)).resolves.toMatchObject({
+      document,
+      responseStatus: 201,
+    });
 
     const requests = fetchMock.mock.calls.map(([url, init]) => ({
       url: new URL(String(url), "http://localhost"),
@@ -142,6 +145,133 @@ describe("Party documents API", () => {
 
     expect(String(fetchMock.mock.calls[1][0])).toContain(
       "/api/v1/parties/party-1/documents/doc-1/enter",
+    );
+  });
+
+  it("uses vendor-scoped document routes and sends payment idempotency keys", async () => {
+    sessionStorage.setItem("finance-crm:token", "test-token");
+    const uploadedDocument = {
+      ...document,
+      journal_voucher_number: "JV/26-27/0001",
+      journal_voucher_financial_year_id: 1,
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        response({
+          data: [document],
+          current_page: 1,
+          last_page: 1,
+          per_page: 10,
+          total: 1,
+        }),
+      )
+      .mockResolvedValueOnce(response({ data: document }))
+      .mockResolvedValueOnce(response({ data: [] }))
+      .mockResolvedValueOnce(response({ data: document }))
+      .mockResolvedValueOnce(response({ data: { status: "issued" } }))
+      .mockResolvedValueOnce(
+        response({ data: { data: uploadedDocument } }, 201),
+      )
+      .mockResolvedValueOnce(response({ data: document }, 202))
+      .mockResolvedValueOnce(response({ data: document }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = getPartyDocumentsDataSource("company-1", "vendor");
+
+    await api.list("party-1", { page: 1, per_page: 10 });
+    await api.getDocument("party-1", "doc-1");
+    await api.logs("party-1", "doc-1");
+    await api.download("party-1", "doc-1");
+    await expect(api.linkedBillStatus("purchase-1")).resolves.toBe("issued");
+    const form = new FormData();
+    form.set(
+      "file",
+      new File(["pdf"], "bill.pdf", { type: "application/pdf" }),
+    );
+    form.set("type", "bill");
+    form.set("title", "Test bill");
+    await expect(api.upload("party-1", form)).resolves.toMatchObject({
+      document: {
+        id: "doc-1",
+        journal_voucher_number: "JV/26-27/0001",
+        journal_voucher_financial_year_id: 1,
+      },
+      responseStatus: 201,
+    });
+    await expect(
+      api.enter("party-1", "doc-1", {
+        invoice_no: "VENDOR-100",
+        invoice_date: "2026-12-11",
+        amount: "118.00",
+      }),
+    ).resolves.toMatchObject({ responseStatus: 202 });
+    await api.recordPayment(
+      "party-1",
+      "doc-1",
+      {
+        amount: "25.00",
+        date: "2026-12-12",
+        mode: "bank_transfer",
+        account_id: 12,
+        reference: "PAY-1",
+      },
+      "stable-payment-key",
+    );
+
+    const requests = fetchMock.mock.calls.map(([url, init]) => ({
+      url: new URL(String(url), "http://localhost"),
+      init: init as RequestInit,
+    }));
+    expect(requests.map(({ url }) => url.pathname)).toEqual([
+      "/api/v1/parties/party-1/documents",
+      "/api/v1/vendors/party-1/documents/doc-1",
+      "/api/v1/vendors/party-1/documents/doc-1/logs",
+      "/api/v1/vendors/party-1/documents/doc-1/download",
+      "/api/v1/purchases/documents/purchase-1",
+      "/api/v1/parties/party-1/documents",
+      "/api/v1/parties/party-1/documents/doc-1/enter",
+      "/api/v1/vendors/party-1/documents/doc-1/payments",
+    ]);
+    expect(requests[0].url.searchParams.has("category")).toBe(false);
+    expect(requests[5].init.body).toBe(form);
+    expect(new Headers(requests[7].init.headers).get("Idempotency-Key")).toBe(
+      "stable-payment-key",
+    );
+    expect(JSON.parse(String(requests[7].init.body))).toEqual({
+      amount: "25.00",
+      date: "2026-12-12",
+      mode: "bank_transfer",
+      account_id: 12,
+      reference: "PAY-1",
+    });
+    expect(
+      requests.some(({ url }) => url.pathname.startsWith("/api/v1/journals")),
+    ).toBe(false);
+  });
+
+  it("uses a nested journal entry number when the document omits the JV field", async () => {
+    sessionStorage.setItem("finance-crm:token", "test-token");
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      response(
+        {
+          data: {
+            ...document,
+            journal_entry: { document_number: "JV/26-27/0002" },
+          },
+        },
+        202,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const api = getPartyDocumentsDataSource("company-1", "vendor");
+    const form = new FormData();
+
+    await expect(api.upload("party-1", form)).resolves.toMatchObject({
+      document: { journal_voucher_number: "JV/26-27/0002" },
+      responseStatus: 202,
+    });
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      "/api/v1/parties/party-1/documents",
     );
   });
 });

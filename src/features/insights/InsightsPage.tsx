@@ -14,6 +14,11 @@ import {
 } from "./InsightsSections";
 import { InsightsMotionProvider } from "./useInsightsMotion";
 import { InsightsFxLayer } from "./useInsightsFx";
+import { useInsightsTdsTcs } from "./useInsightsTdsTcs";
+import {
+  useInsightsOutstandingPayables,
+  useInsightsVendorJournalHistory,
+} from "./useInsightsPayables";
 import {
   anchorFrom,
   buildFilters,
@@ -115,6 +120,30 @@ export function InsightsPage({
   const model = useMemo(
     () => (shown ? buildInsightsModel(shown) : undefined),
     [shown],
+  );
+  const tdsTcsStats = useInsightsTdsTcs(
+    companyId,
+    model?.context.from ?? "",
+    model?.context.to ?? "",
+    model?.context.generatedAt ?? "",
+    enabled &&
+      can("sales.view", permissions) &&
+      can("payment.view", permissions) &&
+      Boolean(model),
+  );
+  const payableBills = useInsightsOutstandingPayables(
+    companyId,
+    model?.context.asOf ?? "",
+    model?.context.generatedAt ?? "",
+    enabled && can("payment.view", permissions) && Boolean(model),
+  );
+  const vendorJournalHistory = useInsightsVendorJournalHistory(
+    companyId,
+    model?.context.generatedAt ?? "",
+    enabled &&
+      can("party.view", permissions) &&
+      can("accounting.view", permissions) &&
+      Boolean(model),
   );
   const refreshing = summary.loading && Boolean(lastGood);
   // Changes whenever a new period or fresh data arrives, so the FX layer replays its count-ups.
@@ -236,8 +265,17 @@ export function InsightsPage({
             ) : null}
             <InsightsTicker model={model} />
             <ExecutiveReadout model={model} permissions={permissions} />
-            <PerformanceSection model={model} permissions={permissions} />
-            <WorkingCapitalSection model={model} permissions={permissions} />
+            <PerformanceSection
+              model={model}
+              permissions={permissions}
+              tdsTcsStats={tdsTcsStats}
+            />
+            <WorkingCapitalSection
+              model={model}
+              permissions={permissions}
+              payableBills={payableBills}
+              vendorJournalHistory={vendorJournalHistory}
+            />
             <CustomerSection model={model} permissions={permissions} />
             <ControlsSection model={model} permissions={permissions} />
             <InsightFeed model={model} permissions={permissions} />

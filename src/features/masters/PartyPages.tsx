@@ -3221,13 +3221,19 @@ export function PartyDetailPage({ permissions, companyId }: Props) {
             >
               <thead>
                 <tr>
-                  <th scope="col">Voucher</th>
+                  <th scope="col">
+                    {party.type === "vendor" ? "JV number" : "Voucher"}
+                  </th>
                   <th scope="col">Date</th>
                   <th scope="col" className="is-numeric">
                     Amount
                   </th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Description</th>
+                  <th scope="col">
+                    {party.type === "vendor" ? "JV status" : "Status"}
+                  </th>
+                  <th scope="col">
+                    {party.type === "vendor" ? "JV reference" : "Description"}
+                  </th>
                 </tr>
               </thead>
               <tbody>

@@ -5,6 +5,7 @@ import {
   apiRequest,
   apiUpload,
 } from "../../shared/api/httpClient";
+import type { Party } from "./types";
 
 export type PartyDocumentStatus =
   | "not_entered"
@@ -26,6 +27,7 @@ export type PartyDocumentType =
 export type PartyDocument = {
   id: string;
   party_id: string;
+  journal_voucher_number?: string | null;
   type: PartyDocumentType;
   category?: string | null;
   kyc_type?: string | null;
@@ -84,6 +86,11 @@ export type PendingSummary = {
 };
 
 export type PartyDocumentEntryResult = {
+  document: PartyDocument;
+  responseStatus: number;
+};
+
+export type PartyDocumentUploadResult = {
   document: PartyDocument;
   responseStatus: number;
 };
@@ -156,7 +163,13 @@ function unwrap(value: unknown, key: "data" | "summary" | "logs" = "data") {
 function parseDocument(value: unknown): PartyDocument {
   const parsed = documentSchema.safeParse(unwrap(value));
   if (!parsed.success) throw contractError();
-  return parsed.data as PartyDocument;
+  const document = parsed.data as PartyDocument;
+  const journalEntry = record(document.journal_entry);
+  const journalVoucherNumber =
+    document.journal_voucher_number ?? journalEntry?.document_number;
+  return typeof journalVoucherNumber === "string"
+    ? { ...document, journal_voucher_number: journalVoucherNumber }
+    : document;
 }
 
 function partyUrl(partyId: string, suffix: string) {
@@ -170,7 +183,16 @@ export interface PartyDocumentsDataSource {
     filters: PartyDocumentFilters,
     signal?: AbortSignal,
   ): Promise<PartyDocumentsPage>;
-  upload(partyId: string, input: FormData): Promise<PartyDocument>;
+  getDocument(
+    partyId: string,
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<PartyDocument>;
+  linkedBillStatus(
+    purchaseDocumentId: string,
+    signal?: AbortSignal,
+  ): Promise<string>;
+  upload(partyId: string, input: FormData): Promise<PartyDocumentUploadResult>;
   update(
     partyId: string,
     documentId: string,
@@ -186,6 +208,7 @@ export interface PartyDocumentsDataSource {
     partyId: string,
     documentId: string,
     input: PartyDocumentInput,
+    idempotencyKey?: string,
   ): Promise<PartyDocument>;
   cancel(
     partyId: string,
@@ -213,9 +236,18 @@ export type DocumentLog = {
 
 export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
   private readonly companyId: string;
+  private readonly partyType: Party["type"];
 
-  constructor(companyId: string) {
+  constructor(companyId: string, partyType: Party["type"]) {
     this.companyId = companyId;
+    this.partyType = partyType;
+  }
+
+  private documentUrl(partyId: string, suffix: string) {
+    if (this.partyType === "vendor") {
+      return `/api/v1/vendors/${encodeURIComponent(partyId)}/documents${suffix}`;
+    }
+    return partyUrl(partyId, suffix);
   }
 
   async summary(partyId: string, signal?: AbortSignal) {
@@ -318,19 +350,46 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
     };
   }
 
-  async upload(partyId: string, input: FormData) {
+  async getDocument(partyId: string, documentId: string, signal?: AbortSignal) {
     return parseDocument(
-      await apiUpload<unknown>(partyUrl(partyId, ""), input, {
-        scope: "company",
-        companyId: this.companyId,
-      }),
+      await apiRequest<unknown>(
+        this.documentUrl(partyId, `/${encodeURIComponent(documentId)}`),
+        { scope: "company", companyId: this.companyId, signal },
+      ),
     );
+  }
+
+  async linkedBillStatus(purchaseDocumentId: string, signal?: AbortSignal) {
+    const response = record(
+      await apiRequest<unknown>(
+        `/api/v1/purchases/documents/${encodeURIComponent(purchaseDocumentId)}`,
+        { scope: "company", companyId: this.companyId, signal },
+      ),
+    );
+    const data = record(response?.data) ?? response;
+    if (typeof data?.status !== "string") throw contractError();
+    return data.status;
+  }
+
+  async upload(partyId: string, input: FormData) {
+    let responseStatus = 0;
+    const response = await apiUpload<unknown>(partyUrl(partyId, ""), input, {
+      scope: "company",
+      companyId: this.companyId,
+      onResponse: (result) => {
+        responseStatus = result.status;
+      },
+    });
+    return {
+      document: parseDocument(response),
+      responseStatus,
+    };
   }
 
   async update(partyId: string, documentId: string, input: PartyDocumentInput) {
     return parseDocument(
       await apiRequest<unknown>(
-        partyUrl(partyId, `/${encodeURIComponent(documentId)}`),
+        this.documentUrl(partyId, `/${encodeURIComponent(documentId)}`),
         {
           scope: "company",
           companyId: this.companyId,
@@ -344,7 +403,7 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
 
   async remove(partyId: string, documentId: string) {
     await apiRequest<void>(
-      partyUrl(partyId, `/${encodeURIComponent(documentId)}`),
+      this.documentUrl(partyId, `/${encodeURIComponent(documentId)}`),
       { scope: "company", companyId: this.companyId, method: "DELETE" },
     );
   }
@@ -367,8 +426,19 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
     partyId: string,
     documentId: string,
     input: PartyDocumentInput,
+    idempotencyKey?: string,
   ) {
-    return this.action(partyId, documentId, "payments", input);
+    if (this.partyType === "vendor" && !idempotencyKey) {
+      throw new Error("A payment idempotency key is required for vendors.");
+    }
+    return this.action(
+      partyId,
+      documentId,
+      "payments",
+      input,
+      undefined,
+      idempotencyKey,
+    );
   }
 
   async cancel(partyId: string, documentId: string, reason: string) {
@@ -381,7 +451,7 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
 
   async download(partyId: string, documentId: string) {
     return apiDownload(
-      partyUrl(partyId, `/${encodeURIComponent(documentId)}/download`),
+      this.documentUrl(partyId, `/${encodeURIComponent(documentId)}/download`),
       { scope: "company", companyId: this.companyId },
     );
   }
@@ -389,7 +459,7 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
   async logs(partyId: string, documentId: string) {
     const response = record(
       await apiRequest<unknown>(
-        partyUrl(partyId, `/${encodeURIComponent(documentId)}/logs`),
+        this.documentUrl(partyId, `/${encodeURIComponent(documentId)}/logs`),
         { scope: "company", companyId: this.companyId },
       ),
     );
@@ -404,15 +474,24 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
     action: "enter" | "payments" | "cancel" | "dispute",
     input: PartyDocumentInput,
     onResponse?: (response: Response) => void,
+    idempotencyKey?: string,
   ) {
     return parseDocument(
       await apiRequest<unknown>(
-        partyUrl(partyId, `/${encodeURIComponent(documentId)}/${action}`),
+        this.partyType === "vendor" && action === "enter"
+          ? partyUrl(partyId, `/${encodeURIComponent(documentId)}/${action}`)
+          : this.documentUrl(
+              partyId,
+              `/${encodeURIComponent(documentId)}/${action}`,
+            ),
         {
           scope: "company",
           companyId: this.companyId,
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+          },
           body: JSON.stringify(input),
           onResponse,
         },
@@ -421,6 +500,9 @@ export class RealPartyDocumentsDataSource implements PartyDocumentsDataSource {
   }
 }
 
-export function getPartyDocumentsDataSource(companyId: string) {
-  return new RealPartyDocumentsDataSource(companyId);
+export function getPartyDocumentsDataSource(
+  companyId: string,
+  partyType: Party["type"] = "customer",
+) {
+  return new RealPartyDocumentsDataSource(companyId, partyType);
 }

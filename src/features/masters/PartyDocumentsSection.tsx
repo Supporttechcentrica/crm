@@ -9,11 +9,16 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import { ApiError } from "../../shared/api/httpClient";
+import { ApiError, newIdempotencyKey } from "../../shared/api/httpClient";
 import { getApiErrorMessage } from "../../shared/lib/userMessages";
 import { formatIndianRupees } from "../../shared/lib/money";
 import { can, type Permission } from "../../shared/permissions";
 import { FinancePagination } from "../../shared/components/FinancePagination";
+import {
+  getPaymentDataSource,
+  type DepositAccount,
+  type PaymentMethod,
+} from "../payments/paymentDataSource";
 import type { Party } from "./types";
 import {
   getPartyDocumentsDataSource,
@@ -22,6 +27,7 @@ import {
   type PartyDocumentInput,
   type PartyDocumentStatus,
   type PartyDocumentType,
+  type PartyDocumentUploadResult,
   type PartyDocumentsDataSource,
   type PendingSummary,
 } from "./partyDocumentsDataSource";
@@ -48,7 +54,10 @@ type Panel =
   | { kind: "reason"; document: PartyDocument; action: "cancel" | "dispute" }
   | { kind: "delete"; document: PartyDocument }
   | null;
+type Reconciliation =
+  { kind: "upload" } | { kind: "enter"; documentId: string } | null;
 type FieldErrors = Record<string, string[]>;
+type LinkedBillCheck = { status?: string; error?: string };
 type DocumentFilters = {
   status: PartyDocumentStatus | "";
   type: PartyDocumentType | "";
@@ -97,10 +106,10 @@ function dateLabel(value?: string | null) {
   return Number.isNaN(date.getTime())
     ? value
     : new Intl.DateTimeFormat("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    }).format(date);
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      }).format(date);
 }
 
 function rupees(value?: string | number | null) {
@@ -135,6 +144,18 @@ function isPdf(document: PartyDocument) {
 
 function paymentTerms(document: PartyDocument) {
   return document.payment_terms_days ?? 0;
+}
+
+function hasOutstandingBalance(value?: string | number | null) {
+  const amount = String(value ?? "").trim();
+  return /^\d+(?:\.\d+)?$/.test(amount) && /[1-9]/.test(amount);
+}
+
+function isAmbiguousRequest(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    (error.kind === "network" || error.kind === "timeout")
+  );
 }
 
 function addDays(date: string, days: number) {
@@ -231,6 +252,9 @@ export function PartyDocumentsSection({
 }: Props) {
   const [localSummary, setLocalSummary] = useState<PendingSummary | null>(null);
   const [documents, setDocuments] = useState<PartyDocument[]>([]);
+  const [linkedBillChecks, setLinkedBillChecks] = useState<
+    Record<string, LinkedBillCheck>
+  >({});
   const [logs, setLogs] = useState<DocumentLog[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -245,18 +269,34 @@ export function PartyDocumentsSection({
   const [notice, setNotice] = useState("");
   const today = localDate();
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadedVendorBill, setUploadedVendorBill] =
+    useState<PartyDocumentUploadResult | null>(null);
+  const [uploadTaxDetailsOpen, setUploadTaxDetailsOpen] = useState(false);
   const [uploadType, setUploadType] = useState<PartyDocumentType>(
     party.type === "vendor" ? "bill" : "invoice",
   );
   const [receivedDate, setReceivedDate] = useState(today);
   const [entryDate, setEntryDate] = useState("");
   const [entryTerms, setEntryTerms] = useState(0);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [paymentAccounts, setPaymentAccounts] = useState<DepositAccount[]>([]);
+  const [paymentConfigLoading, setPaymentConfigLoading] = useState(false);
+  const [paymentConfigError, setPaymentConfigError] = useState("");
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("");
+  const [selectedPaymentAccount, setSelectedPaymentAccount] = useState("");
+  const [reconciliation, setReconciliation] = useState<Reconciliation>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [reload, setReload] = useState(0);
   const focusReturn = useRef<HTMLElement | null>(null);
+  const paymentLoadController = useRef<AbortController | null>(null);
+  const paymentIdempotency = useRef<{
+    documentId: string;
+    key: string;
+    payload: string;
+  } | null>(null);
   const api = useMemo(
-    () => getPartyDocumentsDataSource(companyId),
-    [companyId],
+    () => getPartyDocumentsDataSource(companyId, party.type),
+    [companyId, party.type],
   );
   const summary = pendingSummaryState
     ? pendingSummaryState.value
@@ -279,10 +319,40 @@ export function PartyDocumentsSection({
       : party.type === "customer"
         ? can("sales.manage", permissions)
         : can("sales.manage", permissions) ||
-        can("purchase.manage", permissions);
+          can("purchase.manage", permissions);
   const canPay = can("payment.manage", permissions);
   const canDispute = canEdit || canManageTransaction;
   const canCancel = canManageTransaction;
+
+  const checkLinkedBills = useCallback(
+    async (rows: PartyDocument[], signal: AbortSignal) => {
+      if (party.type !== "vendor") {
+        setLinkedBillChecks({});
+        return;
+      }
+      const eligible = rows.filter(
+        (document) =>
+          document.linked_bill_id &&
+          ["entered", "partially_paid"].includes(document.status) &&
+          document.approval_status !== "pending",
+      );
+      const results = await Promise.all(
+        eligible.map(async (document) => {
+          try {
+            const status = await api.linkedBillStatus(
+              String(document.linked_bill_id),
+              signal,
+            );
+            return [document.id, { status }] as const;
+          } catch (caught) {
+            return [document.id, { error: errorText(caught) }] as const;
+          }
+        }),
+      );
+      if (!signal.aborted) setLinkedBillChecks(Object.fromEntries(results));
+    },
+    [api, party.type],
+  );
 
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -296,6 +366,8 @@ export function PartyDocumentsSection({
             signal,
           );
           if (signal.aborted) return;
+          await checkLinkedBills(result.data, signal);
+          if (signal.aborted) return;
           setDocuments(result.data);
           setLastPage(result.last_page);
         } else {
@@ -308,6 +380,8 @@ export function PartyDocumentsSection({
             ),
           ]);
           if (signal.aborted) return;
+          await checkLinkedBills(result.data, signal);
+          if (signal.aborted) return;
           setLocalSummary(nextSummary);
           setDocuments(result.data);
           setLastPage(result.last_page);
@@ -318,7 +392,15 @@ export function PartyDocumentsSection({
         if (!signal.aborted) setLoading(false);
       }
     },
-    [api, filters, hasControlledSummary, page, pageSize, party.id],
+    [
+      api,
+      checkLinkedBills,
+      filters,
+      hasControlledSummary,
+      page,
+      pageSize,
+      party.id,
+    ],
   );
 
   useEffect(() => {
@@ -332,6 +414,32 @@ export function PartyDocumentsSection({
     refresh();
     void pendingSummaryState?.retry();
   };
+  const reconcileDocumentList = async () => {
+    const result = await api.list(party.id, {
+      ...filters,
+      page,
+      per_page: pageSize,
+    });
+    const controller = new AbortController();
+    await checkLinkedBills(result.data, controller.signal);
+    setDocuments(result.data);
+    setLastPage(result.last_page);
+  };
+  const reconcileDocument = async (documentId: string) => {
+    const latest = await api.getDocument(party.id, documentId);
+    setDocuments((current) =>
+      current.map((document) =>
+        document.id === latest.id ? latest : document,
+      ),
+    );
+    setPanel((current) =>
+      current?.kind === "enter" && current.document.id === latest.id
+        ? { kind: "enter", document: latest }
+        : current,
+    );
+    const controller = new AbortController();
+    await checkLinkedBills([latest], controller.signal);
+  };
   const openPanel = (next: Exclude<Panel, null>) => {
     focusReturn.current =
       document.activeElement instanceof HTMLElement
@@ -343,6 +451,7 @@ export function PartyDocumentsSection({
     setNotice("");
   };
   const closePanel = useCallback(() => {
+    paymentLoadController.current?.abort();
     setPanel(null);
     setPreviewUrl((url) => {
       if (url) URL.revokeObjectURL(url);
@@ -351,19 +460,77 @@ export function PartyDocumentsSection({
     window.setTimeout(() => focusReturn.current?.focus(), 0);
   }, []);
 
-  const submitAction = async (action: () => Promise<unknown>) => {
+  const submitAction = async (
+    action: () => Promise<unknown>,
+    reconcile?: {
+      state: Exclude<Reconciliation, null>;
+      refresh: () => Promise<void>;
+    },
+    keepPanelOpen = false,
+  ) => {
     setBusy(true);
     setActionError("");
     setFieldErrors({});
     try {
       await action();
-      closePanel();
+      if (!keepPanelOpen) closePanel();
       refresh();
     } catch (caught) {
       setActionError(errorText(caught));
       if (caught instanceof ApiError && caught.status === 422) {
         setFieldErrors(caught.errors);
+        if (
+          party.type === "vendor" &&
+          [
+            "taxable_amount",
+            "gst_rate",
+            "cgst_amount",
+            "sgst_amount",
+            "igst_amount",
+            "cess_amount",
+            "place_of_supply",
+          ].some((field) => firstError(caught.errors, field))
+        ) {
+          setUploadTaxDetailsOpen(true);
+        }
       }
+      if (reconcile && isAmbiguousRequest(caught)) {
+        setReconciliation(reconcile.state);
+        try {
+          await reconcile.refresh();
+          setReconciliation(null);
+          setActionError(
+            "The request outcome was unclear. The document list was refreshed; check its current status before retrying.",
+          );
+        } catch (refreshError) {
+          setActionError(
+            `${errorText(caught)} The status refresh also failed: ${errorText(refreshError)}. Refresh the document before retrying.`,
+          );
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refreshBeforeRetry = async () => {
+    if (!reconciliation) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      if (reconciliation.kind === "upload") {
+        await reconcileDocumentList();
+      } else {
+        await reconcileDocument(reconciliation.documentId);
+      }
+      setReconciliation(null);
+      setActionError(
+        "Status refreshed. Check the current document before retrying.",
+      );
+    } catch (caught) {
+      setActionError(
+        `The document could not be refreshed: ${errorText(caught)}. Do not retry until its current status can be confirmed.`,
+      );
     } finally {
       setBusy(false);
     }
@@ -406,11 +573,62 @@ export function PartyDocumentsSection({
     setLogs([]);
     openPanel({ kind: "details", document });
     try {
+      const current =
+        party.type === "vendor"
+          ? await api.getDocument(party.id, document.id)
+          : document;
+      if (party.type === "vendor") {
+        setDocuments((rows) =>
+          rows.map((row) => (row.id === current.id ? current : row)),
+        );
+        setPanel({ kind: "details", document: current });
+      }
       const result = await api.logs(party.id, document.id);
       setLogs(result);
     } catch (caught) {
       setActionError(errorText(caught));
     }
+  };
+  const openPayment = (document: PartyDocument) => {
+    openPanel({ kind: "payment", document });
+    if (party.type !== "vendor") return;
+    paymentLoadController.current?.abort();
+    const controller = new AbortController();
+    paymentLoadController.current = controller;
+    setPaymentConfigLoading(true);
+    setPaymentConfigError("");
+    setPaymentMethods([]);
+    setPaymentAccounts([]);
+    void getPaymentDataSource()
+      .then(async (source) =>
+        Promise.all([
+          source.paymentMethods(companyId, controller.signal),
+          source.depositAccounts(companyId, controller.signal),
+        ]),
+      )
+      .then(([methods, accounts]) => {
+        if (controller.signal.aborted) return;
+        const method =
+          methods.find((item) => item.value === "bank_transfer") ?? methods[0];
+        const configuredAccountId =
+          method?.deposit_account_id ?? method?.deposit_account?.id;
+        const account =
+          accounts.find(
+            (item) => String(item.id) === String(configuredAccountId),
+          ) ?? (accounts.length === 1 ? accounts[0] : undefined);
+        setPaymentMethods(methods);
+        setPaymentAccounts(accounts);
+        setSelectedPaymentMethod(method?.value ?? "");
+        setSelectedPaymentAccount(account ? String(account.id) : "");
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) {
+          setPaymentConfigError(errorText(caught));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPaymentConfigLoading(false);
+      });
   };
   const openEnter = (document: PartyDocument) => {
     setEntryDate(document.invoice_date ?? "");
@@ -426,6 +644,7 @@ export function PartyDocumentsSection({
         document.type === "bill" &&
         document.category !== "kyc" &&
         document.status === "not_entered" &&
+        (party.type !== "vendor" || document.approval_status !== "pending") &&
         canEnter,
       edit: document.status === "not_entered" && canEdit,
       delete: document.status === "not_entered" && canEdit,
@@ -434,7 +653,12 @@ export function PartyDocumentsSection({
           document.status,
         ) && canDispute,
       payment:
-        ["entered", "partially_paid"].includes(document.status) && canPay,
+        ["entered", "partially_paid"].includes(document.status) &&
+        canPay &&
+        (party.type !== "vendor" ||
+          (document.approval_status !== "pending" &&
+            hasOutstandingBalance(document.balance) &&
+            linkedBillChecks[document.id]?.status === "issued")),
       cancel:
         ["entered", "partially_paid"].includes(document.status) &&
         canCancel &&
@@ -462,6 +686,8 @@ export function PartyDocumentsSection({
             className="primary-button"
             onClick={() => {
               setUploadFile(null);
+              setUploadedVendorBill(null);
+              setUploadTaxDetailsOpen(false);
               setUploadType(party.type === "vendor" ? "bill" : "invoice");
               setReceivedDate(today);
               openPanel({ kind: "upload" });
@@ -638,7 +864,6 @@ export function PartyDocumentsSection({
           ) : documents.length === 0 ? (
             <div className="party-documents-empty">
               <strong>No documents yet. Upload the first bill.</strong>
-
             </div>
           ) : (
             <>
@@ -699,6 +924,14 @@ export function PartyDocumentsSection({
                             <span>
                               Invoice date {dateLabel(document.invoice_date)}
                             </span>
+                            {document.journal_voucher_number ? (
+                              <span className="party-document-reserved-jv">
+                                Reserved JV{" "}
+                                <strong>
+                                  {document.journal_voucher_number}
+                                </strong>
+                              </span>
+                            ) : null}
                           </td>
                           <td className="party-document-amounts">
                             <div>
@@ -753,9 +986,20 @@ export function PartyDocumentsSection({
                                   Pending approval
                                 </span>
                               ) : null}
+                              {linkedBillChecks[document.id]?.status ? (
+                                <span className="party-document-approval">
+                                  Linked bill:{" "}
+                                  {linkedBillChecks[document.id]?.status}
+                                </span>
+                              ) : null}
                               {document.needs_tax_review ? (
                                 <span className="party-document-tax-review">
                                   Add tax details
+                                </span>
+                              ) : null}
+                              {linkedBillChecks[document.id]?.error ? (
+                                <span className="party-document-tax-review">
+                                  Could not verify linked bill status
                                 </span>
                               ) : null}
                             </div>
@@ -777,8 +1021,8 @@ export function PartyDocumentsSection({
                                 View details
                               </button>
                               {document.linked_invoice_id &&
-                                party.type !== "vendor" &&
-                                canViewSales ? (
+                              party.type !== "vendor" &&
+                              canViewSales ? (
                                 <Link
                                   to={`/invoices/${encodeURIComponent(String(document.linked_invoice_id))}`}
                                 >
@@ -816,9 +1060,7 @@ export function PartyDocumentsSection({
                               {rowActions.payment ? (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    openPanel({ kind: "payment", document })
-                                  }
+                                  onClick={() => openPayment(document)}
                                 >
                                   Record payment
                                 </button>
@@ -889,28 +1131,33 @@ export function PartyDocumentsSection({
 
       {panel?.kind === "upload" ? (
         <FocusPanel
-          title="Upload document"
+          title={uploadedVendorBill ? "Bill uploaded" : "Upload document"}
           className="party-documents-drawer"
           onClose={closePanel}
         >
           <form
-            className="party-documents-form"
+            className={
+              party.type === "vendor"
+                ? "party-documents-form party-document-upload-vendor-form"
+                : "party-documents-form"
+            }
             onSubmit={(event: FormEvent<HTMLFormElement>) => {
               event.preventDefault();
               const form = event.currentTarget;
-              const data = new FormData(form);
+              let data = new FormData(form);
               if (!uploadFile) {
                 setFieldErrors({ file: ["Choose a document to upload."] });
                 return;
               }
               const received = receivedDate;
-              if (received > today) {
+              if (party.type !== "vendor" && received > today) {
                 setFieldErrors({
                   received_on: ["Received date cannot be in the future."],
                 });
                 return;
               }
               if (
+                party.type !== "vendor" &&
                 received < today &&
                 !String(data.get("backdating_reason") ?? "").trim()
               ) {
@@ -919,135 +1166,381 @@ export function PartyDocumentsSection({
                 });
                 return;
               }
+              if (party.type === "vendor") {
+                const vendorBill = new FormData();
+                vendorBill.set("type", "bill");
+                vendorBill.set("title", String(data.get("title") ?? ""));
+                for (const field of [
+                  "invoice_no",
+                  "invoice_date",
+                  "amount",
+                  "taxable_amount",
+                  "gst_rate",
+                  "cgst_amount",
+                  "sgst_amount",
+                  "igst_amount",
+                  "cess_amount",
+                  "place_of_supply",
+                ]) {
+                  const value = String(data.get(field) ?? "").trim();
+                  if (value) vendorBill.set(field, value);
+                }
+                data = vendorBill;
+              }
               data.set("file", uploadFile);
-              void submitAction(() => api.upload(party.id, data));
+              void submitAction(
+                async () => {
+                  const uploaded = await api.upload(party.id, data);
+                  if (party.type === "vendor" && uploadType === "bill") {
+                    setUploadedVendorBill(uploaded);
+                  }
+                  return uploaded.document;
+                },
+                party.type === "vendor"
+                  ? {
+                      state: { kind: "upload" },
+                      refresh: reconcileDocumentList,
+                    }
+                  : undefined,
+                party.type === "vendor" && uploadType === "bill",
+              );
             }}
           >
-            <div
-              className="party-document-dropzone"
-              onDragOver={(event: DragEvent<HTMLDivElement>) =>
-                event.preventDefault()
-              }
-              onDrop={(event: DragEvent<HTMLDivElement>) => {
-                event.preventDefault();
-                selectUploadFile(event.dataTransfer.files[0]);
-              }}
-            >
-              <label htmlFor="party-document-file">
-                File (PDF, JPG, PNG; max 10 MB)
-              </label>
-              <input
-                id="party-document-file"
-                type="file"
-                accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
-                onChange={(event) => selectUploadFile(event.target.files?.[0])}
-              />
-              <span>
-                {uploadFile?.name ?? "Drag a file here or choose a file"}
-              </span>
-              {firstError(fieldErrors, "file") ? (
-                <small role="alert">{firstError(fieldErrors, "file")}</small>
-              ) : null}
-            </div>
-            <label>
-              Type
-              <select
-                name="type"
-                required
-                value={uploadType}
-                onChange={(event) =>
-                  setUploadType(event.target.value as PartyDocumentType)
-                }
-              >
-                {documentTypes.map((type) => (
-                  <option key={type} value={type}>
-                    {typeNames[type]}
-                  </option>
-                ))}
-              </select>
-              {firstError(fieldErrors, "type") ? (
-                <small role="alert">{firstError(fieldErrors, "type")}</small>
-              ) : null}
-            </label>
-            <label>
-              Title
-              <input name="title" required />
-              {firstError(fieldErrors, "title") ? (
-                <small role="alert">{firstError(fieldErrors, "title")}</small>
-              ) : null}
-            </label>
-            <label>
-              Invoice no.
-              <input name="invoice_no" />
-              {firstError(fieldErrors, "invoice_no") ? (
-                <small role="alert">
-                  {firstError(fieldErrors, "invoice_no")}
-                </small>
-              ) : null}
-            </label>
-            <label>
-              Invoice date
-              <input name="invoice_date" type="date" />
-              {firstError(fieldErrors, "invoice_date") ? (
-                <small role="alert">
-                  {firstError(fieldErrors, "invoice_date")}
-                </small>
-              ) : null}
-            </label>
-            <label>
-              Amount (optional)
-              <input name="amount" type="number" min="0" step="0.01" />
-              {firstError(fieldErrors, "amount") ? (
-                <small role="alert">{firstError(fieldErrors, "amount")}</small>
-              ) : null}
-            </label>
-            <label>
-              Received date
-              <input
-                name="received_on"
-                type="date"
-                required
-                max={today}
-                value={receivedDate}
-                onChange={(event) => setReceivedDate(event.target.value)}
-              />
-              {firstError(fieldErrors, "received_on") ? (
-                <small role="alert">
-                  {firstError(fieldErrors, "received_on")}
-                </small>
-              ) : null}
-            </label>
-            {receivedDate < today ? (
-              <label>
-                Reason for backdating
-                <input name="backdating_reason" required />
-                {firstError(fieldErrors, "backdating_reason") ? (
-                  <small role="alert">
-                    {firstError(fieldErrors, "backdating_reason")}
-                  </small>
+            {uploadedVendorBill && party.type === "vendor" ? (
+              <div className="party-document-upload-success">
+                <p role="status">
+                  {uploadedVendorBill.responseStatus === 202
+                    ? "The bill upload is pending approval."
+                    : uploadedVendorBill.document.status === "not_entered"
+                      ? "Bill uploaded. The reserved JV number was saved by the server."
+                      : `Bill status: ${statusNames[uploadedVendorBill.document.status]}.`}
+                </p>
+                <p>
+                  {uploadedVendorBill.document.title} ·{" "}
+                  {uploadedVendorBill.document.file_name} · ID{" "}
+                  {uploadedVendorBill.document.id}
+                </p>
+                {uploadedVendorBill.document.needs_tax_review ? (
+                  <p role="status">
+                    Tax details need review before bill entry.
+                  </p>
                 ) : null}
-              </label>
-            ) : null}
-            {uploadType === "agreement" ? (
-              <AgreementFields errors={fieldErrors} />
-            ) : null}
-            {actionError ? (
-              <p className="party-documents-form-error" role="alert">
-                {actionError}
-              </p>
-            ) : null}
-            <div className="party-documents-panel-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={closePanel}
-              >
-                Close
-              </button>
-              <button type="submit" className="primary-button" disabled={busy}>
-                {busy ? "Uploading…" : "Upload document"}
-              </button>
-            </div>
+                {uploadedVendorBill.document.journal_voucher_number ? (
+                  <label>
+                    Reserved JV number
+                    <input
+                      type="text"
+                      value={uploadedVendorBill.document.journal_voucher_number}
+                      readOnly
+                    />
+                  </label>
+                ) : (
+                  <p className="party-documents-form-error" role="alert">
+                    The upload response did not include a reserved JV number.
+                    Refresh the document list before proceeding.
+                  </p>
+                )}
+                <div className="party-documents-panel-actions">
+                  {uploadedVendorBill.responseStatus !== 202 &&
+                  uploadedVendorBill.document.status === "not_entered" &&
+                  uploadedVendorBill.document.journal_voucher_number ? (
+                    <button
+                      type="button"
+                      className="primary-button"
+                      onClick={() => openEnter(uploadedVendorBill.document)}
+                    >
+                      Enter bill
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={closePanel}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div
+                  className="party-document-dropzone"
+                  onDragOver={(event: DragEvent<HTMLDivElement>) =>
+                    event.preventDefault()
+                  }
+                  onDrop={(event: DragEvent<HTMLDivElement>) => {
+                    event.preventDefault();
+                    selectUploadFile(event.dataTransfer.files[0]);
+                  }}
+                >
+                  <label htmlFor="party-document-file">
+                    File (PDF, JPG, PNG; max 10 MB)
+                  </label>
+                  <input
+                    id="party-document-file"
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                    onChange={(event) =>
+                      selectUploadFile(event.target.files?.[0])
+                    }
+                  />
+                  <span>
+                    {uploadFile?.name ?? "Drag a file here or choose a file"}
+                  </span>
+                  {firstError(fieldErrors, "file") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "file")}
+                    </small>
+                  ) : null}
+                </div>
+                {party.type === "vendor" ? (
+                  <label>
+                    Type
+                    <select value="bill" disabled>
+                      <option value="bill">Bill</option>
+                    </select>
+                    <input name="type" type="hidden" value="bill" />
+                  </label>
+                ) : (
+                  <label>
+                    Type
+                    <select
+                      name="type"
+                      required
+                      value={uploadType}
+                      onChange={(event) =>
+                        setUploadType(event.target.value as PartyDocumentType)
+                      }
+                    >
+                      {documentTypes.map((type) => (
+                        <option key={type} value={type}>
+                          {typeNames[type]}
+                        </option>
+                      ))}
+                    </select>
+                    {firstError(fieldErrors, "type") ? (
+                      <small role="alert">
+                        {firstError(fieldErrors, "type")}
+                      </small>
+                    ) : null}
+                  </label>
+                )}
+                <label>
+                  Title
+                  <input name="title" required />
+                  {firstError(fieldErrors, "title") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "title")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  Invoice no.
+                  <input name="invoice_no" />
+                  {firstError(fieldErrors, "invoice_no") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "invoice_no")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  Invoice date (recommended; reused during bill entry)
+                  <input name="invoice_date" type="date" />
+                  {firstError(fieldErrors, "invoice_date") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "invoice_date")}
+                    </small>
+                  ) : null}
+                </label>
+                {party.type === "vendor" ? (
+                  <>
+                    <label>
+                      Gross invoice total (optional)
+                      <input name="amount" type="text" inputMode="decimal" />
+                      {firstError(fieldErrors, "amount") ? (
+                        <small role="alert">
+                          {firstError(fieldErrors, "amount")}
+                        </small>
+                      ) : null}
+                    </label>
+                    <details
+                      className="party-document-tax-details"
+                      open={uploadTaxDetailsOpen}
+                      onToggle={(event) =>
+                        setUploadTaxDetailsOpen(event.currentTarget.open)
+                      }
+                    >
+                      <summary>Tax details (optional)</summary>
+                      <fieldset className="party-document-gst-fields">
+                        <legend>GST amounts</legend>
+                        <label>
+                          Taxable amount
+                          <input
+                            name="taxable_amount"
+                            type="text"
+                            inputMode="decimal"
+                          />
+                          {firstError(fieldErrors, "taxable_amount") ? (
+                            <small role="alert">
+                              {firstError(fieldErrors, "taxable_amount")}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label>
+                          GST rate
+                          <input
+                            name="gst_rate"
+                            type="text"
+                            inputMode="decimal"
+                          />
+                          {firstError(fieldErrors, "gst_rate") ? (
+                            <small role="alert">
+                              {firstError(fieldErrors, "gst_rate")}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label>
+                          CGST amount
+                          <input
+                            name="cgst_amount"
+                            type="text"
+                            inputMode="decimal"
+                          />
+                          {firstError(fieldErrors, "cgst_amount") ? (
+                            <small role="alert">
+                              {firstError(fieldErrors, "cgst_amount")}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label>
+                          SGST amount
+                          <input
+                            name="sgst_amount"
+                            type="text"
+                            inputMode="decimal"
+                          />
+                          {firstError(fieldErrors, "sgst_amount") ? (
+                            <small role="alert">
+                              {firstError(fieldErrors, "sgst_amount")}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label>
+                          IGST amount
+                          <input
+                            name="igst_amount"
+                            type="text"
+                            inputMode="decimal"
+                          />
+                          {firstError(fieldErrors, "igst_amount") ? (
+                            <small role="alert">
+                              {firstError(fieldErrors, "igst_amount")}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label>
+                          Cess amount
+                          <input
+                            name="cess_amount"
+                            type="text"
+                            inputMode="decimal"
+                          />
+                          {firstError(fieldErrors, "cess_amount") ? (
+                            <small role="alert">
+                              {firstError(fieldErrors, "cess_amount")}
+                            </small>
+                          ) : null}
+                        </label>
+                        <label>
+                          Place of supply
+                          <input name="place_of_supply" />
+                          {firstError(fieldErrors, "place_of_supply") ? (
+                            <small role="alert">
+                              {firstError(fieldErrors, "place_of_supply")}
+                            </small>
+                          ) : null}
+                        </label>
+                      </fieldset>
+                    </details>
+                  </>
+                ) : (
+                  <>
+                    <label>
+                      Amount (optional)
+                      <input name="amount" type="number" min="0" step="0.01" />
+                      {firstError(fieldErrors, "amount") ? (
+                        <small role="alert">
+                          {firstError(fieldErrors, "amount")}
+                        </small>
+                      ) : null}
+                    </label>
+                    <label>
+                      Received date
+                      <input
+                        name="received_on"
+                        type="date"
+                        required
+                        max={today}
+                        value={receivedDate}
+                        onChange={(event) =>
+                          setReceivedDate(event.target.value)
+                        }
+                      />
+                      {firstError(fieldErrors, "received_on") ? (
+                        <small role="alert">
+                          {firstError(fieldErrors, "received_on")}
+                        </small>
+                      ) : null}
+                    </label>
+                    {receivedDate < today ? (
+                      <label>
+                        Reason for backdating
+                        <input name="backdating_reason" required />
+                        {firstError(fieldErrors, "backdating_reason") ? (
+                          <small role="alert">
+                            {firstError(fieldErrors, "backdating_reason")}
+                          </small>
+                        ) : null}
+                      </label>
+                    ) : null}
+                  </>
+                )}
+                {party.type !== "vendor" && uploadType === "agreement" ? (
+                  <AgreementFields errors={fieldErrors} />
+                ) : null}
+                {actionError ? (
+                  <p className="party-documents-form-error" role="alert">
+                    {actionError}
+                  </p>
+                ) : null}
+                {reconciliation?.kind === "upload" ? (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() => void refreshBeforeRetry()}
+                  >
+                    Refresh documents before retrying
+                  </button>
+                ) : null}
+                <div className="party-documents-panel-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={closePanel}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    className="primary-button"
+                    disabled={busy || reconciliation?.kind === "upload"}
+                  >
+                    {busy ? "Uploading…" : "Upload document"}
+                  </button>
+                </div>
+              </>
+            )}
           </form>
         </FocusPanel>
       ) : null}
@@ -1109,19 +1602,31 @@ export function PartyDocumentsSection({
               }
               const terms = String(data.get("payment_terms_days") ?? "");
               if (terms) input.payment_terms_days = Number(terms);
-              void submitAction(async () => {
-                const result = await api.enter(
-                  party.id,
-                  panel.document.id,
-                  input,
-                );
-                await onAccountingChange?.();
-                if (result.responseStatus === 202) {
-                  setNotice(
-                    "Pending approval. This bill is not included in totals yet.",
+              void submitAction(
+                async () => {
+                  const result = await api.enter(
+                    party.id,
+                    panel.document.id,
+                    input,
                   );
-                }
-              });
+                  await onAccountingChange?.();
+                  if (result.responseStatus === 202) {
+                    setNotice(
+                      `Pending approval. This bill is not included in totals yet.${result.document.journal_voucher_number ? ` Reserved JV number: ${result.document.journal_voucher_number}.` : ""}`,
+                    );
+                  } else if (result.document.journal_voucher_number) {
+                    setNotice(
+                      `Bill entered. JV number: ${result.document.journal_voucher_number}.`,
+                    );
+                  }
+                },
+                party.type === "vendor"
+                  ? {
+                      state: { kind: "enter", documentId: panel.document.id },
+                      refresh: () => reconcileDocument(panel.document.id),
+                    }
+                  : undefined,
+              );
             }}
           >
             <div className="party-documents-preview">
@@ -1134,6 +1639,13 @@ export function PartyDocumentsSection({
               />
             </div>
             <div className="party-documents-enter-fields">
+              {party.type === "vendor" &&
+              panel.document.journal_voucher_number ? (
+                <p className="party-document-reserved-jv">
+                  Reserved JV number{" "}
+                  <strong>{panel.document.journal_voucher_number}</strong>
+                </p>
+              ) : null}
               <p>
                 Received date stays unchanged. Entry time is set by the system.
               </p>
@@ -1166,7 +1678,7 @@ export function PartyDocumentsSection({
                 ) : null}
               </label>
               <label>
-                Amount{" "}
+                {party.type === "vendor" ? "Gross invoice total" : "Amount"}{" "}
                 <input
                   name="amount"
                   type="number"
@@ -1179,6 +1691,9 @@ export function PartyDocumentsSection({
                   <small role="alert">
                     {firstError(fieldErrors, "amount")}
                   </small>
+                ) : null}
+                {party.type === "vendor" ? (
+                  <small>Include tax in the gross invoice total.</small>
                 ) : null}
               </label>
               {party.type === "both" ? (
@@ -1322,6 +1837,17 @@ export function PartyDocumentsSection({
                     : ""}
                 </p>
               ) : null}
+              {reconciliation?.kind === "enter" &&
+              reconciliation.documentId === panel.document.id ? (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => void refreshBeforeRetry()}
+                >
+                  Refresh bill before retrying
+                </button>
+              ) : null}
               <div className="party-documents-panel-actions">
                 <button
                   type="button"
@@ -1333,7 +1859,11 @@ export function PartyDocumentsSection({
                 <button
                   type="submit"
                   className="primary-button"
-                  disabled={busy}
+                  disabled={
+                    busy ||
+                    (reconciliation?.kind === "enter" &&
+                      reconciliation.documentId === panel.document.id)
+                  }
                 >
                   {busy ? "Entering…" : "Enter bill"}
                 </button>
@@ -1438,9 +1968,78 @@ export function PartyDocumentsSection({
             onSubmit={(event: FormEvent<HTMLFormElement>) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
-              const amount = Number(data.get("amount"));
+              const amount = String(data.get("amount") ?? "").trim();
+              if (party.type === "vendor") {
+                if (
+                  !/^\d+(?:\.\d{1,2})?$/.test(amount) ||
+                  !/[1-9]/.test(amount)
+                ) {
+                  setFieldErrors({
+                    amount: ["Enter a payment amount greater than zero."],
+                  });
+                  return;
+                }
+                const method = String(data.get("mode") ?? "");
+                const accountId = String(data.get("account_id") ?? "");
+                if (!paymentMethods.some((item) => item.value === method)) {
+                  setFieldErrors({ mode: ["Select a valid payment mode."] });
+                  return;
+                }
+                const account = paymentAccounts.find(
+                  (item) => String(item.id) === accountId,
+                );
+                const numericAccountId = Number(accountId);
+                if (
+                  !account ||
+                  !Number.isSafeInteger(numericAccountId) ||
+                  numericAccountId <= 0
+                ) {
+                  setFieldErrors({
+                    account_id: ["Select a valid payment account."],
+                  });
+                  return;
+                }
+                const input: PartyDocumentInput = {
+                  amount,
+                  date: String(data.get("date") ?? today),
+                  mode: method,
+                  account_id: numericAccountId,
+                  reference: String(data.get("reference") ?? ""),
+                };
+                const payload = JSON.stringify(input);
+                const idempotencyKey =
+                  paymentIdempotency.current?.documentId ===
+                    panel.document.id &&
+                  paymentIdempotency.current.payload === payload
+                    ? paymentIdempotency.current.key
+                    : newIdempotencyKey();
+                paymentIdempotency.current = {
+                  documentId: panel.document.id,
+                  key: idempotencyKey,
+                  payload,
+                };
+                void submitAction(async () => {
+                  try {
+                    await api.recordPayment(
+                      party.id,
+                      panel.document.id,
+                      input,
+                      idempotencyKey,
+                    );
+                    paymentIdempotency.current = null;
+                    await onAccountingChange?.();
+                  } catch (caught) {
+                    if (!isAmbiguousRequest(caught)) {
+                      paymentIdempotency.current = null;
+                    }
+                    throw caught;
+                  }
+                });
+                return;
+              }
+              const numericAmount = Number(amount);
               const balance = Number(panel.document.balance ?? 0);
-              if (amount <= 0 || amount > balance) {
+              if (numericAmount <= 0 || numericAmount > balance) {
                 setFieldErrors({
                   amount: [
                     "Payment must be greater than zero and cannot exceed the remaining balance.",
@@ -1449,7 +2048,7 @@ export function PartyDocumentsSection({
                 return;
               }
               const input: PartyDocumentInput = {
-                amount,
+                amount: numericAmount,
                 date: String(data.get("date") ?? today),
                 mode: String(data.get("mode") ?? ""),
                 reference: String(data.get("reference") ?? ""),
@@ -1482,19 +2081,127 @@ export function PartyDocumentsSection({
                 <small role="alert">{firstError(fieldErrors, "date")}</small>
               ) : null}
             </label>
-            <label>
-              Mode
-              <select name="mode" required defaultValue="bank_transfer">
-                <option value="bank_transfer">Bank transfer</option>
-                <option value="upi">UPI</option>
-                <option value="cash">Cash</option>
-                <option value="cheque">Cheque</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
+            {party.type === "vendor" ? (
+              <>
+                {paymentConfigLoading ? (
+                  <p role="status">Loading payment configuration…</p>
+                ) : null}
+                {paymentConfigError ? (
+                  <p className="party-documents-form-error" role="alert">
+                    Payment configuration could not be loaded:{" "}
+                    {paymentConfigError}
+                  </p>
+                ) : null}
+                {!paymentConfigLoading &&
+                !paymentConfigError &&
+                paymentMethods.length === 0 ? (
+                  <p className="party-documents-form-error" role="alert">
+                    No active payment modes are configured for this company.
+                  </p>
+                ) : null}
+                {!paymentConfigLoading &&
+                !paymentConfigError &&
+                paymentAccounts.length === 0 ? (
+                  <p className="party-documents-form-error" role="alert">
+                    No active payment accounts are configured for this company.
+                  </p>
+                ) : null}
+                <label>
+                  Mode
+                  <select
+                    name="mode"
+                    required
+                    value={selectedPaymentMethod}
+                    onChange={(event) => {
+                      const method = paymentMethods.find(
+                        (item) => item.value === event.target.value,
+                      );
+                      const configuredAccountId =
+                        method?.deposit_account_id ??
+                        method?.deposit_account?.id;
+                      const configuredAccount = paymentAccounts.find(
+                        (item) =>
+                          String(item.id) === String(configuredAccountId),
+                      );
+                      setSelectedPaymentMethod(event.target.value);
+                      setSelectedPaymentAccount(
+                        configuredAccount
+                          ? String(configuredAccount.id)
+                          : paymentAccounts.some(
+                                (item) =>
+                                  String(item.id) === selectedPaymentAccount,
+                              )
+                            ? selectedPaymentAccount
+                            : "",
+                      );
+                    }}
+                    disabled={
+                      paymentConfigLoading || paymentMethods.length === 0
+                    }
+                  >
+                    {paymentMethods.map((method) => (
+                      <option key={method.value} value={method.value}>
+                        {method.label ??
+                          method.name ??
+                          method.display_name ??
+                          method.value}
+                      </option>
+                    ))}
+                  </select>
+                  {firstError(fieldErrors, "mode") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "mode")}
+                    </small>
+                  ) : null}
+                </label>
+                <label>
+                  Account
+                  <select
+                    name="account_id"
+                    required
+                    value={selectedPaymentAccount}
+                    onChange={(event) =>
+                      setSelectedPaymentAccount(event.target.value)
+                    }
+                    disabled={
+                      paymentConfigLoading || paymentAccounts.length === 0
+                    }
+                  >
+                    <option value="">Select an account</option>
+                    {paymentAccounts.map((account) => (
+                      <option key={account.id} value={String(account.id)}>
+                        {account.name}
+                        {account.code ? ` (${account.code})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {firstError(fieldErrors, "account_id") ? (
+                    <small role="alert">
+                      {firstError(fieldErrors, "account_id")}
+                    </small>
+                  ) : null}
+                </label>
+              </>
+            ) : (
+              <label>
+                Mode
+                <select name="mode" required defaultValue="bank_transfer">
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="upi">UPI</option>
+                  <option value="cash">Cash</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+            )}
             <label>
               Reference
               <input name="reference" />
+              {firstError(fieldErrors, "reference") ? (
+                <small role="alert">
+                  {firstError(fieldErrors, "reference")}
+                </small>
+              ) : null}
             </label>
             <p className="party-documents-payment-hint">
               Balance: {rupees(panel.document.balance)}. A smaller amount
@@ -1514,7 +2221,18 @@ export function PartyDocumentsSection({
               >
                 Close
               </button>
-              <button type="submit" className="primary-button" disabled={busy}>
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={
+                  busy ||
+                  (party.type === "vendor" &&
+                    (paymentConfigLoading ||
+                      Boolean(paymentConfigError) ||
+                      paymentMethods.length === 0 ||
+                      paymentAccounts.length === 0))
+                }
+              >
                 {busy ? "Recording…" : "Record payment"}
               </button>
             </div>
@@ -1638,6 +2356,12 @@ export function PartyDocumentsSection({
               <dd>{panel.document.invoice_no ?? "—"}</dd>
               <dt>Invoice date</dt>
               <dd>{dateLabel(panel.document.invoice_date)}</dd>
+              {panel.document.journal_voucher_number ? (
+                <>
+                  <dt>Reserved JV number</dt>
+                  <dd>{panel.document.journal_voucher_number}</dd>
+                </>
+              ) : null}
               <dt>Amount</dt>
               <dd>{rupees(panel.document.amount)}</dd>
               <dt>Paid</dt>
@@ -1672,7 +2396,7 @@ export function PartyDocumentsSection({
                       {entry.who ?? "System"} · {dateLabel(entry.when)}
                     </span>
                     {entry.old_value !== undefined ||
-                      entry.new_value !== undefined ? (
+                    entry.new_value !== undefined ? (
                       <small>
                         {String(entry.old_value ?? "—")} →{" "}
                         {String(entry.new_value ?? "—")}
